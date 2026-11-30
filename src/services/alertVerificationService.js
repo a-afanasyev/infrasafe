@@ -46,6 +46,7 @@ const metrics = require('../observability/metrics');   // [AR-2]
 
 const AlertVerification = require('../models/AlertVerification');
 const alertEvents = require('../events/alertEvents');
+const { alertTypeFamily } = require('./alert/alertConstants');
 
 const DEFAULT_INTERVAL_MS = 15000;
 const MIN_INTERVAL_MS = 1000;
@@ -561,9 +562,7 @@ class AlertVerificationService {
         // created strictly within the verification window (after resolve/enqueue,
         // before window_until). Transformer severities drift between the two
         // TRANSFORMER_* types, so match the family.
-        const family = (reopenChainId && (row.alert_type === 'TRANSFORMER_OVERLOAD' || row.alert_type === 'TRANSFORMER_CRITICAL_OVERLOAD'))
-            ? ['TRANSFORMER_OVERLOAD', 'TRANSFORMER_CRITICAL_OVERLOAD']
-            : [row.alert_type];
+        const family = alertTypeFamily(row.alert_type);
         const fallback = await executor.query(
             `SELECT alert_id FROM infrastructure_alerts
              WHERE infrastructure_type = $1 AND infrastructure_id = $2

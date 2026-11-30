@@ -399,3 +399,47 @@ describe('[R-02/R-07] обычный путь решает по текущей �
     });
 
 });
+
+describe('[R-03/R-08] глушение по семейству типов и по lease', () => {
+    const ORIG_FLAG = process.env.ALERT_VERIFICATION_ENABLED;
+    afterAll(() => {
+        if (ORIG_FLAG === undefined) delete process.env.ALERT_VERIFICATION_ENABLED;
+        else process.env.ALERT_VERIFICATION_ENABLED = ORIG_FLAG;
+    });
+
+    test('CRITICAL на верификации: загрузка в зоне WARNING не даёт обычного алерта, переоткрытие верификатора — даёт', async () => {
+        const { tid, controllers } = await newFeeder('R03', 500, 3);
+        await eachSample(controllers, 200, 500);
+        await eachSample(controllers, 140, 500);
+        const critical = await alertService.checkTransformerLoad(tid);
+        expect(critical).not.toBeNull();
+
+        process.env.ALERT_VERIFICATION_ENABLED = 'true';
+        await alertService.resolveAlert(critical.alert_id, null);
+        expect((await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid))[0].status).toBe('resolved_verifying');
+        const observationSince = new Date(Date.now() - 5000);
+
+        // 3 × 375 А × 0.4 / 500 = 90 % — зона WARNING; два сэмпла на контроллер
+        // после закрытия, разнесённые больше чем на min_persistence (60 с у WARNING)
+        // нельзя без ожидания, поэтому старый сэмпл WARNING лежит до закрытия.
+        await eachSample(controllers, 70, 375);
+        await eachSample(controllers, 0, 375);
+        alertService.lastChecks.clear();
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(await alertRows('TRANSFORMER_OVERLOAD', 'transformer', tid)).toHaveLength(0);
+
+        const verify = await alertService.checkTransformerLoad(tid, {
+            bypassCooldown: true,
+            reopenContext: {
+                chainId: '00000000-0000-4000-8000-000000000003', sequence: 2,
+                previousAlertId: critical.alert_id, previousUkRequestNumber: null, observationSince,
+            },
+        });
+        expect(verify.checked).toBe(true);
+        expect(verify.alert).not.toBeNull();
+        expect(await alertRows('TRANSFORMER_OVERLOAD', 'transformer', tid)).toHaveLength(1);
+    });
+
+
+
+});

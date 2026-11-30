@@ -52,7 +52,18 @@ const VERIFY_LOCK_BUSY = 'VERIFY_LOCK_BUSY';
 // сэмпла алерта нет вовсе — на устаревших данных не алертим.
 const TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS = 15 * 60;
 
+// [R-03] Семейство типов алерта — одна физическая авария под разными типами.
+// У трансформатора степень тяжести зашита в ТИП (WARNING — OVERLOAD, CRITICAL —
+// CRITICAL_OVERLOAD), и загрузка дрейфует между ними; у напряжения тип один
+// (VOLTAGE_ANOMALY), а WARNING/CRITICAL — это severity. Единственное
+// определение: им пользуются и верификатор (_findSupersedingAlert), и глушение
+// обычного пути (isTupleMutedOrVerifying).
+const TRANSFORMER_LOAD_FAMILY = Object.freeze(['TRANSFORMER_OVERLOAD', 'TRANSFORMER_CRITICAL_OVERLOAD']);
+function alertTypeFamily(type) {
+    return TRANSFORMER_LOAD_FAMILY.includes(type) ? [...TRANSFORMER_LOAD_FAMILY] : [type];
+}
+
 module.exports = {
     UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY,
-    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS,
+    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS, alertTypeFamily,
 };
