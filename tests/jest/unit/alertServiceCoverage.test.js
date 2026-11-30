@@ -192,9 +192,9 @@ describe('AlertService — uncovered branches', () => {
             const result = await alertService.checkTransformerLoad(3);
 
             expect(result).toBeNull();
-            // lastChecks should have been set
+            // [R-07] Здоровая проверка cooldown не взводит — следующий тик проверит снова.
             const checkKey = 'transformer:3:load_check';
-            expect(alertService.lastChecks.has(checkKey)).toBe(true);
+            expect(alertService.lastChecks.has(checkKey)).toBe(false);
         });
 
         test('creates WARNING alert for 90% load', async () => {

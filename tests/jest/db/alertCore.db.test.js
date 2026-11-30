@@ -387,5 +387,15 @@ describe('[R-02/R-07] обычный путь решает по текущей �
         expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(0);
     });
 
+    test('[R-07] здоровая проверка не взводит cooldown: перегрузка на следующем тике даёт алерт', async () => {
+        const { tid, controllers } = await newFeeder('R07', 500, 3);
+        await eachSample(controllers, 200, 100);
+        await eachSample(controllers, 140, 100);
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+
+        await eachSample(controllers, 60, 500);
+        await eachSample(controllers, 0, 500);
+        expect(await alertService.checkTransformerLoad(tid)).not.toBeNull();
+    });
 
 });

@@ -277,7 +277,9 @@ class InfrastructureAlertService {
                     // Recovered — fresh load is back under threshold. Checked, no reopen.
                     return { checked: true, alert: null };
                 }
-                this.lastChecks.set(checkKey, now);
+                // [R-07] Без cooldown: проверка дешёвая и по текущей загрузке, а
+                // 15 минут тишины после здоровой проверки задерживали реальную
+                // перегрузку до 15 тиков. Cooldown — только после созданного алерта.
                 return null;
             }
 
