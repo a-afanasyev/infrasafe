@@ -73,7 +73,7 @@ async function getTransformerLoadSince(transformerId, observationSince, holdSeco
     }
     return {
         name: row.name,
-        capacity_kva: row.capacity_kva,
+        capacity_kva: row.capacity_kva == null ? null : Number(row.capacity_kva), // NUMERIC → строка
         buildings_count: parseInt(row.buildings_count, 10),
         load_percent: parseFloat(row.load_percent),
         last_metric_time: row.last_metric_time,

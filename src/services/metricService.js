@@ -226,8 +226,7 @@ class MetricService {
 
             // [B-005 / 2026-05-25] Auto-trigger leak alert path. When a
             // controller reports leak_sensor=true, fire LEAK_CHECK so
-            // alertService can run its persistence-gated check. Mirrors the
-            // TRANSFORMER_CHECK emit from analyticsService — fire-and-forget,
+            // alertService can run its persistence-gated check. Fire-and-forget,
             // never blocks telemetry ingest. Errors logged inside the
             // listener; we only surface emitter-side problems here.
             // leak_sensor is already coerced to a real boolean above.

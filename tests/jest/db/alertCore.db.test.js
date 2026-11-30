@@ -28,6 +28,7 @@ const alertQueries = require('../../../src/services/alert/alertQueries');
 const Transformer = require('../../../src/models/Transformer');
 const AlertRule = require('../../../src/models/AlertRule');
 const AlertSuppression = require('../../../src/models/AlertSuppression');
+const cacheService = require('../../../src/services/cacheService');
 const { MvRefreshScheduler } = require('../../../src/services/mvRefreshService');
 
 const DB_NAME = process.env.DB_NAME || '';
@@ -400,6 +401,28 @@ describe('[R-02/R-07] обычный путь решает по текущей �
         expect(await alertService.checkTransformerLoad(tid)).not.toBeNull();
     });
 
+    // На стенде «Создан алерт» и «Проверено 4, создано 0» шли в одном тике:
+    // промах кэша в analyticsService.getTransformerLoad публиковал
+    // TRANSFORMER_CHECK, и вторая параллельная проверка создавала алерт, а
+    // первая получала дубль (23505) и не считала его. Путь создания теперь один.
+    test('[R-09] checkAllTransformers считает созданный алерт, проверка идёт один раз', async () => {
+        const { tid, controllers } = await newFeeder('R09', 500, 3);
+        await eachSample(controllers, 90, 500);
+        await eachSample(controllers, 30, 500);
+
+        await db.query('SELECT public.refresh_mv_transformer_load()');
+        await cacheService.clearAll(); // список трансформаторов кэшируется на 2 минуты
+        const spy = jest.spyOn(alertService, 'checkTransformerLoad');
+        const res = await alertService.checkAllTransformers();
+        await new Promise((r) => setImmediate(r));
+        const forTid = spy.mock.calls.filter(([id]) => String(id) === String(tid));
+        spy.mockRestore();
+
+        const rows = await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid);
+        expect(rows).toHaveLength(1);
+        expect(res.alerts.map((a) => a.alert_id)).toContain(rows[0].alert_id);
+        expect(forTid).toHaveLength(1);
+    });
 });
 
 describe('[R-03/R-08] глушение по семейству типов и по lease', () => {

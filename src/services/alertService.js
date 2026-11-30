@@ -11,10 +11,8 @@ const { unlockAdvisory } = require('../utils/pgClient');
 const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const sharedThresholds = require('../config/thresholds');
 const alertEvents = require('../events/alertEvents');
-// Phase 7: top-level require is now safe. analyticsService no longer
-// requires alertService — the feedback edge goes through `transformer.check`
-// events instead. We still need analyticsService to PULL data (load numbers,
-// overloaded transformer list), which is a plain function call.
+// Phase 7: top-level require is now safe — analyticsService does not require
+// alertService. We still PULL the transformer list from it (plain call).
 const analyticsService = require('./analyticsService');
 // [AUD-012] Constants split out (delegate-only). Re-required here so every
 // bare reference in the class body resolves unchanged; the singleton still
@@ -1027,7 +1025,8 @@ class InfrastructureAlertService {
                 // заводил новый алерт без цепочки — мимо grace и квоты переоткрытий.
                 // Без правила алерт в УК не уходит, поэтому проверка внутри `if (rule)`.
                 if (!options.sinceTimestamp && await this._isTupleMutedOrVerifying(alertData)) {
-                    logger.info(
+                    // [R-09] debug: подавленный датчик даёт эту строку на каждый сэмпл.
+                    logger.debug(
                         `Alert skipped: ${alertData.type} for ${alertData.infrastructure_type}:${alertData.infrastructure_id} ` +
                         '— active suppression or pending verification'
                     );
@@ -1732,19 +1731,9 @@ class InfrastructureAlertService {
 const singleton = new InfrastructureAlertService();
 
 // Phase 7 event subscriptions — registered once at module load.
-// These replace former inbound require() calls from analyticsService /
-// ukIntegrationService.
-alertEvents.on(alertEvents.EVENTS.TRANSFORMER_CHECK, (payload) => {
-    const { transformerId } = payload || {};
-    if (transformerId == null) return;
-    // Mirror the old fire-and-forget contract: background check, do not
-    // block the emitter. Errors are logged inside checkTransformerLoad.
-    Promise.resolve()
-        .then(() => singleton.checkTransformerLoad(transformerId))
-        .catch(err => logger.error(
-            `alertEvents transformer.check handler: ${err.message}`
-        ));
-});
+// These replace former inbound require() calls from ukIntegrationService.
+// [R-09] TRANSFORMER_CHECK (analyticsService cache miss) is gone: transformer
+// overload is checked by the periodic tick (mvRefreshService).
 
 // [B-005 / 2026-05-25] LEAK auto-trigger from telemetry. metricService
 // emits LEAK_CHECK after persisting a metric with leak_sensor=true.
