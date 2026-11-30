@@ -34,6 +34,7 @@ const path = require('path');
 const bcrypt = require('bcrypt');
 
 const db = require('../../../src/config/database');
+const AccountLockout = require('../../../src/models/AccountLockout');
 const authService = require('../../../src/services/authService');
 
 const DB_NAME = process.env.DB_NAME || '';
@@ -263,7 +264,48 @@ describe('[Q-11] параллельная пачка не обгоняет сч�
         await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
         const { rows } = await db.query(
             "SELECT failed_attempts FROM account_lockout WHERE login = $1", [`src:${B}|uid:${userId}`]);
-        expect(rows.every((r) => r.failed_attempts === 0)).toBe(true);
+        // Строка есть (резервация была) и возвращена; пустой результат
+        // `every` пропустил бы молча.
+        expect(rows).toHaveLength(1);
+        expect(rows[0].failed_attempts).toBe(0);
+    }, 60000);
+
+    test('возврат резервации запоздавшим запросом не снимает блокировку источника, набранную поверх', async () => {
+        // Тормоз на пороге без участия A: 46 чужих промахов + 4 своих = 50.
+        for (let i = 1; i <= 46; i++) await miss('victim', `192.0.2.${i}`);
+        await missTimes(4, 'victim', A);
+
+        // X резервирует пятую попытку A (источник заперт), упирается в тормоз
+        // и застревает перед возвратом резервации.
+        const realRelease = AccountLockout.releaseAttempt;
+        let reached;
+        let release;
+        const atRelease = new Promise((r) => { reached = r; });
+        const gate = new Promise((r) => { release = r; });
+        const releaseSpy = jest.spyOn(AccountLockout, 'releaseAttempt').mockImplementationOnce(async (...args) => {
+            reached();
+            await gate;
+            return realRelease(...args);
+        });
+        try {
+            const x = login('victim', PASSWORD, A);
+            await atRelease;
+            // Y приходит, пока X не вернул резервацию: шестая — отбита источником.
+            await expect(login('victim', PASSWORD, A)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+            release();
+            await expect(x).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+        } finally {
+            releaseSpy.mockRestore();
+        }
+
+        const key = `src:${A}|uid:${userId}`;
+        const { rows } = await db.query('SELECT failed_attempts, locked_until FROM account_lockout WHERE login = $1', [key]);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].failed_attempts).toBe(5);
+        expect(rows[0].locked_until.getTime()).toBeGreaterThan(Date.now());
+        // Тормоз снят — A всё равно заперт своим счётчиком.
+        await db.query("UPDATE account_lockout SET locked_until = NOW() - INTERVAL '1 second' WHERE login = $1", [`acct:uid:${userId}`]);
+        await expect(login('victim', PASSWORD, A)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
     }, 60000);
 
     test('отбитая попытка не продлевает действующую блокировку', async () => {
@@ -331,6 +373,30 @@ describe('[R-05] вход по паролю не снимает блокиров
         await expect(authService.verifyTempToken(authService.generateTempToken(user)))
             .rejects.toThrow('Account is locked');
         await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    });
+});
+
+// Задокументированное поведение (Q-11): резервация не возвращается и на
+// верном пароле, если вход отказан запертой или отключённой записью —
+// возврат был бы лишними запросами, отличимыми по времени.
+describe('верный пароль у запертой или отключённой записи тратит одну попытку', () => {
+    const counters = async () => {
+        const { rows } = await db.query('SELECT login, failed_attempts FROM account_lockout ORDER BY login');
+        return Object.fromEntries(rows.map((r) => [r.login, r.failed_attempts]));
+    };
+
+    test('учётная запись заперта', async () => {
+        await db.query("UPDATE users SET account_locked_until = NOW() + INTERVAL '10 minutes' WHERE user_id = $1", [userId]);
+
+        await expect(login('victim', PASSWORD, A)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+        expect(await counters()).toEqual({ [`acct:uid:${userId}`]: 1, [`src:${A}|uid:${userId}`]: 1 });
+    });
+
+    test('учётная запись отключена', async () => {
+        await db.query('UPDATE users SET is_active = false WHERE user_id = $1', [userId]);
+
+        await expect(login('victim', PASSWORD, A)).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+        expect(await counters()).toEqual({ [`acct:uid:${userId}`]: 1, [`src:${A}|uid:${userId}`]: 1 });
     });
 });
 
