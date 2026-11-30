@@ -105,8 +105,14 @@ describe.each(Object.entries(CONFS))('%s (%s)', (file, domain) => {
         test('/api/ (свой add_header ⇒ наследование выключено) ставит HSTS и XFO ровно по разу', () => {
             const api = locationBlock(conf, 'location /api/ {');
             expect(api).not.toBeNull();
-            expect(api.match(/add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains; preload"\s+always;/g)).toHaveLength(1);
-            expect(api.match(/add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/g)).toHaveLength(1);
+            // `if` — отдельный контекст со своим набором add_header: считаем без него.
+            const HSTS = /add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains; preload"\s+always;/g;
+            const preflight = (api.match(/if \(\$request_method = 'OPTIONS'\) \{[^}]*\}/) || [''])[0];
+            const own = api.replace(preflight, '');
+            expect(own.match(HSTS)).toHaveLength(1);
+            expect(own.match(/add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/g)).toHaveLength(1);
+            // [Q-37] preflight отвечает сам (return 204) и HSTS обязан ставить сам.
+            expect(preflight.match(HSTS)).toHaveLength(1);
         });
 
         test('/uk/ (SPA УК) ставит HSTS, но НЕ XFO — clickjacking там через frame-ancestors (F-08)', () => {
