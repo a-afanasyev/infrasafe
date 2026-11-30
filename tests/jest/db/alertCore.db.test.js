@@ -440,6 +440,39 @@ describe('[R-03/R-08] глушение по семейству типов и п�
         expect(await alertRows('TRANSFORMER_OVERLOAD', 'transformer', tid)).toHaveLength(1);
     });
 
+    async function leakController(serial) {
+        const c = await newController(serial);
+        await sample(c, 30, { leak_sensor: true });
+        await sample(c, 0, { leak_sensor: true });
+        const a = await db.query(
+            `INSERT INTO infrastructure_alerts (type, infrastructure_id, infrastructure_type, severity, message, status)
+             VALUES ('LEAK_DETECTED', $1::text, 'controller', 'CRITICAL', 'прежний', 'resolved_verifying') RETURNING alert_id`,
+            [String(c)]
+        );
+        return { c, alertId: a.rows[0].alert_id };
+    }
+    async function verification(alertId, c, windowSec, leaseSec) {
+        await db.query(
+            `INSERT INTO alert_verifications (original_alert_id, reopen_chain_id, infrastructure_type, infrastructure_id,
+                 alert_type, run_at, window_until, dispatch_lease_until)
+             VALUES ($1, '00000000-0000-4000-8000-0000000000aa', 'controller', $2, 'LEAK_DETECTED',
+                     NOW() - INTERVAL '10 minutes',
+                     NOW() + ($3::int * INTERVAL '1 second'), NOW() + ($4::int * INTERVAL '1 second'))`,
+            [alertId, c, windowSec, leaseSec]
+        );
+    }
 
+    test('[R-08] окно истекло, lease жив — кортеж заглушён', async () => {
+        const { c, alertId } = await leakController('R08-lease');
+        await verification(alertId, c, -60, 120);
 
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).toBeNull();
+    });
+
+    test('[R-08] окно и lease истекли — кортеж свободен', async () => {
+        const { c, alertId } = await leakController('R08-free');
+        await verification(alertId, c, -60, -60);
+
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).not.toBeNull();
+    });
 });
