@@ -532,3 +532,24 @@ describe('[R-04] течь терпит одиночный здоровый сэ�
         expect((await gate(type, severity, c)).allowed).toBe(false);
     });
 });
+
+describe('шлюз CRITICAL-напряжения на живом Postgres', () => {
+    const gate = (c, since) => alertGates.checkPersistenceGate(
+        { type: 'VOLTAGE_ANOMALY', severity: 'CRITICAL', infrastructure_type: 'controller', infrastructure_id: c },
+        { min_persistence_seconds: 10 }, since
+    );
+    const cases = [
+        ['фаза вне критической полосы', { electricity_ph1: 170, electricity_ph2: 220, electricity_ph3: 220 }, true],
+        ['две фазы вне рабочей полосы', { electricity_ph1: 195, electricity_ph2: 195, electricity_ph3: 220 }, true],
+        ['одна фаза вне рабочей полосы', { electricity_ph1: 195, electricity_ph2: 220, electricity_ph3: 220 }, false],
+        ['фаза NULL, другая вне критической', { electricity_ph1: null, electricity_ph2: 270, electricity_ph3: 220 }, true],
+    ];
+    test.each(cases)('%s → allowed=%s (обычный и verify-путь)', async (label, v, expected) => {
+        const c = await newController(`VCRIT-${label}`);
+        await sample(c, 300, { electricity_ph1: 220, electricity_ph2: 220, electricity_ph3: 220 });
+        await sample(c, 60, v);
+        await sample(c, 0, v);
+        expect((await gate(c)).allowed).toBe(expected);
+        expect((await gate(c, new Date(Date.now() - 600 * 1000))).allowed).toBe(expected);
+    });
+});
