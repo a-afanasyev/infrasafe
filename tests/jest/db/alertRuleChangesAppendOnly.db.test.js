@@ -105,6 +105,35 @@ describe('[Q-29] alert_rule_changes', () => {
         await client.query('SET LOCAL ROLE infrasafe_app');
     });
 
+    test('[R-16] права выдал другой владелец: голый REVOKE — no-op, 046 падает, а не проходит', async () => {
+        const OTHER = 'q29_foreign_owner';
+        const otherPriv = async (p) => (await client.query(
+            'SELECT has_table_privilege($1, $2, $3) AS ok', ['infrasafe_runtime', `${OTHER}.alert_rule_changes`, p],
+        )).rows[0].ok;
+        await client.query('SAVEPOINT r16');
+        await client.query('RESET ROLE');
+        await client.query(`CREATE ROLE ${OTHER} NOLOGIN`);
+        await client.query(`CREATE SCHEMA ${OTHER} AUTHORIZATION ${OTHER}`);
+        await client.query(`GRANT USAGE ON SCHEMA ${OTHER} TO infrasafe_app, infrasafe_runtime`);
+        await client.query(`SET LOCAL ROLE ${OTHER}`);
+        await client.query(`CREATE TABLE ${OTHER}.alert_rule_changes (id int)`);
+        await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ${OTHER}.alert_rule_changes TO infrasafe_runtime`);
+        // Какое-то право у роли миграций есть — значит REVOKE не ошибка, а WARNING.
+        await client.query(`GRANT SELECT ON ${OTHER}.alert_rule_changes TO infrasafe_app`);
+        await client.query('SET LOCAL ROLE infrasafe_app');
+        await client.query(`SET LOCAL search_path = ${OTHER}`);
+
+        await client.query('REVOKE UPDATE, DELETE, TRUNCATE ON alert_rule_changes FROM infrasafe_runtime');
+        expect(await otherPriv('DELETE')).toBe(true);
+
+        await expect(client.query(REVOKE_046)).rejects.toMatchObject({
+            message: expect.stringMatching(/^046: у infrasafe_runtime остались UPDATE, DELETE, TRUNCATE на alert_rule_changes/),
+            hint: expect.stringContaining(`владелец: ${OTHER}`),
+        });
+        await client.query('ROLLBACK TO SAVEPOINT r16');
+        await client.query('SET LOCAL ROLE infrasafe_app');
+    });
+
     test('ON DELETE CASCADE от alert_rules работает и для роли рантайма', async () => {
         const rule = (await client.query('INSERT INTO alert_rules DEFAULT VALUES RETURNING id')).rows[0].id;
         await client.query("INSERT INTO alert_rule_changes (rule_id, field_name) VALUES ($1, 'enabled')", [rule]);
