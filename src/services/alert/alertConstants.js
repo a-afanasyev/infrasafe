@@ -47,4 +47,12 @@ const ALERT_NOT_FOUND = 'ALERT_NOT_FOUND';
 // «повторите», а не 500.
 const VERIFY_LOCK_BUSY = 'VERIFY_LOCK_BUSY';
 
-module.exports = { UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY };
+// [R-02] Окно «текущей» загрузки трансформатора на обычном пути: контроллер без
+// сэмпла за последние 15 минут в загрузку не входит, а без единого свежего
+// сэмпла алерта нет вовсе — на устаревших данных не алертим.
+const TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS = 15 * 60;
+
+module.exports = {
+    UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY,
+    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS,
+};

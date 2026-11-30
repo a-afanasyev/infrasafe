@@ -3,6 +3,8 @@
 const db = require('../../config/database');
 const sharedThresholds = require('../../config/thresholds');
 const logger = require('../../utils/logger');
+const alertQueries = require('./alertQueries');
+const { TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS } = require('./alertConstants');
 
 /**
  * [AUD-012] Alert creation gates extracted from alertService.js (delegate-only
@@ -19,8 +21,14 @@ const logger = require('../../utils/logger');
 // [Sprint 10 PR-1] Persistence gate. Returns { allowed, reason }.
 //
 // LEAK_DETECTED / VOLTAGE_ANOMALY / HEATING_FAILURE via controller — SQL
-// aggregation against `metrics`. TRANSFORMER_* — fail-open (the MV load is a
-// 24h average; there is no per-sample series to measure persistence on).
+// aggregation against `metrics`.
+//
+// [R-02] TRANSFORMER_* on the ordinary path: the load that HELD throughout the
+// last min_persistence_seconds (per controller — the minimum over its samples
+// from the one in effect at the start of that span, ≥2 samples; summed over
+// controllers) must still reach the threshold the checker used. One spike
+// sample never passes. Verify mode stays fail-open for transformers: the
+// checker measures post-resolve load itself.
 //
 // [Q-08] Both paths measure a CONTINUOUS fault (checkVerifyPersistenceGate):
 // ≥2 anomalous samples since the last healthy one, spanning ≥ minSeconds.
@@ -41,8 +49,36 @@ async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
         return await checkVerifyPersistenceGate(alertData, rule, sinceTimestamp);
     }
 
+    const { type, infrastructure_type } = alertData;
+    if (infrastructure_type === 'transformer'
+        && (type === 'TRANSFORMER_OVERLOAD' || type === 'TRANSFORMER_CRITICAL_OVERLOAD')) {
+        return await checkTransformerHoldGate(alertData, minSeconds);
+    }
+
     const lookbackSeconds = Math.max(minSeconds * 2, 600);
     return await checkVerifyPersistenceGate(alertData, rule, new Date(Date.now() - lookbackSeconds * 1000));
+}
+
+// [R-02] See checkPersistenceGate. Threshold comes from the checker
+// (alertData.data.threshold_used); without it there is nothing to compare —
+// fail-open as before.
+async function checkTransformerHoldGate(alertData, minSeconds) {
+    const threshold = alertData.data && alertData.data.threshold_used;
+    if (!Number.isFinite(threshold)) {
+        return { allowed: true, reason: 'TRANSFORMER persistence: no threshold_used — not enforced' };
+    }
+    const since = new Date(Date.now() - (minSeconds + TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS) * 1000);
+    const held = await alertQueries.getTransformerLoadSince(alertData.infrastructure_id, since, minSeconds);
+    if (!held || !Number.isFinite(held.load_percent)) {
+        return { allowed: false, reason: `TRANSFORMER persistence: no controller has two samples covering ${minSeconds}s` };
+    }
+    if (held.load_percent < threshold) {
+        return {
+            allowed: false,
+            reason: `TRANSFORMER persistence: load held over ${minSeconds}s is ${held.load_percent.toFixed(1)}%, threshold ${threshold}%`
+        };
+    }
+    return { allowed: true, reason: `TRANSFORMER persistence OK: ${held.load_percent.toFixed(1)}% held for ${minSeconds}s` };
 }
 
 // [AUD-001 PR-B] Continuous-fault persistence gate (since Q-08 — for both the

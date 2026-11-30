@@ -366,8 +366,48 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
     // Persistence gate — fail-open for non-LEAK types in v1
     // ────────────────────────────────────────────────────────────────────
 
-    describe('persistence gate — TRANSFORMER_OVERLOAD fail-open in v1', () => {
-        test('proceeds to INSERT without querying metrics (no v1 persistence check)', async () => {
+    // [R-02] Обычный путь трансформатора проверяет удержанную загрузку против
+    // data.threshold_used (SQL — tests/jest/db/alertCore.db.test.js). Без порога
+    // сравнивать не с чем — fail-open, как в v1.
+    describe('persistence gate — TRANSFORMER_OVERLOAD', () => {
+        const rule = { id: 1, alert_type: 'TRANSFORMER_OVERLOAD', severity: 'WARNING', min_persistence_seconds: 60, min_affected_buildings: 1 };
+        const alert = {
+            type: 'TRANSFORMER_OVERLOAD', severity: 'WARNING', infrastructure_type: 'transformer',
+            infrastructure_id: 5, message: 'Transformer overload', data: { load_percent: 87, threshold_used: 85 }
+        };
+        const heldRow = (load) => ({ rows: [{ name: 'T', capacity_kva: 500, buildings_count: '3', sample_count: '3', load_percent: String(load) }] });
+
+        test('held load below threshold → denied, no INSERT', async () => {
+            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            db.query.mockResolvedValueOnce(heldRow(60));
+
+            const result = await alertService.createAlert(alert);
+
+            expect(result).toBeNull();
+            expect(db.query).toHaveBeenCalledTimes(1);
+            expect(db.query.mock.calls[0][1][2]).toBe(60); // hold = min_persistence_seconds
+        });
+
+        test('no controller with a held pair → denied', async () => {
+            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            db.query.mockResolvedValueOnce({ rows: [{ sample_count: '0' }] });
+
+            expect(await alertService.createAlert(alert)).toBeNull();
+        });
+
+        test('held load at threshold → INSERT', async () => {
+            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            db.query
+                .mockResolvedValueOnce(heldRow(85))
+                .mockResolvedValueOnce({ rows: [{ alert_id: 98, created_at: new Date().toISOString() }] });
+
+            const result = await alertService.createAlert(alert);
+
+            expect(result).not.toBeNull();
+            expect(db.query.mock.calls[1][0]).toContain('INSERT INTO infrastructure_alerts');
+        });
+
+        test('no threshold_used → proceeds to INSERT without querying metrics (fail-open)', async () => {
             AlertRule.findByTypeAndSeverity.mockResolvedValue({
                 id: 1,
                 alert_type: 'TRANSFORMER_OVERLOAD',

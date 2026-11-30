@@ -52,12 +52,17 @@ const logger = require('../../../src/utils/logger');
 const alertService = require('../../../src/services/alertService');
 const analyticsService = require('../../../src/services/analyticsService');
 
+// [R-02] checkTransformerLoad (оба пути) берёт текущую загрузку через
+// _getTransformerLoadSince, а не MV/кэш loadSince.
+let loadSince;
+
 describe('AlertService — uncovered branches', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         alertService.initialized = true;
         alertService.activeAlerts.clear();
         alertService.lastChecks.clear();
+        loadSince = jest.spyOn(alertService, '_getTransformerLoadSince');
     });
 
     // ─── waitForDatabase ────────────────────────────────────────────────
@@ -131,18 +136,18 @@ describe('AlertService — uncovered branches', () => {
             const result = await alertService.checkTransformerLoad(1);
 
             expect(result).toBeNull();
-            // analyticsService should not have been called
-            expect(analyticsService.getTransformerLoad).not.toHaveBeenCalled();
+            // load query should not have been called
+            expect(loadSince).not.toHaveBeenCalled();
         });
 
         test('returns null when no load data (null)', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue(null);
+            loadSince.mockResolvedValue(null);
 
             const result = await alertService.checkTransformerLoad(1);
 
             expect(result).toBeNull();
-            expect(logger.warn).toHaveBeenCalledWith(
-                expect.stringContaining('Нет данных загрузки')
+            expect(logger.debug).toHaveBeenCalledWith(
+                expect.stringContaining('Нет свежих данных загрузки')
             );
         });
 
@@ -152,7 +157,7 @@ describe('AlertService — uncovered branches', () => {
         // живой БД в tests/jest/db/alertCore), а guard отсекает только то, что
         // числом не является: NULL (нет метрик за сутки), NaN, Infinity.
         test.each([[null], [NaN], [Infinity]])('returns null when load_percent is %p', async (value) => {
-            analyticsService.getTransformerLoad.mockResolvedValue({
+            loadSince.mockResolvedValue({
                 load_percent: value,
                 name: 'TestTransformer'
             });
@@ -160,15 +165,15 @@ describe('AlertService — uncovered branches', () => {
             const result = await alertService.checkTransformerLoad(2);
 
             expect(result).toBeNull();
-            expect(logger.warn).toHaveBeenCalledWith(
-                expect.stringContaining('Нет данных загрузки')
+            expect(logger.debug).toHaveBeenCalledWith(
+                expect.stringContaining('Нет свежих данных загрузки')
             );
         });
 
         // [Q-33] Как checkLeak после e15436f: отказ шлюза (createAlert → null)
         // не взводит cooldown, иначе следующая проверка ждала бы 15 минут.
         test('does not bump cooldown when createAlert returns null', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue({ load_percent: 90, name: 'TF-01' });
+            loadSince.mockResolvedValue({ load_percent: 90, name: 'TF-01' });
             const spy = jest.spyOn(alertService, 'createAlert').mockResolvedValueOnce(null);
 
             const result = await alertService.checkTransformerLoad(7);
@@ -179,7 +184,7 @@ describe('AlertService — uncovered branches', () => {
         });
 
         test('returns null when load below threshold (50%)', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue({
+            loadSince.mockResolvedValue({
                 load_percent: 50,
                 name: 'TestTransformer'
             });
@@ -193,7 +198,7 @@ describe('AlertService — uncovered branches', () => {
         });
 
         test('creates WARNING alert for 90% load', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue({
+            loadSince.mockResolvedValue({
                 load_percent: 90,
                 name: 'TF-01',
                 buildings_count: 5,
@@ -221,7 +226,7 @@ describe('AlertService — uncovered branches', () => {
         });
 
         test('creates CRITICAL alert for 97% load', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue({
+            loadSince.mockResolvedValue({
                 load_percent: 97,
                 name: 'TF-02',
                 buildings_count: 3,
@@ -245,7 +250,7 @@ describe('AlertService — uncovered branches', () => {
         });
 
         test('skips when alert already active', async () => {
-            analyticsService.getTransformerLoad.mockResolvedValue({
+            loadSince.mockResolvedValue({
                 load_percent: 92,
                 name: 'TF-03',
                 buildings_count: 2,
@@ -272,8 +277,8 @@ describe('AlertService — uncovered branches', () => {
             expect(db.query).not.toHaveBeenCalled();
         });
 
-        test('returns null on error (getTransformerLoad rejects)', async () => {
-            analyticsService.getTransformerLoad.mockRejectedValue(
+        test('returns null on error (load query rejects)', async () => {
+            loadSince.mockRejectedValue(
                 new Error('Analytics DB timeout')
             );
 
@@ -367,7 +372,7 @@ describe('AlertService — uncovered branches', () => {
             ]);
 
             // First transformer: creates an alert (90% load)
-            analyticsService.getTransformerLoad
+            loadSince
                 .mockResolvedValueOnce({
                     load_percent: 90,
                     name: 'TF-10',
@@ -405,7 +410,7 @@ describe('AlertService — uncovered branches', () => {
             ]);
 
             // First transformer: error
-            analyticsService.getTransformerLoad
+            loadSince
                 .mockRejectedValueOnce(new Error('Transformer 20 DB error'))
                 // Second transformer: below threshold (no alert)
                 .mockResolvedValueOnce({

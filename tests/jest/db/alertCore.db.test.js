@@ -143,6 +143,8 @@ describe('[Q-01/Q-02] перегрузка трансформатора по д�
     test('метрики → тик обновления MV → создан алерт о перегрузке', async () => {
         const c = await newController('Q01-1');
         // 3 × 80 А = 240 А; 240 × 0.4 / 100 кВА × 100 = 96 % ≥ порога CRITICAL (95).
+        // [R-02] Два сэмпла: одиночный выброс алерта больше не даёт.
+        await sample(c, 90, { amperage_ph1: 80, amperage_ph2: 80, amperage_ph3: 80 });
         await sample(c, 30, { amperage_ph1: 80, amperage_ph2: 80, amperage_ph3: 80 });
 
         await new MvRefreshScheduler()._tick();
@@ -336,4 +338,54 @@ describe('[R-01] загрузка трансформатора — сумма п
         expect(mv.load_percent).toBe(0);
         expect(mv.recent_metrics_count).toBe(0);
     });
+});
+
+describe('[R-02/R-07] обычный путь решает по текущей загрузке', () => {
+    test('перегрузка → алерт; после закрытия свежие здоровые сэмплы при высоком среднем — нового алерта нет', async () => {
+        const { tid, controllers } = await newFeeder('R02', 500, 3);
+        for (const ago of [400, 340, 280, 220, 160, 100]) await eachSample(controllers, ago, 500);
+
+        const created = await alertService.checkTransformerLoad(tid);
+        expect(created).not.toBeNull();
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(1);
+
+        await alertService.resolveAlert(created.alert_id, null);
+        alertService.lastChecks.clear();
+        await eachSample(controllers, 30, 30);
+        await eachSample(controllers, 0, 30);
+
+        // Среднее за сутки всё ещё выше порога — именно на нём стенд и переоткрывал.
+        await db.query('SELECT public.refresh_mv_transformer_load()');
+        expect((await Transformer.getLoadAnalytics(tid)).load_percent).toBeGreaterThan(85);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        const all = [
+            ...await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid),
+            ...await alertRows('TRANSFORMER_OVERLOAD', 'transformer', tid),
+        ];
+        expect(all).toHaveLength(1);
+    });
+
+    test('только устаревшие сэмплы (старше окна) — алерта нет', async () => {
+        const { tid, controllers } = await newFeeder('R02-stale', 500, 3);
+        await eachSample(controllers, 1300, 500);
+        await eachSample(controllers, 1200, 500);
+        await db.query('SELECT public.refresh_mv_transformer_load()');
+        expect((await Transformer.getLoadAnalytics(tid)).load_percent).toBe(100);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(0);
+    });
+
+    test('одиночный выброс — алерта нет', async () => {
+        const { tid, controllers } = await newFeeder('R02-spike', 500, 3);
+        await eachSample(controllers, 120, 100);
+        await eachSample(controllers, 60, 100);
+        await eachSample(controllers, 0, 500);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(0);
+    });
+
+
 });
