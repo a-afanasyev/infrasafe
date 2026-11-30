@@ -99,7 +99,7 @@ describe('[M-5] verifyReauthPassword считается в блокировке'
         const result = await authService.verifyReauthPassword(7, 'correct');
 
         expect(result.ok).toBe(true);
-        expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('reauth:uid:7', 7);
+        expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('reauth:uid:7');
         expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
     });
 
@@ -189,7 +189,7 @@ describe('[M-5] changePassword — тот же оракул, та же защи�
 
         await authService.changePassword(7, 'correct', 'NewPass123!');
 
-        expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('reauth:uid:7', 7);
+        expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('reauth:uid:7');
         expect(User.updatePassword).toHaveBeenCalled();
     });
 });

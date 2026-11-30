@@ -437,7 +437,7 @@ describe('AuthService', () => {
 
             await authService.authenticateUser('admin', 'StrongPass1', '203.0.113.10');
 
-            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('src:203.0.113.10|uid:9', 9);
+            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('src:203.0.113.10|uid:9');
             expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('acct:uid:9');
         });
 
@@ -1019,18 +1019,11 @@ describe('AuthService', () => {
     });
 
     describe('clearFailedAttempts', () => {
-        test('calls AccountLockout.clearAttempts with login, userId defaults to null', async () => {
+        test('calls AccountLockout.clearAttempts with the key only', async () => {
             await authService.clearFailedAttempts('user1');
 
-            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('user1', null);
+            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('user1');
             expect(cacheService.invalidate).not.toHaveBeenCalled();
-        });
-
-        test('passes userId through and invalidates the cached user entry', async () => {
-            await authService.clearFailedAttempts('user1', 42);
-
-            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('user1', 42);
-            expect(cacheService.invalidate).toHaveBeenCalledWith('auth:user:42');
         });
     });
 

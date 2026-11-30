@@ -146,23 +146,18 @@ async function releaseAttempt(login, maxAttempts) {
 
 /**
  * Remove the lockout record for the given login. Called after a successful
- * authentication. When `userId` is known, also clears
- * `users.account_locked_until` in the same statement (hygiene — an expired
- * lock already self-heals via the NOW()-comparison in auth middleware, so
- * this is not itself security-critical, but keeps the mirrored column tidy).
+ * authentication.
+ *
+ * [R-05] `users.account_locked_until` здесь НЕ трогается. Раньше успешный
+ * вход по паролю обнулял его заодно — и снимал блокировку, выставленную
+ * параллельным пятым промахом второго фактора: знающий пароль получал по
+ * попытке кода на каждый вход. Успех проходит только при неактивной
+ * блокировке (её проверяют вход, verifyTempToken и reauth), так что снимать
+ * на успехе можно лишь чужую, только что выставленную; истёкшая не действует
+ * и так — все проверки сравнивают её с NOW().
  */
-async function clearAttempts(login, userId = null) {
-    await db.query(
-        `
-        WITH del AS (
-            DELETE FROM account_lockout WHERE login = $1
-        )
-        UPDATE users
-        SET account_locked_until = NULL
-        WHERE user_id = $2 AND account_locked_until IS NOT NULL
-        `,
-        [login, userId]
-    );
+async function clearAttempts(login) {
+    await db.query('DELETE FROM account_lockout WHERE login = $1', [login]);
 }
 
 /**

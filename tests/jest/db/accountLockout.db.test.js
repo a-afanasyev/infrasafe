@@ -217,19 +217,19 @@ describe('[R2-24] зеркало на users.account_locked_until', () => {
 });
 
 describe('[R2-24] clearAttempts', () => {
-    test('удаляет счётчик и снимает зеркало', async () => {
+    test('удаляет счётчик, но блокировку учётной записи не снимает [R-05]', async () => {
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
             await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
         }
 
-        await AccountLockout.clearAttempts('victim', userId);
+        await AccountLockout.clearAttempts('victim');
 
         expect(await AccountLockout.get('victim')).toBeNull();
-        expect(await userLockedUntil()).toBeNull();
+        expect((await userLockedUntil()).getTime()).toBeGreaterThan(Date.now());
     });
 
     test('вызов на чистом состоянии безвреден', async () => {
-        await expect(AccountLockout.clearAttempts('never-seen', userId)).resolves.toBeUndefined();
+        await expect(AccountLockout.clearAttempts('never-seen')).resolves.toBeUndefined();
     });
 });
 

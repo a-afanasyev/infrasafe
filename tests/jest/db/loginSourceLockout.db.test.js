@@ -293,6 +293,47 @@ describe('[Q-11] параллельная пачка не обгоняет сч�
     });
 });
 
+// [R-05] Успешный вход по паролю снимал блокировку второго фактора: сброс
+// счётчиков вызывался с user_id, и модель заодно обнуляла
+// `users.account_locked_until`. Знающий пароль гнал вход параллельно с пятым
+// неверным кодом и получал по попытке кода на каждый вход вместо 5 за 15 минут.
+describe('[R-05] вход по паролю не снимает блокировку 2FA', () => {
+    let verifySpy;
+    afterEach(() => { verifySpy.mockRestore(); });
+
+    test('пятый промах 2FA во время сверки пароля: блокировка остаётся, верный код отвергнут', async () => {
+        for (let i = 0; i < 4; i++) await authService.recordFailed2FA(userId);
+
+        // Вход останавливается внутри сверки пароля — проверку блокировки он
+        // уже прошёл, сброс счётчиков ещё впереди.
+        const original = authService.verifyPassword.bind(authService);
+        let reached;
+        let release;
+        const atVerify = new Promise((r) => { reached = r; });
+        const gate = new Promise((r) => { release = r; });
+        verifySpy = jest.spyOn(authService, 'verifyPassword').mockImplementationOnce(async (...args) => {
+            reached();
+            await gate;
+            return original(...args);
+        });
+
+        const pending = login('victim', PASSWORD, A);
+        await atVerify;
+        await authService.recordFailed2FA(userId);
+        expect((await sessionLock()).getTime()).toBeGreaterThan(Date.now());
+
+        release();
+        const user = await pending;
+
+        expect((await sessionLock()).getTime()).toBeGreaterThan(Date.now());
+        // temp-токен от гонки не даёт пройти второй фактор: verify-2fa
+        // отвергает его до сверки кода, каким бы верным код ни был.
+        await expect(authService.verifyTempToken(authService.generateTempToken(user)))
+            .rejects.toThrow('Account is locked');
+        await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    });
+});
+
 describe('деактивированная учётная запись', () => {
     beforeEach(async () => {
         await db.query('UPDATE users SET is_active = false WHERE user_id = $1', [userId]);

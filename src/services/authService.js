@@ -271,7 +271,7 @@ class AuthService {
             }
 
             // Сбрасываем счётчики неудачных попыток: свой источник и общий тормоз
-            await this.clearFailedAttempts(sourceKey, user.user_id);
+            await this.clearFailedAttempts(sourceKey);
             await AccountLockout.clearAttempts(brakeKey);
 
             // Обновляем время последнего входа
@@ -860,12 +860,10 @@ class AuthService {
         await AccountLockout.clearAttempts(twoFaLockoutKey(userId));
     }
 
-    // Очистка неудачных попыток (после успешной аутентификации)
-    async clearFailedAttempts(login, userId = null) {
-        await AccountLockout.clearAttempts(login, userId);
-        if (userId != null) {
-            await cacheService.invalidate(`${this.cachePrefix}:user:${userId}`);
-        }
+    // Очистка неудачных попыток (после успешной аутентификации). Блокировку
+    // учётной записи не снимает — см. AccountLockout.clearAttempts [R-05].
+    async clearFailedAttempts(login) {
+        await AccountLockout.clearAttempts(login);
     }
 
     // Обновление времени последнего входа
@@ -1061,7 +1059,7 @@ class AuthService {
             return { ok: false, reason: 'bad_password' };
         }
 
-        await this.clearFailedAttempts(reauthLockoutKey(userId), userId);
+        await this.clearFailedAttempts(reauthLockoutKey(userId));
         return { ok: true };
     }
 
