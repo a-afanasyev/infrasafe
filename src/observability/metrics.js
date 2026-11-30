@@ -133,6 +133,14 @@ const outboxPending = new client.Gauge({
     registers: [registry]
 });
 
+// [R-13] Растёт непрерывно, пока УК недоступна: повторы теперь живут до TTL
+// (24 ч), и счётчик dead во время простоя не движется. 0 — очередь пуста.
+const outboxOldestPendingAge = new client.Gauge({
+    name: 'infrasafe_uk_outbox_oldest_pending_age_seconds',
+    help: 'Возраст (с) самой старой pending-строки uk_outbox; 0 — очередь пуста',
+    registers: [registry]
+});
+
 const DB_COLLECTORS = [
     ['telemetry_last_received', async () => {
         const { rows } = await db.query('SELECT MAX(timestamp) AS last_ts FROM metrics');
@@ -171,10 +179,12 @@ const DB_COLLECTORS = [
     }],
     ['uk_outbox_pending', async () => {
         const { rows } = await db.query(
-            'SELECT status, COUNT(*)::int as count FROM uk_outbox GROUP BY status'
+            `SELECT COUNT(*)::int AS count,
+                    COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at)), 0)::float8 AS oldest_age
+             FROM uk_outbox WHERE status = 'pending'`
         );
-        const pending = rows.find(r => r.status === 'pending');
-        outboxPending.set(pending ? Number(pending.count) : 0);
+        outboxPending.set(rows[0] ? Number(rows[0].count) : 0);
+        outboxOldestPendingAge.set(rows[0] ? Math.max(0, Number(rows[0].oldest_age)) : 0);
     }]
 ];
 
@@ -258,5 +268,5 @@ module.exports = {
     resetForTests,
     // экспортируется для тестов и для явности контракта
     BREAKER_STATE_VALUE,
-    _gauges: { telemetryLastReceived, expectedControllers, outboxPending, redisDegraded }
+    _gauges: { telemetryLastReceived, expectedControllers, outboxPending, outboxOldestPendingAge, redisDegraded }
 };

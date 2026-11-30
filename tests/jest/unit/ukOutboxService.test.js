@@ -96,6 +96,7 @@ describe('ukOutboxService', () => {
         service._stopped = false;
         service._consecutiveFailures = 0;
         service._lastFailureLogAt = 0;
+        service._lastRetryWarnAt = 0;
     });
 
     afterAll(() => {
@@ -372,6 +373,18 @@ describe('ukOutboxService', () => {
 
             expect(db.query.mock.calls.some(c => /SELECT status FROM infrastructure_alerts/.test(c[0]))).toBe(false);
             expect(ukWebhookClient.send).toHaveBeenCalled();
+        });
+
+        it('[R-13] retry older than 10 min → one throttled warn', async () => {
+            const old = { ...queuedRow, created_at: new Date(Date.now() - 11 * 60 * 1000).toISOString() };
+            UkOutbox.pickNext.mockResolvedValue(old);
+            ukWebhookClient.send.mockResolvedValue({ outcome: 'retry', code: 503, error: 'down' });
+
+            await service._tick();
+            await service._tick();
+
+            const warns = logger.warn.mock.calls.filter(([m]) => /retrying for 11 min/.test(m));
+            expect(warns).toHaveLength(1);
         });
 
         it('[B-007] success → updates integration_log status to "success"', async () => {

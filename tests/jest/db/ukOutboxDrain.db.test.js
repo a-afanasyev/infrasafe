@@ -26,6 +26,8 @@ const db = require('../../../src/config/database');
 const ukWebhookClient = require('../../../src/clients/ukWebhookClient');
 const ukOutboxService = require('../../../src/services/uk/ukOutboxService');
 const UkOutbox = require('../../../src/models/UkOutbox');
+const logger = require('../../../src/utils/logger');
+const metrics = require('../../../src/observability/metrics');
 
 const DB_NAME = process.env.DB_NAME || '';
 if (!/test/i.test(DB_NAME)) {
@@ -268,5 +270,47 @@ describe('[Q-04, Q-05] отказной путь outbox УК', () => {
         await ukOutboxService._drainOne();
 
         expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    // [R-13] Простой УК должен быть виден, не дожидаясь суточного TTL.
+    test('[R-13] warn о затянувшихся повторах — один раз за окно троттлинга', async () => {
+        const warn = jest.spyOn(logger, 'warn');
+        try {
+            ukOutboxService._lastRetryWarnAt = 0;
+            const young = await seed({ event: 'alert.created' });
+            send.mockResolvedValue({ outcome: 'retry', code: 503, error: 'UK 503 (retriable)' });
+            await ukOutboxService._drainOne();
+            const retryWarns = () => warn.mock.calls.filter(([m]) => /retrying for/.test(m));
+            expect(retryWarns()).toHaveLength(0);
+
+            await db.query('UPDATE uk_outbox SET created_at = NOW() - INTERVAL \'11 minutes\' WHERE event_id = $1', [young.eventId]);
+            for (let i = 0; i < 3; i += 1) {
+                await makeDue(young.eventId);
+                await ukOutboxService._drainOne();
+            }
+            expect(retryWarns()).toHaveLength(1);
+            expect(retryWarns()[0][0]).toContain(young.eventId);
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    test('[R-13] метрики: число pending и возраст старейшей pending-строки', async () => {
+        await seed({ ageHours: 2 });
+        await seed();
+        const sent = await seed({ ageHours: 5 });
+        await db.query('UPDATE uk_outbox SET status = \'sent\' WHERE event_id = $1', [sent.eventId]);
+
+        await metrics.refresh();
+
+        const value = async (g) => (await g.get()).values[0].value;
+        expect(await value(metrics._gauges.outboxPending)).toBe(2);
+        const age = await value(metrics._gauges.outboxOldestPendingAge);
+        expect(age).toBeGreaterThan(2 * 3600 - 60);
+        expect(age).toBeLessThan(2 * 3600 + 60);
+
+        await db.query('UPDATE uk_outbox SET status = \'sent\'');
+        await metrics.refresh();
+        expect(await value(metrics._gauges.outboxOldestPendingAge)).toBe(0);
     });
 });

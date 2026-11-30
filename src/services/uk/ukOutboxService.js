@@ -81,6 +81,10 @@ const FAILURE_ESCALATE_THRESHOLD = 5;
 // attempts used to bury an alert.created after ~30 s of UK downtime.
 const MAX_BACKOFF_SECONDS = 300;
 
+// [R-13] A row still retrying this long after enqueue means UK is down, not
+// flaky. Warned once per FAILURE_LOG_THROTTLE_MS — the per-retry line stays info.
+const RETRY_WARN_AFTER_MS = 10 * 60 * 1000;
+
 // [R-12] Events that ask UK to OPEN a ticket for the alert in the payload.
 // Only these are dropped when the alert is no longer open: alert.escalated
 // (urgency bump of an existing ticket, flag-gated) and alert.engineer_required
@@ -100,6 +104,7 @@ class UkOutboxService {
         this._stopped = false;
         this._consecutiveFailures = 0;
         this._lastFailureLogAt = 0;
+        this._lastRetryWarnAt = 0;
     }
 
     isEnabled() {
@@ -305,6 +310,21 @@ class UkOutboxService {
         await UkOutbox.markFailed(row.id, outcome.error, outcome.code || null, backoffSec);
         await this._syncIntegrationLog(row.event_id, 'retrying', outcome.error);
         logger.info(`ukOutboxService: event_id=${row.event_id} retry in ${backoffSec}s (attempt ${nextAttempt}): ${outcome.error}`);
+        this._warnLongRetry(row, nextAttempt, outcome.error);
+    }
+
+    /**
+     * [R-13] Throttled warn when a row has been retrying past RETRY_WARN_AFTER_MS
+     * — an ongoing UK outage, invisible otherwise until the 24h TTL kills rows.
+     */
+    _warnLongRetry(row, attempt, error) {
+        const created = new Date(row.created_at).getTime();
+        if (!Number.isFinite(created)) return;
+        const now = Date.now();
+        if (now - created < RETRY_WARN_AFTER_MS) return;
+        if (now - this._lastRetryWarnAt < FAILURE_LOG_THROTTLE_MS) return;
+        this._lastRetryWarnAt = now;
+        logger.warn(`ukOutboxService: UK not accepting events — event_id=${row.event_id} retrying for ${Math.round((now - created) / 60000)} min (attempt ${attempt}): ${error}`);
     }
 
     /**
