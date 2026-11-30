@@ -20,9 +20,13 @@ services:
     # `nginx -s reload` продолжает читать старый файл до пересоздания контейнера
     # (та же ловушка, что [B-012] у конфига). Каталог разрешается при каждом
     # чтении. Цели совпадают с хостовыми путями — ссылки в live/ относительные
-    # (../../archive/…). Только live/ и archive/: accounts/ (ключ ACME-аккаунта)
-    # и renewal/ периметру не нужны. Ключ 0600 root читает мастер nginx — он
-    # root в контейнере, владелец файла, DAC_OVERRIDE для этого не нужен.
+    # (../../archive/…). Только каталоги линии profk.uz: certbot при продлении
+    # меняет файлы и ссылки ВНУТРИ них, сами каталоги не пересоздаёт (проверено
+    # настоящим nginx: продление + reload, RestartCount 0). Ключи других линий,
+    # accounts/ (ключ ACME-аккаунта) и renewal/ в контейнер не попадают. Каталога
+    # нет на хосте (линия называется иначе, напр. profk.uz-0001) — docker создаст
+    # пустой, и nginx не стартует: имя проверяется до выкатки (docs/profk-deploy.md).
+    # Ключ 0600 root читает мастер nginx — он root в контейнере, владелец файла.
     volumes:
-      - /etc/letsencrypt/live:/etc/letsencrypt/live:ro
-      - /etc/letsencrypt/archive:/etc/letsencrypt/archive:ro
+      - /etc/letsencrypt/live/profk.uz:/etc/letsencrypt/live/profk.uz:ro
+      - /etc/letsencrypt/archive/profk.uz:/etc/letsencrypt/archive/profk.uz:ro

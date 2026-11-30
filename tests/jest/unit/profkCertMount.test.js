@@ -27,11 +27,12 @@ describe('[Q-12] сертификат profk переживает продлен�
         }
     });
 
-    test('live/ и archive/ смонтированы каталогами по тем же путям (ссылки относительные)', () => {
-        expect(nginxVolumes).toEqual(expect.arrayContaining([
-            '/etc/letsencrypt/live:/etc/letsencrypt/live:ro',
-            '/etc/letsencrypt/archive:/etc/letsencrypt/archive:ro',
-        ]));
+    test('смонтированы только каталоги линии profk.uz, по тем же путям (ссылки относительные)', () => {
+        const le = nginxVolumes.filter((v) => v.startsWith('/etc/letsencrypt'));
+        expect(le.sort()).toEqual([
+            '/etc/letsencrypt/archive/profk.uz:/etc/letsencrypt/archive/profk.uz:ro',
+            '/etc/letsencrypt/live/profk.uz:/etc/letsencrypt/live/profk.uz:ro',
+        ]);
     });
 
     test('конфиг profk не ссылается на /etc/nginx/ssl', () => {

@@ -19,7 +19,7 @@ below for the one-time cutover (host-build remains the break-glass path).
     `database/init/` path (01-09 bake migrations 003-017, 99 self-declares them in
     `schema_migrations`); `migrate up` then applies 018+.
   - `nginx`: points `command` + `healthcheck` at `nginx.profk.conf` and mounts the host
-    `/etc/letsencrypt/{live,archive}` **directories** at the same paths; `nginx.profk.conf` reads
+    `/etc/letsencrypt/{live,archive}/profk.uz` lineage **directories** at the same paths; `nginx.profk.conf` reads
     `/etc/letsencrypt/live/profk.uz/*.pem` (Q-12 — see "Certificate renewal" below).
 - **`nginx-config/nginx.profk.conf`** — fork of `nginx.production.conf`: `server_name` + CORS map +
   CSP → `profk.uz` (dropped the `aisolutions` SAN alias); `/uk/*` routing + HMAC unchanged. The
@@ -97,33 +97,137 @@ below for the one-time cutover (host-build remains the break-glass path).
 Until 2026-11-28 the overlay bind-mounted the three `live/profk.uz/*.pem` symlinks as single files.
 Docker resolves a file mount once, at container start, and pins `archive/profk.uz/…N.pem`; after
 `certbot renew` writes `…N+1.pem` and repoints the symlink, `nginx -s reload` keeps serving the OLD
-certificate until the container is recreated. Now the directories are mounted, so a reload is enough.
+certificate until the container is recreated. Now only the profk.uz lineage directories (`live/profk.uz`, `archive/profk.uz`) are mounted, at
+the same paths, so a reload is enough: certbot adds `…N+1.pem` and repoints the links INSIDE those
+directories (checked with the real nginx image: renewal + `nginx -s reload`, RestartCount 0). Other
+lineages' keys, `accounts/` and `renewal/` stay outside the container.
 
-**One-time switch (needs the nginx container RECREATED — a few seconds of downtime for profk.uz,
-assets.profk.uz AND the UK panel `/uk/*`):**
+### One-time switch (operator, profk) — #351 alone, before any other PR of the batch
+The switch RECREATES the nginx container: a few seconds of downtime for profk.uz, assets.profk.uz
+AND the UK panel `/uk/*`. Hard rules:
+- **#351 is merged and rolled out before any other PR of the 28.11 batch**, and the host is moved to
+  **#351's merge commit**, never to the `main` tip (`git pull` would bring whatever else is merged:
+  static dirs go live at pull, nginx changes ride the recreate, and the next `update-production.sh`
+  sees HEAD == TARGET and skips Step 6b and the runner-change guard).
+- **No `update-production.sh` on profk between the merge of #351 and the end of this procedure.**
+  Its Step 6b runs `nginx -t` inside the OLD container, which has no `/etc/letsencrypt`, fails and
+  rolls the app back.
+- Updating the tree and recreating the container happen in ONE command line (step 3): in between,
+  the running container's healthcheck fails, and any `docker restart`, daemon restart or reboot
+  would leave nginx down.
+
+**0. Record the starting point** (all commands in one shell, from `/opt/infrasafe`):
 ```
 cd /opt/infrasafe
-git pull --ff-only                       # nginx.profk.conf now points at /etc/letsencrypt/...
-docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml up -d --no-deps nginx
-docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
-curl -fsS https://profk.uz/health >/dev/null && echo OK
+git fetch origin main
+MERGE=$(git log origin/main --first-parent --format=%H -1 --grep='^Merge pull request #351 ')
+git log -1 --oneline "$MERGE"            # must read "Merge pull request #351 from …/fix/profk-cert-mount"
+PREV=$(git rev-parse HEAD); echo "$PREV $MERGE" | tee ~/q12-commits   # PREV = rollback target
+git status --porcelain --untracked-files=no                          # must print nothing
+[ "$PREV" = "$(git rev-parse "$MERGE^1")" ] && echo DELTA-IS-351-ONLY || echo HOST-BEHIND
+git diff --name-only "$PREV" "$MERGE"
 ```
-Recreate right after the pull: the RUNNING container has no `/etc/letsencrypt`, so between the two
-commands its healthcheck fails, and a `docker restart` (instead of `up -d`) would not start nginx at
-all. For the same reason do NOT roll this change out with `update-production.sh` — its Step 6b runs
-`nginx -t` inside the old container and aborts. If `main` carries other changes too, do the two
-commands above first, then run `update-production.sh` as usual.
+`HOST-BEHIND` means profk lags `main` before #351 — the delta would carry other PRs. First deploy
+exactly that point the usual way, then start again from step 0:
+`DEPLOY_TARGET_COMMIT=$(git rev-parse "$MERGE^1") ./update-production.sh </dev/null`.
+With `DELTA-IS-351-ONLY` the file list is exactly: `docker-compose.profk.yml`, `docs/BACKLOG.md`,
+`docs/audit/2026-11-28-audit.md`, `docs/profk-deploy.md`, `nginx-config/nginx.profk.conf`,
+`tests/jest/unit/profkCertMount.test.js`.
 
-**Renewal hook** (host, once): `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh`, mode 0755 —
-certbot runs it only after a certificate was actually renewed:
+**1. Preflight on the host — BEFORE touching the tree:**
 ```
+sudo ls -l /etc/letsencrypt/live/                     # lineage must be named exactly profk.uz
+sudo ls -l /etc/letsencrypt/live/profk.uz/
+sudo readlink -f /etc/letsencrypt/live/profk.uz/fullchain.pem /etc/letsencrypt/live/profk.uz/privkey.pem
+sudo certbot certificates                             # profk.uz: Domains incl. assets.profk.uz, Expiry, paths
+sudo grep -E 'hook|authenticator|webroot' /etc/letsencrypt/renewal/profk.uz.conf
+sudo ls -l /etc/letsencrypt/renewal-hooks/pre/ /etc/letsencrypt/renewal-hooks/deploy/ /etc/letsencrypt/renewal-hooks/post/
+systemctl list-timers --all | grep -i certbot; ls /etc/cron.d/ | grep -i certbot
+```
+- Both `readlink -f` results must start with `/etc/letsencrypt/archive/profk.uz/`. The links are
+  normally relative (`../../archive/profk.uz/fullchain1.pem`); absolute links into
+  `/etc/letsencrypt/archive/profk.uz/` work too (same paths inside the container).
+- If the lineage serving profk.uz is named otherwise (`profk.uz-0001`, …) or a link resolves
+  outside `archive/profk.uz/` — **STOP**: the mounts and the four `ssl_certificate*` paths must be
+  changed in the repo first. Do not create a `profk.uz` directory by hand; docker would also create
+  an empty one for a missing mount source, and nginx would not start.
+- `authenticator = webroot` + `webroot_path = /opt/infrasafe/certbot-webroot` is what renewal must
+  use. `standalone` cannot bind :80 while nginx runs — switch it to webroot before 03.12.
+- Note any existing `renew_hook`/`deploy_hook`/`pre_hook`/`post_hook` and files under
+  `renewal-hooks/`: a `docker restart`/`docker stop` of nginx there is replaced by the reload hook of
+  step 5 (a restart would also work with the new mounts, but costs downtime).
+- Pause renewal for the duration, so the switch cannot straddle a renewal attempt (the timer from
+  the list above; for a cron entry, comment it out):
+  `sudo systemctl stop certbot.timer` (snap: `snap.certbot.renew.timer`).
+
+**2. Test the NEW config with the NEW mounts in a throwaway container** (image = nginx pinned in
+the merge commit's compose; `--network none` is enough: every upstream is a variable resolved per
+request, the same way `scripts/nginx-config-test.sh` runs in CI; the host's gitignored files under
+`nginx-config/` are copied first so the test sees what the real container will see):
+```
+T=$(mktemp -d /tmp/q12.XXXX)
+cp -a nginx-config "$T/" && git archive "$MERGE" nginx-config | tar -x -C "$T"
+IMG=$(git show "$MERGE:docker-compose.unified.yml" | sed -n 's/^[[:space:]]*image:[[:space:]]*\(nginx:[^[:space:]]*\).*/\1/p' | head -1); echo "$IMG"
+docker run --rm --network none \
+  --cap-drop ALL --cap-add NET_BIND_SERVICE --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE \
+  --security-opt no-new-privileges:true \
+  -v "$T/nginx-config:/etc/nginx/custom:ro" \
+  -v /etc/letsencrypt/live/profk.uz:/etc/letsencrypt/live/profk.uz:ro \
+  -v /etc/letsencrypt/archive/profk.uz:/etc/letsencrypt/archive/profk.uz:ro \
+  "$IMG" nginx -t -c /etc/nginx/custom/nginx.profk.conf
+```
+Must end with `test is successful`; otherwise STOP (nothing has changed yet; `rm -rf "$T"`, restart
+the certbot timer).
+
+**3. Switch — one command line:**
+```
+git merge --ff-only "$MERGE" && docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml up -d --no-deps nginx
+```
+
+**4. Verify:**
+```
+sleep 10; docker inspect -f '{{.State.Status}} health={{.State.Health.Status}} restarts={{.RestartCount}}' infrasafe-nginx-1
+docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
+docker exec infrasafe-nginx-1 ls /etc/letsencrypt/live          # only: profk.uz
+curl -fsS -o /dev/null -w 'profk.uz/health %{http_code}\n' https://profk.uz/health        # 200
+curl -sS -o /dev/null -w 'assets.profk.uz %{http_code}\n' https://assets.profk.uz/        # TLS ok, not 000/5xx
+curl -sS -o /dev/null -w 'profk.uz/uk/ %{http_code}\n' https://profk.uz/uk/              # UK panel answers
+for h in profk.uz assets.profk.uz; do echo "== $h"; echo | openssl s_client -connect "$h:443" -servername "$h" 2>/dev/null | openssl x509 -noout -subject -dates; done
+sudo openssl x509 -noout -dates -in /etc/letsencrypt/live/profk.uz/fullchain.pem   # same dates as served
+```
+`running health=healthy restarts=0` (health may read `starting` for the first 10 s — repeat), both
+names serve the dates of the file on disk. Then `rm -rf "$T"`.
+
+**5. Rollback** (if step 3 or 4 fails) — back to PREV recorded in step 0, which carried the old
+three file mounts and worked; `reset --hard` is exact here because the tree was clean and the delta
+is #351 only (it restores `docker-compose.profk.yml` and `nginx-config/nginx.profk.conf`, plus
+#351's docs/test):
+```
+read PREV MERGE < ~/q12-commits
+git reset --hard "$PREV" && docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml up -d --no-deps nginx
+docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
+curl -fsS -o /dev/null -w '%{http_code}\n' https://profk.uz/health
+sudo systemctl start certbot.timer
+```
+After a rollback profk stays BEHIND `main` with #351 merged: no `update-production.sh` there until
+the cause is fixed (it would bring #351 back through Step 6b and fail).
+
+**6. Renewal hook** (host, once): `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh`, mode
+0755 — certbot runs it only after a certificate was actually renewed:
+```
+sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh >/dev/null <<'EOF'
 #!/bin/sh
 set -e
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
 docker exec infrasafe-nginx-1 nginx -c /etc/nginx/custom/nginx.profk.conf -s reload
+EOF
+sudo chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+sudo certbot renew --cert-name profk.uz --dry-run          # renewal path works (webroot through the edge)
+sudo systemctl start certbot.timer
 ```
-Run it once by hand to check it. After a renewal `notBefore` of the served certificate must move:
-`echo | openssl s_client -connect profk.uz:443 -servername profk.uz 2>/dev/null | openssl x509 -noout -dates`.
+Remove/replace an old restart hook found in step 1. After the real renewal (~03.12) `notBefore` of
+the served certificate must move on both names (the `openssl s_client` loop of step 4).
 
 ## DB-stored config toggles (in `integration_config`, not env)
 UK integration is DB-gated — on a fresh DB it seeds **off**, so inbound webhooks 503 until enabled:
