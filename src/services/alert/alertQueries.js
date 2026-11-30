@@ -11,44 +11,64 @@ const sharedThresholds = require('../../config/thresholds');
  * surface (e.g. _classifyVoltageSeverity, _recentVoltageMetric) is unchanged.
  */
 
-// [AUD-001 PR-B] Current transformer load from the LATEST metric per
-// controller (lateral latest-sample pattern, cf. 003_power_calculation_v2),
-// clamped to post-resolve telemetry — bypasses the 24h-averaged MV
-// (012_fix_materialized_view) and cache so a recovered transformer doesn't
-// falsely reopen on stale samples. Load formula mirrors the MV:
-// LEAST(100, AVG(total_amperage) * 0.4 / power_kva * 100). Returns null when
-// no controller has a post-resolve sample. Keep this formula in sync with
-// 012_fix_materialized_view.sql / 003_power_calculation_v2.sql.
-async function getTransformerLoadSince(transformerId, observationSince) {
+// [AUD-001 PR-B] Current transformer load, bypassing the 24h-averaged MV and
+// the cache, so a recovered transformer doesn't reopen on stale samples.
+// [R-01] Load = SUM over controllers of each controller's current (each one
+// measures its own building's feeder) — the MV formula since migration 047,
+// LEAST(100, Σ total_amperage × 0.4 / power_kva × 100). Only buildings for
+// which this transformer is PRIMARY count (a backup-fed building draws from its
+// primary). A controller with no sample since `observationSince` is left out of
+// the sum (SUM ignores it) instead of diluting it.
+//
+// Per controller:
+//   holdSeconds = null → its latest sample (verify mode, unchanged semantics);
+//   holdSeconds = N    → [R-02] the MINIMUM over its samples from the latest one
+//                        at least N s old (and not its newest) up to now: the
+//                        load that held throughout the last N s. ≥2 samples per
+//                        controller, so one spike sample never counts; a
+//                        controller without such a pair is left out.
+// Only rows that carry current (a leak-only row is not "0 A").
+// Returns null when no controller contributes.
+async function getTransformerLoadSince(transformerId, observationSince, holdSeconds = null) {
     const result = await db.query(
         `SELECT
              t.name,
              t.power_kva AS capacity_kva,
              COUNT(DISTINCT b.building_id) AS buildings_count,
-             COUNT(m.timestamp) AS sample_count,
-             MAX(m.timestamp) AS last_metric_time,
+             COUNT(m.ts) AS sample_count,
+             MAX(m.ts) AS last_metric_time,
              CASE WHEN t.power_kva > 0 THEN
-                 LEAST(100, AVG(COALESCE(m.amperage_ph1,0) + COALESCE(m.amperage_ph2,0) + COALESCE(m.amperage_ph3,0))
-                            FILTER (WHERE m.timestamp IS NOT NULL)
-                            * 0.4 / t.power_kva * 100)
+                 LEAST(100, SUM(m.total) FILTER (WHERE m.ts IS NOT NULL) * 0.4 / t.power_kva * 100)
              ELSE 0 END AS load_percent
          FROM transformers t
          LEFT JOIN buildings b
              ON (t.transformer_id = b.primary_transformer_id OR t.transformer_id = b.backup_transformer_id)
          LEFT JOIN controllers c ON b.building_id = c.building_id
          LEFT JOIN LATERAL (
-             SELECT amperage_ph1, amperage_ph2, amperage_ph3, timestamp
-             FROM metrics
-             WHERE controller_id = c.controller_id AND timestamp > $2
-             ORDER BY timestamp DESC LIMIT 1
-         ) m ON true
+             SELECT MIN(w.total) AS total, MAX(w.timestamp) AS ts
+             FROM (
+                 SELECT r.*,
+                        MAX(r.timestamp) FILTER (
+                            WHERE r.rn > 1 AND r.timestamp <= NOW() - make_interval(secs => $3::int)
+                        ) OVER () AS anchor
+                 FROM (
+                     SELECT timestamp,
+                            COALESCE(amperage_ph1,0) + COALESCE(amperage_ph2,0) + COALESCE(amperage_ph3,0) AS total,
+                            ROW_NUMBER() OVER (ORDER BY timestamp DESC) AS rn
+                     FROM metrics
+                     WHERE controller_id = c.controller_id AND timestamp > $2
+                       AND (amperage_ph1 IS NOT NULL OR amperage_ph2 IS NOT NULL OR amperage_ph3 IS NOT NULL)
+                 ) r
+             ) w
+             WHERE CASE WHEN $3::int IS NULL THEN w.rn = 1 ELSE w.timestamp >= w.anchor END
+         ) m ON b.primary_transformer_id = t.transformer_id
          WHERE t.transformer_id = $1
          GROUP BY t.transformer_id, t.name, t.power_kva`,
-        [transformerId, observationSince]
+        [transformerId, observationSince, holdSeconds]
     );
     const row = result.rows[0];
     if (!row || parseInt(row.sample_count, 10) === 0) {
-        return null; // no post-resolve telemetry from any controller
+        return null; // no controller has a usable sample in the window
     }
     return {
         name: row.name,

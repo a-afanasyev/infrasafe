@@ -24,6 +24,7 @@ const path = require('path');
 const db = require('../../../src/config/database');
 const alertService = require('../../../src/services/alertService');
 const alertGates = require('../../../src/services/alert/alertGates');
+const alertQueries = require('../../../src/services/alert/alertQueries');
 const Transformer = require('../../../src/models/Transformer');
 const AlertRule = require('../../../src/models/AlertRule');
 const AlertSuppression = require('../../../src/models/AlertSuppression');
@@ -39,7 +40,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const INIT = read('database/init/01_init_database.sql');
 const INIT_UK = read('database/init/03_uk_integration.sql');
 const M020 = read('database/migrations/020_mv_refresh_definer_wrapper.sql');
-const M042 = read('database/migrations/042_controller_status_domain.sql');
+const M047 = read('database/migrations/047_transformer_load_sum.sql');
 
 function extract(sql, re, what) {
     const found = sql.match(re);
@@ -66,8 +67,8 @@ const DDL = [
     read('database/migrations/033_alert_verifications_last_checked.sql'),
     read('database/migrations/034_alert_verifications_dispatch.sql'),
     read('database/migrations/041_alert_rules_season_window.sql'),
-    extract(M042, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?;/, 'mv_transformer_load_realtime'),
-    extract(M042, /CREATE UNIQUE INDEX idx_mv_transformer_load_id[\s\S]*?;/, 'idx_mv_transformer_load_id'),
+    extract(M047, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?GROUP BY[^;]*;/, 'mv_transformer_load_realtime'),
+    extract(M047, /CREATE UNIQUE INDEX idx_mv_transformer_load_id[\s\S]*?;/, 'idx_mv_transformer_load_id'),
     extract(M020, /CREATE OR REPLACE FUNCTION public\.refresh_mv_transformer_load\(\)[\s\S]*?\$\$;/, 'refresh_mv_transformer_load'),
 ].join('\n');
 
@@ -255,5 +256,84 @@ describe('[Q-08] шлюз устойчивости меряет непрерыв
         );
 
         expect(res.allowed).toBe(true);
+    });
+});
+
+// ─── Вторая проверка 29.11 (R-01…R-09) ─────────────────────────────────────
+
+// Три фазы, в сумме ровно `a` (столбцы numeric(6,2) — a/3 округлилось бы).
+const AMPS = (a) => {
+    const third = Math.round((a / 3) * 100) / 100;
+    return { amperage_ph1: Math.round((a - 2 * third) * 100) / 100, amperage_ph2: third, amperage_ph3: third };
+};
+
+// Свой трансформатор на каждый тест: загрузка — сумма по всем его контроллерам.
+async function newFeeder(tag, kva, nBuildings) {
+    const tr = await db.query(
+        'INSERT INTO transformers (name, power_kva, voltage_kv) VALUES ($1, $2, 10) RETURNING transformer_id',
+        [`ТП-${tag}`, kva]
+    );
+    const tid = tr.rows[0].transformer_id;
+    const controllers = [];
+    for (let i = 0; i < nBuildings; i++) {
+        const b = await db.query(
+            `INSERT INTO buildings (name, address, town, latitude, longitude, primary_transformer_id)
+             VALUES ($1, 'ул. Тестовая', 'Ташкент', 41.31, 69.24, $2) RETURNING building_id`,
+            [`${tag}-дом-${i}`, tid]
+        );
+        const c = await db.query(
+            `INSERT INTO controllers (serial_number, building_id, status) VALUES ($1, $2, 'online') RETURNING controller_id`,
+            [`${tag}-c${i}`, b.rows[0].building_id]
+        );
+        controllers.push(c.rows[0].controller_id);
+    }
+    return { tid, controllers };
+}
+
+async function eachSample(controllers, agoSec, amps) {
+    for (const c of controllers) await sample(c, agoSec, AMPS(amps));
+}
+
+const window15 = () => new Date(Date.now() - 15 * 60 * 1000);
+
+describe('[R-01] загрузка трансформатора — сумма по домам', () => {
+    test('три дома по 400 А под 500 кВА ≈ 96 % — и в MV, и в текущей загрузке', async () => {
+        const { tid, controllers } = await newFeeder('R01', 500, 3);
+        await eachSample(controllers, 90, 400);
+        await eachSample(controllers, 30, 400);
+        // Замолчавший контроллер не разбавляет сумму.
+        const silent = await db.query(
+            `INSERT INTO buildings (name, address, town, latitude, longitude, primary_transformer_id)
+             VALUES ('R01-тихий', 'ул. Тестовая', 'Ташкент', 41.31, 69.24, $1) RETURNING building_id`, [tid]);
+        await db.query(`INSERT INTO controllers (serial_number, building_id, status) VALUES ('R01-silent', $1, 'online')`,
+            [silent.rows[0].building_id]);
+        // Дом, у которого этот трансформатор только РЕЗЕРВНЫЙ, питается от
+        // основного — его ток сюда не идёт.
+        const other = await db.query(
+            `INSERT INTO transformers (name, power_kva, voltage_kv) VALUES ('ТП-R01-основной', 500, 10) RETURNING transformer_id`);
+        const backup = await db.query(
+            `INSERT INTO buildings (name, address, town, latitude, longitude, primary_transformer_id, backup_transformer_id)
+             VALUES ('R01-резерв', 'ул. Тестовая', 'Ташкент', 41.31, 69.24, $1, $2) RETURNING building_id`,
+            [other.rows[0].transformer_id, tid]);
+        const bc = await db.query(
+            `INSERT INTO controllers (serial_number, building_id, status) VALUES ('R01-backup', $1, 'online') RETURNING controller_id`,
+            [backup.rows[0].building_id]);
+        await sample(bc.rows[0].controller_id, 30, AMPS(400));
+
+        await db.query('SELECT public.refresh_mv_transformer_load()');
+        const mv = await Transformer.getLoadAnalytics(tid);
+        expect(mv.load_percent).toBeCloseTo(96, 5);
+        expect(mv.avg_total_amperage).toBeCloseTo(1200, 5);
+
+        const current = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(current.load_percent).toBeCloseTo(96, 5);
+    });
+
+    test('у трансформатора без метрик загрузка в MV — 0, а не NULL (как прежде)', async () => {
+        const { tid } = await newFeeder('R01-empty', 500, 1);
+        await db.query('SELECT public.refresh_mv_transformer_load()');
+        const mv = await Transformer.getLoadAnalytics(tid);
+        expect(mv.load_percent).toBe(0);
+        expect(mv.recent_metrics_count).toBe(0);
     });
 });
