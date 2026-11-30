@@ -81,6 +81,17 @@ const FAILURE_ESCALATE_THRESHOLD = 5;
 // attempts used to bury an alert.created after ~30 s of UK downtime.
 const MAX_BACKOFF_SECONDS = 300;
 
+// [R-12] Events that ask UK to OPEN a ticket for the alert in the payload.
+// Only these are dropped when the alert is no longer open: alert.escalated
+// (urgency bump of an existing ticket, flag-gated) and alert.engineer_required
+// (tied to status engineer_required; its sweep revives dead rows, so killing it
+// here would loop) are deliberately left alone.
+const OPEN_TICKET_EVENTS = new Set(['alert.created']);
+// Anything else (resolved, resolved_verifying, engineer_required) is closed for
+// a NEW ticket: a fault that persists through verification gets its own reopen
+// alert (new alert_id) with its own alert.created.
+const OPEN_ALERT_STATUSES = new Set(['active', 'acknowledged']);
+
 class UkOutboxService {
     constructor() {
         this._timer = null;
@@ -245,6 +256,18 @@ class UkOutboxService {
             return;
         }
 
+        // [R-12] A retried row may go out up to UK_OUTBOX_MAX_AGE_HOURS late;
+        // don't open a ticket for an alert that has been closed meanwhile.
+        const closed = await this._closedAlertReason(row);
+        if (closed) {
+            await UkOutbox.markDead(row.id, closed, null);
+            await this._syncIntegrationLog(row.event_id, 'failed', closed);
+            logger.warn(`ukOutboxService: event_id=${row.event_id} dropped — ${closed}`);
+            await this._recordNotificationFailure(row, { outcome: 'dead', code: null, error: closed });
+            await this._cancelPendingMapping(row.event_id);
+            return;
+        }
+
         const outcome = await ukWebhookClient.send(row.payload_body);
 
         if (outcome.outcome === 'success') {
@@ -282,6 +305,42 @@ class UkOutboxService {
         await UkOutbox.markFailed(row.id, outcome.error, outcome.code || null, backoffSec);
         await this._syncIntegrationLog(row.event_id, 'retrying', outcome.error);
         logger.info(`ukOutboxService: event_id=${row.event_id} retry in ${backoffSec}s (attempt ${nextAttempt}): ${outcome.error}`);
+    }
+
+    /**
+     * [R-12] Reason string when the row opens a ticket (OPEN_TICKET_EVENTS) for
+     * an alert that exists and is no longer open; otherwise null. An unparseable
+     * body or an alert_id absent from the DB (uk-synthetic uses such ids) is
+     * not judged — the row is sent as before.
+     */
+    async _closedAlertReason(row) {
+        let parsed;
+        try {
+            parsed = JSON.parse(row.payload_body);
+        } catch {
+            return null;
+        }
+        const alertId = parsed && parsed.alert && parsed.alert.alert_id;
+        if (!OPEN_TICKET_EVENTS.has(parsed && parsed.event) || alertId == null) return null;
+        const { rows } = await db.query('SELECT status FROM infrastructure_alerts WHERE alert_id = $1', [alertId]);
+        if (!rows[0] || OPEN_ALERT_STATUSES.has(rows[0].status)) return null;
+        return `alert_closed: alert ${alertId} is ${rows[0].status}, ticket not sent`;
+    }
+
+    /**
+     * [R-12] The ticket for this intent will never exist — move the mapping
+     * from 'pending' to 'cancelled' (terminal for areAllTerminal) instead of
+     * leaving it pending forever. Best-effort, like the other mapping writes.
+     */
+    async _cancelPendingMapping(eventId) {
+        try {
+            const mapping = await AlertRequestMap.findByIdempotencyKey(eventId);
+            if (mapping && mapping.status === 'pending') {
+                await AlertRequestMap.updateStatus(mapping.id, 'cancelled');
+            }
+        } catch (err) {
+            logger.warn(`ukOutboxService: AlertRequestMap cancel failed for event_id=${eventId}: ${err.message}`);
+        }
     }
 
     /**

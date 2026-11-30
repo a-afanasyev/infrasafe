@@ -42,7 +42,8 @@ jest.mock('../../../src/models/UkOutbox', () => ({
 }));
 jest.mock('../../../src/models/AlertRequestMap', () => ({
     findByIdempotencyKey: jest.fn(),
-    markSent: jest.fn()
+    markSent: jest.fn(),
+    updateStatus: jest.fn()
 }));
 jest.mock('../../../src/clients/ukWebhookClient', () => ({
     send: jest.fn()
@@ -347,6 +348,30 @@ describe('ukOutboxService', () => {
             await service._tick();
 
             expect(IntegrationLog.updateStatusByEventId).toHaveBeenCalledWith('evt-abc', 'retrying', 'persistent 503');
+        });
+
+        it('[R-12] alert.created for a resolved alert → markDead, mapping cancelled, not sent', async () => {
+            UkOutbox.pickNext.mockResolvedValue({ ...queuedRow, payload_body: '{"event":"alert.created","alert":{"alert_id":7}}' });
+            db.query.mockImplementation((sql) => Promise.resolve(
+                /SELECT status FROM infrastructure_alerts/.test(sql) ? { rows: [{ status: 'resolved' }] } : { rows: [] }));
+            AlertRequestMap.findByIdempotencyKey.mockResolvedValue({ id: 99, status: 'pending', infrasafe_alert_id: 7 });
+
+            await service._tick();
+
+            expect(ukWebhookClient.send).not.toHaveBeenCalled();
+            expect(UkOutbox.markDead).toHaveBeenCalledWith(1, 'alert_closed: alert 7 is resolved, ticket not sent', null);
+            expect(AlertRequestMap.updateStatus).toHaveBeenCalledWith(99, 'cancelled');
+            expect(IntegrationLog.updateStatusByEventId).toHaveBeenCalledWith('evt-abc', 'failed', expect.stringMatching(/^alert_closed/));
+        });
+
+        it('[R-12] alert.engineer_required is never checked against alert status', async () => {
+            UkOutbox.pickNext.mockResolvedValue({ ...queuedRow, payload_body: '{"event":"alert.engineer_required","alert":{"alert_id":7}}' });
+            ukWebhookClient.send.mockResolvedValue({ outcome: 'success', code: 202 });
+
+            await service._tick();
+
+            expect(db.query.mock.calls.some(c => /SELECT status FROM infrastructure_alerts/.test(c[0]))).toBe(false);
+            expect(ukWebhookClient.send).toHaveBeenCalled();
         });
 
         it('[B-007] success → updates integration_log status to "success"', async () => {

@@ -59,15 +59,20 @@ const TABLES = 'uk_outbox, alert_request_map, infrastructure_alerts, integration
 const BUILDING_EXT = '11111111-2222-3333-4444-555555555555';
 let seq = 0;
 
-/** Алерт + намерение + строка outbox; возвращает { alertId, eventId }. */
-async function seed({ ageHours = 0 } = {}) {
+/**
+ * Алерт + намерение + строка outbox; возвращает { alertId, eventId }.
+ * `event` — имя события в теле строки (без него тело `{}`, как раньше);
+ * `alertStatus` — статус алерта к моменту отправки.
+ */
+async function seed({ ageHours = 0, event = null, alertStatus = 'active' } = {}) {
     seq += 1;
     const eventId = `00000000-0000-4000-8000-${String(seq).padStart(12, '0')}`;
     const alert = await db.query(
         `INSERT INTO infrastructure_alerts
-            (type, infrastructure_id, infrastructure_type, severity, message)
-         VALUES ('LEAK_DETECTED', '7', 'controller', 'CRITICAL', 'течь')
-         RETURNING alert_id`
+            (type, infrastructure_id, infrastructure_type, severity, message, status)
+         VALUES ('LEAK_DETECTED', '7', 'controller', 'CRITICAL', 'течь', $1)
+         RETURNING alert_id`,
+        [alertStatus]
     );
     const alertId = Number(alert.rows[0].alert_id);
     await db.query(
@@ -77,14 +82,17 @@ async function seed({ ageHours = 0 } = {}) {
     );
     await db.query(
         `INSERT INTO uk_outbox (event_id, payload_body, status, next_attempt_at, created_at)
-         VALUES ($1, '{}', 'pending', NOW(), NOW() - ($2 || ' hours')::interval)`,
-        [eventId, String(ageHours)]
+         VALUES ($1, $3, 'pending', NOW(), NOW() - ($2 || ' hours')::interval)`,
+        [eventId, String(ageHours), event ? JSON.stringify({ event_id: eventId, event, alert: { alert_id: alertId } }) : '{}']
     );
     return { alertId, eventId };
 }
 
 const outboxRow = async (eventId) =>
     (await db.query('SELECT *, EXTRACT(EPOCH FROM (next_attempt_at - NOW())) AS wait_s FROM uk_outbox WHERE event_id = $1', [eventId])).rows[0];
+
+const mapStatus = async (eventId) =>
+    (await db.query('SELECT status FROM alert_request_map WHERE idempotency_key = $1', [eventId])).rows[0].status;
 
 const failures = async (alertId) =>
     (await db.query('SELECT data->\'notification_failures\' AS f FROM infrastructure_alerts WHERE alert_id = $1', [alertId])).rows[0].f;
@@ -206,5 +214,59 @@ describe('[Q-04, Q-05] отказной путь outbox УК', () => {
         const fresh = await seed();
         const next = await UkOutbox.pickNext();
         expect(next.event_id).toBe(fresh.eventId);
+    });
+    // [R-12] После простоя УК заявка могла бы уйти через сутки по давно
+    // закрытому алерту. Событие, которое просит УК ОТКРЫТЬ заявку, по
+    // закрытому алерту не отправляется.
+    test.each(['resolved', 'resolved_verifying', 'engineer_required'])(
+        '[R-12] alert.created по алерту в статусе %s не отправляется и уходит в dead',
+        async (alertStatus) => {
+            const { alertId, eventId } = await seed({ event: 'alert.created', alertStatus });
+            send.mockResolvedValue({ outcome: 'success', code: 202 });
+
+            await ukOutboxService._drainOne();
+
+            expect(send).not.toHaveBeenCalled();
+            const row = await outboxRow(eventId);
+            expect(row.status).toBe('dead');
+            expect(row.last_error).toBe(`alert_closed: alert ${alertId} is ${alertStatus}, ticket not sent`);
+            const f = await failures(alertId);
+            expect(f).toHaveLength(1);
+            expect(f[0].error).toMatch(/^alert_closed/);
+            // Намерение не остаётся вечным 'pending'.
+            expect(await mapStatus(eventId)).toBe('cancelled');
+        }
+    );
+
+    test.each(['active', 'acknowledged'])('[R-12] alert.created по алерту в статусе %s отправляется', async (alertStatus) => {
+        const { eventId } = await seed({ event: 'alert.created', alertStatus });
+        send.mockResolvedValue({ outcome: 'success', code: 202 });
+
+        await ukOutboxService._drainOne();
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect((await outboxRow(eventId)).status).toBe('sent');
+        expect(await mapStatus(eventId)).toBe('sent');
+    });
+
+    test('[R-12] alert.engineer_required по закрытому алерту всё равно отправляется', async () => {
+        const { eventId } = await seed({ event: 'alert.engineer_required', alertStatus: 'resolved' });
+        send.mockResolvedValue({ outcome: 'success', code: 202 });
+
+        await ukOutboxService._drainOne();
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect((await outboxRow(eventId)).status).toBe('sent');
+    });
+
+    test('[R-12] alert.created с alert_id, которого нет в базе (синтетика), отправляется', async () => {
+        const { eventId } = await seed({ event: 'alert.created' });
+        await db.query('UPDATE uk_outbox SET payload_body = $2 WHERE event_id = $1',
+            [eventId, JSON.stringify({ event: 'alert.created', alert: { alert_id: 900000001 } })]);
+        send.mockResolvedValue({ outcome: 'success', code: 202 });
+
+        await ukOutboxService._drainOne();
+
+        expect(send).toHaveBeenCalledTimes(1);
     });
 });
