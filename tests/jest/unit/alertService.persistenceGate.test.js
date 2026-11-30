@@ -129,7 +129,9 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
             expect(db.query.mock.calls[1][0]).toContain('INSERT INTO infrastructure_alerts');
         });
 
-        test('gate is continuous-fault shaped, window starts at NOW() − max(2×min, 600s)', async () => {
+        // [R-04] Обычный путь течи терпит одиночный здоровый сэмпл (разрыв —
+        // два здоровых подряд, «2 из последних 3»); поведение — в alertCore.db.
+        test('gate is flap-tolerant fault shaped, window starts at NOW() − max(2×min, 600s)', async () => {
             AlertRule.findByTypeAndSeverity.mockResolvedValue(baseRule);
             db.query.mockResolvedValueOnce(faultRow(0, 0));
             const before = Date.now();
@@ -137,7 +139,8 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
             await alertService.createAlert(baseAlert);
 
             const [sql, params] = db.query.mock.calls[0];
-            expect(sql).toMatch(/COALESCE\(h\.last_healthy/i);
+            expect(sql).toMatch(/COALESCE\(b\.last_break/i);
+            expect(sql).toMatch(/rn <= 3/);
             expect(params[0]).toBe(1);
             const windowStartAgo = before - params[1].getTime();
             expect(windowStartAgo).toBeGreaterThanOrEqual(600 * 1000 - 50);

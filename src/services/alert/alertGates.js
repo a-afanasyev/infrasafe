@@ -35,6 +35,11 @@ const { TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS } = require('./alertConstants');
 // The legacy path used to count anomalous samples in the lookback and ignore
 // healthy ones between them — two isolated blips 9 minutes apart raised a
 // CRITICAL. Now it is the same gate with the window start at NOW() − lookback.
+//
+// [R-04] Except LEAK_DETECTED on the ordinary path (checkLeakFlapGate): a leak
+// sensor with a bad contact flaps true/false and never had two anomalous
+// samples in a row, so the strict gate never fired. Voltage and heating keep
+// strict continuity; verify mode is strict for every type.
 async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
     const minSeconds = rule.min_persistence_seconds;
     if (!minSeconds || minSeconds <= 0) {
@@ -56,7 +61,39 @@ async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
     }
 
     const lookbackSeconds = Math.max(minSeconds * 2, 600);
-    return await checkVerifyPersistenceGate(alertData, rule, new Date(Date.now() - lookbackSeconds * 1000));
+    const since = new Date(Date.now() - lookbackSeconds * 1000);
+    if (type === 'LEAK_DETECTED' && infrastructure_type === 'controller') {
+        return await checkLeakFlapGate(alertData, minSeconds, since);
+    }
+    return await checkVerifyPersistenceGate(alertData, rule, since);
+}
+
+// [R-04] Ordinary-path leak gate (decision 29.11 — owner to confirm): an
+// isolated healthy sample does not end the fault, two healthy in a row do.
+//   lastBreak  = the second of the latest two consecutive healthy samples
+//   faultStart / lastFault = first / last anomalous sample after lastBreak
+//   allow iff  ≥2 of the LAST 3 samples are anomalous (the fault holds now)
+//              AND (lastFault − faultStart) ≥ min_persistence_seconds
+// Same row shape as the strict gate, so evaluateVerifyFaultWindow decides
+// (with n = anomalous samples among the last 3).
+async function checkLeakFlapGate(alertData, minSeconds, sinceTimestamp) {
+    const result = await db.query(
+        `WITH s AS (
+             SELECT timestamp, leak_sensor,
+                    LAG(leak_sensor) OVER (ORDER BY timestamp) AS prev,
+                    ROW_NUMBER() OVER (ORDER BY timestamp DESC) AS rn
+             FROM metrics
+             WHERE controller_id = $1 AND leak_sensor IS NOT NULL AND timestamp > $2
+         ),
+         b AS (SELECT MAX(timestamp) AS last_break FROM s WHERE leak_sensor = false AND prev = false)
+         SELECT
+             MIN(s.timestamp) FILTER (WHERE s.leak_sensor AND s.timestamp > COALESCE(b.last_break, $2)) AS fault_start,
+             MAX(s.timestamp) FILTER (WHERE s.leak_sensor AND s.timestamp > COALESCE(b.last_break, $2)) AS last_fault,
+             COUNT(*)          FILTER (WHERE s.leak_sensor AND s.rn <= 3) AS n
+         FROM s, b`,
+        [alertData.infrastructure_id, sinceTimestamp]
+    );
+    return evaluateVerifyFaultWindow('LEAK (flap-tolerant)', result.rows[0], minSeconds);
 }
 
 // [R-02] See checkPersistenceGate. Threshold comes from the checker

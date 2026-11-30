@@ -235,6 +235,8 @@ describe('[Q-08] шлюз устойчивости меряет непрерыв
         const c = await newController(`Q08-blip-${type}`);
         await sample(c, 540, bad);
         await sample(c, 300, good);
+        // [R-04] Для течи одиночный здоровый сэмпл терпим — всплески разделяют два.
+        if (type === 'LEAK_DETECTED') await sample(c, 200, good);
         await sample(c, 0, bad);
         const rule = { min_persistence_seconds: 60 };
 
@@ -474,5 +476,59 @@ describe('[R-03/R-08] глушение по семейству типов и п�
         await verification(alertId, c, -60, -60);
 
         expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).not.toBeNull();
+    });
+});
+
+describe('[R-04] течь терпит одиночный здоровый сэмпл; напряжение и отопление — нет', () => {
+    const gate = (type, severity, c, since) => alertGates.checkPersistenceGate(
+        { type, severity, infrastructure_type: 'controller', infrastructure_id: c },
+        { min_persistence_seconds: 10 }, since
+    );
+    const leak = async (serial, series) => {
+        const c = await newController(serial);
+        for (const [ago, v] of series) await sample(c, ago, { leak_sensor: v });
+        return c;
+    };
+
+    test('течь: да / нет / да — алерт', async () => {
+        const c = await leak('R04-flap', [[120, true], [60, false], [0, true]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c)).allowed).toBe(true);
+    });
+
+    test('течь: да / нет / да / нет / да — алерт', async () => {
+        const c = await leak('R04-flap5', [[240, true], [180, false], [120, true], [60, false], [0, true]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c)).allowed).toBe(true);
+    });
+
+    test('течь: одиночное «да» — отказ', async () => {
+        const c = await leak('R04-single', [[120, false], [60, false], [0, true]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c)).allowed).toBe(false);
+    });
+
+    test('течь: нет / да / нет — отказ', async () => {
+        const c = await leak('R04-mid', [[120, false], [60, true], [0, false]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c)).allowed).toBe(false);
+    });
+
+    test('течь: да / нет / нет / да — отказ (два здоровых подряд рвут аварию)', async () => {
+        const c = await leak('R04-break', [[180, true], [120, false], [60, false], [0, true]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c)).allowed).toBe(false);
+    });
+
+    test('течь, verify-режим: да / нет / да — по-прежнему отказ (переоткрытие не легче)', async () => {
+        const c = await leak('R04-verify', [[120, true], [60, false], [0, true]]);
+        expect((await gate('LEAK_DETECTED', 'CRITICAL', c, new Date(Date.now() - 600 * 1000))).allowed).toBe(false);
+    });
+
+    test.each([
+        ['VOLTAGE_ANOMALY', 'WARNING', { electricity_ph1: 170, electricity_ph2: 220, electricity_ph3: 220 },
+            { electricity_ph1: 220, electricity_ph2: 220, electricity_ph3: 220 }],
+        ['HEATING_FAILURE', 'CRITICAL', { hot_water_in_temp: 20 }, { hot_water_in_temp: 60 }],
+    ])('%s: плохо / хорошо / плохо — отказ (строгая непрерывность)', async (type, severity, bad, good) => {
+        const c = await newController(`R04-strict-${type}`);
+        await sample(c, 120, bad);
+        await sample(c, 60, good);
+        await sample(c, 0, bad);
+        expect((await gate(type, severity, c)).allowed).toBe(false);
     });
 });
