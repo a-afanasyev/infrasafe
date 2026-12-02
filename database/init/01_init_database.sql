@@ -840,7 +840,25 @@ CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(log_level);
 
 -- ARCH-107: Materialized view uses active 'transformers' table (not legacy 'power_transformers')
 -- Column aliases (id, capacity_kva) maintain backward compat with PowerTransformer.js and analyticsService
+-- [047] Загрузка — СУММА средних токов контроллеров домов, для которых трансформатор
+-- основной (раньше — средний ток одного контроллера). Определение совпадает с
+-- миграцией 047; подробности — в ней.
 CREATE MATERIALIZED VIEW IF NOT EXISTS mv_transformer_load_realtime AS
+WITH per_controller AS (
+    SELECT
+        m.controller_id,
+        AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0))
+            FILTER (WHERE m.amperage_ph1 IS NOT NULL OR m.amperage_ph2 IS NOT NULL OR m.amperage_ph3 IS NOT NULL)
+            AS avg_amperage,
+        SUM(COALESCE(m.electricity_ph1, 0) + COALESCE(m.electricity_ph2, 0) + COALESCE(m.electricity_ph3, 0))
+            AS sum_voltage,
+        COUNT(*) AS samples,
+        COUNT(*) FILTER (WHERE m.timestamp > NOW() - INTERVAL '1 hour') AS recent_samples,
+        MAX(m.timestamp) AS last_metric_time
+    FROM metrics m
+    WHERE m.timestamp > NOW() - INTERVAL '24 hours'
+    GROUP BY m.controller_id
+)
 SELECT
     t.transformer_id AS id,
     t.name,
@@ -851,27 +869,26 @@ SELECT
 
     COUNT(DISTINCT b.building_id) as buildings_count,
     COUNT(DISTINCT c.controller_id) as controllers_count,
-    -- [042] 'online', а не 'active': 'active' — из домена статуса ТРАНСФОРМАТОРА
-    -- (строка 120 этого файла), у контроллера такого значения нет, и счётчик
-    -- поэтому всегда возвращал 0. Домен закреплён CHECK'ом в миграции 042.
     COUNT(DISTINCT CASE WHEN c.status = 'online' THEN c.controller_id END) as active_controllers_count,
 
-    AVG(COALESCE(m.electricity_ph1, 0) + COALESCE(m.electricity_ph2, 0) + COALESCE(m.electricity_ph3, 0)) as avg_total_voltage,
-    AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as avg_total_amperage,
+    COALESCE(SUM(pc.sum_voltage) / NULLIF(SUM(pc.samples), 0), 0) as avg_total_voltage,
+    COALESCE(SUM(pc.avg_amperage), 0) as avg_total_amperage,
 
     CASE
         WHEN t.power_kva > 0 THEN
-            LEAST(100, AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) * 0.4 / t.power_kva * 100)
+            LEAST(100, COALESCE(SUM(pc.avg_amperage), 0) * 0.4 / t.power_kva * 100)
         ELSE 0
     END as load_percent,
 
-    MAX(m.timestamp) as last_metric_time,
-    COUNT(CASE WHEN m.timestamp > NOW() - INTERVAL '1 hour' THEN 1 END) as recent_metrics_count
+    MAX(pc.last_metric_time) as last_metric_time,
+    COALESCE(SUM(pc.recent_samples), 0)::bigint as recent_metrics_count
 
 FROM transformers t
-LEFT JOIN buildings b ON (t.transformer_id = b.primary_transformer_id OR t.transformer_id = b.backup_transformer_id)
-LEFT JOIN controllers c ON b.building_id = c.building_id
-LEFT JOIN metrics m ON c.controller_id = m.controller_id AND m.timestamp > NOW() - INTERVAL '24 hours'
+LEFT JOIN buildings b ON b.primary_transformer_id = t.transformer_id
+                      OR b.backup_transformer_id = t.transformer_id
+LEFT JOIN controllers c ON c.building_id = b.building_id
+LEFT JOIN per_controller pc ON pc.controller_id = c.controller_id
+                           AND b.primary_transformer_id = t.transformer_id
 GROUP BY t.transformer_id, t.name, t.power_kva, t.status, t.latitude, t.longitude;
 
 -- Уникальный индекс для конкурентного обновления материализованного представления

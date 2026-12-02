@@ -3,7 +3,6 @@ const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const Transformer = require('../models/Transformer');
 const db = require('../config/database');
 const logger = require('../utils/logger');
-const alertEvents = require('../events/alertEvents');
 
 // [AR-19] Код доменной ошибки «трансформатора нет». Идиома та же, что в
 // metricService/controllerService/authService (строковый `error.code`), а не
@@ -86,10 +85,10 @@ class AnalyticsService {
                 await cacheService.setTransformerAnalytics(transformerId, data);
             }
 
-            // Автоматическая проверка на алерты (только если данные не fallback)
-            if (!data.is_fallback && data.load_percent > 0) {
-                this.checkForAlerts(transformerId, data);
-            }
+            // [R-09] Здесь при промахе кэша публиковался TRANSFORMER_CHECK —
+            // проверка перегрузки от открытия окна на карте. Её ведёт
+            // периодический тик (mvRefreshService → checkAllTransformers) по
+            // текущей загрузке; вторая проверка гонялась с ним.
 
             return data;
         });
@@ -122,18 +121,6 @@ class AnalyticsService {
             recent_metrics_count: 0,
             is_fallback: true
         };
-    }
-
-    // Асинхронная проверка на алерты (не блокирует основной запрос).
-    // Phase 7: publishes the request through alertEvents; alertService's
-    // listener picks it up via setImmediate internally. Analytics no longer
-    // imports alertService directly — breaking the previous cycle.
-    async checkForAlerts(transformerId, _loadData) {
-        try {
-            alertEvents.emit(alertEvents.EVENTS.TRANSFORMER_CHECK, { transformerId });
-        } catch (error) {
-            logger.warn(`Не удалось опубликовать событие transformer.check для ${transformerId}:`, error.message);
-        }
     }
 
     // Получение всех трансформаторов с аналитикой

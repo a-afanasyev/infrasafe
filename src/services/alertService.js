@@ -11,15 +11,16 @@ const { unlockAdvisory } = require('../utils/pgClient');
 const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const sharedThresholds = require('../config/thresholds');
 const alertEvents = require('../events/alertEvents');
-// Phase 7: top-level require is now safe. analyticsService no longer
-// requires alertService — the feedback edge goes through `transformer.check`
-// events instead. We still need analyticsService to PULL data (load numbers,
-// overloaded transformer list), which is a plain function call.
+// Phase 7: top-level require is now safe — analyticsService does not require
+// alertService. We still PULL the transformer list from it (plain call).
 const analyticsService = require('./analyticsService');
 // [AUD-012] Constants split out (delegate-only). Re-required here so every
 // bare reference in the class body resolves unchanged; the singleton still
 // re-exports COOLDOWN_SUFFIX_BY_TYPE / SEVERITY_RANK at the bottom of the file.
-const { UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY } = require('./alert/alertConstants');
+const {
+    UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY,
+    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS,
+} = require('./alert/alertConstants');
 
 // Доменные исходы, которые бросаются изнутри dbBreaker.execute ПОСЛЕ ответа БД
 // и потому не являются её отказом (AR-1, N-05).
@@ -231,19 +232,24 @@ class InfrastructureAlertService {
         }
 
         try {
-            // [AUD-001 PR-B] Verify mode CANNOT use getTransformerLoad — it
-            // returns a cached/MV row whose load_percent is AVERAGED over 24h
-            // (012_fix_materialized_view.sql), so post-resolve silence still
-            // reads "overloaded" from stale samples. Use a direct current-load
-            // calc from the latest metric per controller, clamped to
-            // post-resolve telemetry. No fresh metrics → cannot conclude.
-            const loadData = verifyMode
-                ? await this._getTransformerLoadSince(transformerId, opts.reopenContext.observationSince)
-                : await analyticsService.getTransformerLoad(transformerId);
+            // [AUD-001 PR-B] Neither path uses getTransformerLoad: its cached/MV
+            // load_percent is AVERAGED over 24h, so a repaired transformer kept
+            // reading "overloaded" from stale samples. [R-02] The ordinary path
+            // now decides on CURRENT load too — the latest sample per controller
+            // within the last TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS; verify mode
+            // clamps to post-resolve telemetry. No fresh metrics → no alert. The
+            // MV/analytics value is for display only. The persistence gate in
+            // createAlert then checks that the load HELD (see alertGates).
+            const since = verifyMode
+                ? opts.reopenContext.observationSince
+                : new Date(now - TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS * 1000);
+            const loadData = await this._getTransformerLoadSince(transformerId, since);
 
-            if (!loadData || typeof loadData.load_percent !== 'number') {
+            // [Q-01] Number.isFinite, а не typeof: NaN/Infinity — тоже «нет данных».
+            if (!loadData || !Number.isFinite(loadData.load_percent)) {
                 if (verifyMode) return { checked: false, alert: null };
-                logger.warn(`Нет данных загрузки для трансформатора ${transformerId}`);
+                // debug: без телеметрии это исход каждого тика для каждого трансформатора.
+                logger.debug(`Нет свежих данных загрузки для трансформатора ${transformerId}`);
                 return null;
             }
 
@@ -269,7 +275,9 @@ class InfrastructureAlertService {
                     // Recovered — fresh load is back under threshold. Checked, no reopen.
                     return { checked: true, alert: null };
                 }
-                this.lastChecks.set(checkKey, now);
+                // [R-07] Без cooldown: проверка дешёвая и по текущей загрузке, а
+                // 15 минут тишины после здоровой проверки задерживали реальную
+                // перегрузку до 15 тиков. Cooldown — только после созданного алерта.
                 return null;
             }
 
@@ -324,8 +332,12 @@ class InfrastructureAlertService {
                 return null;
             }
 
+            // [Q-33] Cooldown — только при успешном создании (как в checkLeak,
+            // e15436f): отказ шлюза не должен глушить проверку на 15 минут.
             const createdAlert = await this.createAlert(alertData);
-            this.lastChecks.set(checkKey, now);
+            if (createdAlert) {
+                this.lastChecks.set(checkKey, now);
+            }
 
             return createdAlert;
 
@@ -336,14 +348,9 @@ class InfrastructureAlertService {
         }
     }
 
-    // [AUD-001 PR-B] Current transformer load from the LATEST metric per
-    // controller (lateral latest-sample pattern, cf. 003_power_calculation_v2),
-    // clamped to post-resolve telemetry — bypasses the 24h-averaged MV
-    // (012_fix_materialized_view) and cache so a recovered transformer doesn't
-    // falsely reopen on stale samples. Load formula mirrors the MV:
-    // LEAST(100, AVG(total_amperage) * 0.4 / power_kva * 100). Returns null when
-    // no controller has a post-resolve sample. Keep this formula in sync with
-    // 012_fix_materialized_view.sql / 003_power_calculation_v2.sql.
+    // [AUD-001 PR-B / R-01] Current transformer load: latest sample per
+    // controller since `observationSince`, SUMMED over controllers (formula of
+    // migration 047). Null when no controller has a sample. See alertQueries.
     // [AUD-012] delegate-only → alert/alertQueries.
     async _getTransformerLoadSince(transformerId, observationSince) {
         return alertQueries.getTransformerLoadSince(transformerId, observationSince);
@@ -943,16 +950,8 @@ class InfrastructureAlertService {
         });
     }
 
-    // [Sprint 10 PR-1] Persistence gate. Returns { allowed, reason }.
-    //
-    // For LEAK_DETECTED via controller — SQL aggregation against `metrics`
-    // counting `leak_sensor=true` samples whose earliest reading is at least
-    // `minSeconds` ago. ≥2 samples needed to filter single-blip noise.
-    //
-    // [B-005 / Sprint 11] Extended to VOLTAGE_ANOMALY and HEATING_FAILURE.
-    // For TRANSFORMER_* — still fail-open in v1 (analyticsService aggregates
-    // pre-window, persistence semantics would require rolling helpers that
-    // are out of scope here).
+    // [Sprint 10 PR-1] Persistence gate. Returns { allowed, reason }. Semantics
+    // per type (leak / voltage / heating / transformer) — see alertGates.
     // [AUD-012] delegate-only → alert/alertGates. (Spied by tests — delegator
     // preserves the surface; verify sub-path runs module-local inside the gate.)
     async _checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
@@ -970,6 +969,13 @@ class InfrastructureAlertService {
     // [AUD-012] delegate-only → alert/alertGates. (Spied by tests.)
     async _checkAffectedBuildingsGate(alertData, rule) {
         return alertGates.checkAffectedBuildingsGate(alertData, rule);
+    }
+
+    // [Q-03] delegate-only → alert/alertQueries. (Spied by tests.)
+    async _isTupleMutedOrVerifying(alertData) {
+        return alertQueries.isTupleMutedOrVerifying(
+            alertData.infrastructure_type, alertData.infrastructure_id, alertData.type
+        );
     }
 
     // [B-009] delegate-only → alert/alertGates. `now` инжектируется тестами.
@@ -1008,6 +1014,21 @@ class InfrastructureAlertService {
                     logger.info(
                         `Alert skipped by season gate: ${alertData.type}/${alertData.severity} ` +
                         `for ${alertData.infrastructure_type}:${alertData.infrastructure_id} — ${seasonCheck.reason}`
+                    );
+                    metrics.recordAlertCheck(alertData.type, 'gate_denied');   // [AR-2]
+                    return null;
+                }
+                // [Q-03] После сезонного гейта (тот не ходит в БД). Обычный путь
+                // (не verify: тот приходит с sinceTimestamp и сам создаёт
+                // переоткрытие) молчит, пока кортеж подавлен оператором или ждёт
+                // верификации. Иначе первый же сэмпл после закрытия заявки УК
+                // заводил новый алерт без цепочки — мимо grace и квоты переоткрытий.
+                // Без правила алерт в УК не уходит, поэтому проверка внутри `if (rule)`.
+                if (!options.sinceTimestamp && await this._isTupleMutedOrVerifying(alertData)) {
+                    // [R-09] debug: подавленный датчик даёт эту строку на каждый сэмпл.
+                    logger.debug(
+                        `Alert skipped: ${alertData.type} for ${alertData.infrastructure_type}:${alertData.infrastructure_id} ` +
+                        '— active suppression or pending verification'
                     );
                     metrics.recordAlertCheck(alertData.type, 'gate_denied');   // [AR-2]
                     return null;
@@ -1710,19 +1731,9 @@ class InfrastructureAlertService {
 const singleton = new InfrastructureAlertService();
 
 // Phase 7 event subscriptions — registered once at module load.
-// These replace former inbound require() calls from analyticsService /
-// ukIntegrationService.
-alertEvents.on(alertEvents.EVENTS.TRANSFORMER_CHECK, (payload) => {
-    const { transformerId } = payload || {};
-    if (transformerId == null) return;
-    // Mirror the old fire-and-forget contract: background check, do not
-    // block the emitter. Errors are logged inside checkTransformerLoad.
-    Promise.resolve()
-        .then(() => singleton.checkTransformerLoad(transformerId))
-        .catch(err => logger.error(
-            `alertEvents transformer.check handler: ${err.message}`
-        ));
-});
+// These replace former inbound require() calls from ukIntegrationService.
+// [R-09] TRANSFORMER_CHECK (analyticsService cache miss) is gone: transformer
+// overload is checked by the periodic tick (mvRefreshService).
 
 // [B-005 / 2026-05-25] LEAK auto-trigger from telemetry. metricService
 // emits LEAK_CHECK after persisting a metric with leak_sensor=true.

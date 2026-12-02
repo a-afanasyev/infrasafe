@@ -8,7 +8,9 @@
  * than necessary.
  *
  * Now:
- *   - analyticsService emits `transformer.check` → alertService subscribes.
+ *   - metricService emits `leak.check` / `voltage.check` / `heating.check` →
+ *     alertService subscribes. (`transformer.check` from analyticsService was
+ *     removed in R-09: the periodic MV-refresh tick checks transformers.)
  *   - alertService emits `alert.created` → ukIntegrationService subscribes.
  *   - ukIntegrationService emits `uk.request.resolved` → alertService subscribes.
  *
@@ -32,14 +34,9 @@ alertEvents.setMaxListeners(20);
 
 // Event name constants — prevents typos and makes it easy to grep usage.
 alertEvents.EVENTS = Object.freeze({
-    // analyticsService → alertService: fresh transformer metrics arrived;
-    // alertService should run its threshold check for this transformer.
-    TRANSFORMER_CHECK: 'transformer.check',
-
     // [B-005 / 2026-05-25] metricService → alertService: a new metric just
     // landed with leak_sensor=true for some controller. alertService should
-    // run its persistence-gated leak check. Mirrors TRANSFORMER_CHECK contract:
-    // fire-and-forget, payload `{ controllerId, metricId }`. Persistence gate
+    // run its persistence-gated leak check. Fire-and-forget, payload `{ controllerId, metricId }`. Persistence gate
     // inside createAlert filters single-blip noise; cooldown filters spam.
     LEAK_CHECK: 'leak.check',
 

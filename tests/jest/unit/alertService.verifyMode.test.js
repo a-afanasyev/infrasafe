@@ -291,11 +291,14 @@ describe('[AUD-001 PR-B] checkTransformerLoad verify-mode', () => {
         expect(analyticsService.getTransformerLoad).not.toHaveBeenCalled();
     });
 
-    test('[H-1] load AVG filters out silent controllers (no dilution by 0-amperage NULL rows)', async () => {
+    // [R-01] Загрузка — сумма по контроллерам; поведение (тихий контроллер не
+    // входит, резервный дом не входит) проверяет tests/jest/db/alertCore.db.test.js.
+    test('[H-1] load SUM filters out silent controllers; verify mode = latest sample per controller', async () => {
         mockLoadSince({ name: 'T1', capacity_kva: 1000, buildings_count: '3', sample_count: '2', load_percent: '90' });
         await alertService.checkTransformerLoad(1, { bypassCooldown: true, reopenContext: reopenCtx });
         const loadCall = db.query.mock.calls.find((c) => /LATERAL/i.test(c[0]) && /power_kva/i.test(c[0]));
-        expect(loadCall[0]).toMatch(/FILTER\s*\(WHERE\s+m\.timestamp\s+IS\s+NOT\s+NULL\)/i);
+        expect(loadCall[0]).toMatch(/SUM\(m\.total\)\s*FILTER\s*\(WHERE\s+m\.ts\s+IS\s+NOT\s+NULL\)/i);
+        expect(loadCall[1][2]).toBeNull();
     });
 
     test('no fresh metrics (sample_count 0) → {checked:false}', async () => {

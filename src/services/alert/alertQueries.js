@@ -2,6 +2,7 @@
 
 const db = require('../../config/database');
 const sharedThresholds = require('../../config/thresholds');
+const { alertTypeFamily } = require('./alertConstants');
 
 /**
  * [AUD-012] Stateless read-only SQL helpers extracted from alertService.js
@@ -11,48 +12,68 @@ const sharedThresholds = require('../../config/thresholds');
  * surface (e.g. _classifyVoltageSeverity, _recentVoltageMetric) is unchanged.
  */
 
-// [AUD-001 PR-B] Current transformer load from the LATEST metric per
-// controller (lateral latest-sample pattern, cf. 003_power_calculation_v2),
-// clamped to post-resolve telemetry — bypasses the 24h-averaged MV
-// (012_fix_materialized_view) and cache so a recovered transformer doesn't
-// falsely reopen on stale samples. Load formula mirrors the MV:
-// LEAST(100, AVG(total_amperage) * 0.4 / power_kva * 100). Returns null when
-// no controller has a post-resolve sample. Keep this formula in sync with
-// 012_fix_materialized_view.sql / 003_power_calculation_v2.sql.
-async function getTransformerLoadSince(transformerId, observationSince) {
+// [AUD-001 PR-B] Current transformer load, bypassing the 24h-averaged MV and
+// the cache, so a recovered transformer doesn't reopen on stale samples.
+// [R-01] Load = SUM over controllers of each controller's current (each one
+// measures its own building's feeder) — the MV formula since migration 047,
+// LEAST(100, Σ total_amperage × 0.4 / power_kva × 100). Only buildings for
+// which this transformer is PRIMARY count (a backup-fed building draws from its
+// primary). A controller with no sample since `observationSince` is left out of
+// the sum (SUM ignores it) instead of diluting it.
+//
+// Per controller:
+//   holdSeconds = null → its latest sample (verify mode, unchanged semantics);
+//   holdSeconds = N    → [R-02] the MINIMUM over its samples from the latest one
+//                        at least N s old (and not its newest) up to now: the
+//                        load that held throughout the last N s. ≥2 samples per
+//                        controller, so one spike sample never counts; a
+//                        controller without such a pair is left out.
+// Only rows that carry current (a leak-only row is not "0 A").
+// Returns null when no controller contributes.
+async function getTransformerLoadSince(transformerId, observationSince, holdSeconds = null) {
     const result = await db.query(
         `SELECT
              t.name,
              t.power_kva AS capacity_kva,
              COUNT(DISTINCT b.building_id) AS buildings_count,
-             COUNT(m.timestamp) AS sample_count,
-             MAX(m.timestamp) AS last_metric_time,
+             COUNT(m.ts) AS sample_count,
+             MAX(m.ts) AS last_metric_time,
              CASE WHEN t.power_kva > 0 THEN
-                 LEAST(100, AVG(COALESCE(m.amperage_ph1,0) + COALESCE(m.amperage_ph2,0) + COALESCE(m.amperage_ph3,0))
-                            FILTER (WHERE m.timestamp IS NOT NULL)
-                            * 0.4 / t.power_kva * 100)
+                 LEAST(100, SUM(m.total) FILTER (WHERE m.ts IS NOT NULL) * 0.4 / t.power_kva * 100)
              ELSE 0 END AS load_percent
          FROM transformers t
          LEFT JOIN buildings b
              ON (t.transformer_id = b.primary_transformer_id OR t.transformer_id = b.backup_transformer_id)
          LEFT JOIN controllers c ON b.building_id = c.building_id
          LEFT JOIN LATERAL (
-             SELECT amperage_ph1, amperage_ph2, amperage_ph3, timestamp
-             FROM metrics
-             WHERE controller_id = c.controller_id AND timestamp > $2
-             ORDER BY timestamp DESC LIMIT 1
-         ) m ON true
+             SELECT MIN(w.total) AS total, MAX(w.timestamp) AS ts
+             FROM (
+                 SELECT r.*,
+                        MAX(r.timestamp) FILTER (
+                            WHERE r.rn > 1 AND r.timestamp <= NOW() - make_interval(secs => $3::int)
+                        ) OVER () AS anchor
+                 FROM (
+                     SELECT timestamp,
+                            COALESCE(amperage_ph1,0) + COALESCE(amperage_ph2,0) + COALESCE(amperage_ph3,0) AS total,
+                            ROW_NUMBER() OVER (ORDER BY timestamp DESC) AS rn
+                     FROM metrics
+                     WHERE controller_id = c.controller_id AND timestamp > $2
+                       AND (amperage_ph1 IS NOT NULL OR amperage_ph2 IS NOT NULL OR amperage_ph3 IS NOT NULL)
+                 ) r
+             ) w
+             WHERE CASE WHEN $3::int IS NULL THEN w.rn = 1 ELSE w.timestamp >= w.anchor END
+         ) m ON b.primary_transformer_id = t.transformer_id
          WHERE t.transformer_id = $1
          GROUP BY t.transformer_id, t.name, t.power_kva`,
-        [transformerId, observationSince]
+        [transformerId, observationSince, holdSeconds]
     );
     const row = result.rows[0];
     if (!row || parseInt(row.sample_count, 10) === 0) {
-        return null; // no post-resolve telemetry from any controller
+        return null; // no controller has a usable sample in the window
     }
     return {
         name: row.name,
-        capacity_kva: row.capacity_kva,
+        capacity_kva: row.capacity_kva == null ? null : Number(row.capacity_kva), // NUMERIC → строка
         buildings_count: parseInt(row.buildings_count, 10),
         load_percent: parseFloat(row.load_percent),
         last_metric_time: row.last_metric_time,
@@ -243,7 +264,43 @@ async function hasRecentHeatingAnomaly(controllerId) {
     return result.rows.length > 0;
 }
 
+// [Q-03] Кортеж (тип инфраструктуры, id, тип алерта) уже «чей-то»: оператор
+// его подавил, либо по нему идёт верификация после закрытия заявки (до конца
+// окна или lease — дальше застрявшая строка не держит кортеж вечно). Обычная телеметрия в
+// это время алертов не создаёт: переоткрытием владеет верификатор (grace, квота,
+// цепочка). В обеих таблицах infrastructure_id — INTEGER, в алертах — varchar:
+// нечисловой id там встретиться не может, поэтому в SQL его не шлём вовсе.
+// [R-03] Тип сопоставляется по семейству: закрытый TRANSFORMER_CRITICAL_OVERLOAD
+// на верификации глушит и TRANSFORMER_OVERLOAD того же трансформатора (на
+// стенде новый алерт приходил именно другим типом). Подавление — тоже.
+// [R-08] Строка верификации остаётся pending и после window_until, пока жив
+// lease отправки (dispatch_lease_until, миграция 034, до 240 с): поздний
+// переоткрывающий алерт верификатора привяжется к ней — значит, и обычный путь
+// в этот зазор молчит.
+const PG_INT_MAX = 2147483647;
+async function isTupleMutedOrVerifying(infraType, infraId, alertType) {
+    const id = Number(infraId);
+    if (!Number.isInteger(id) || id < 0 || id > PG_INT_MAX) {
+        return false;
+    }
+    const result = await db.query(
+        `SELECT EXISTS (
+                    SELECT 1 FROM alert_suppressions
+                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = ANY($3)
+                      AND cleared_at IS NULL AND suppress_until > NOW()
+                ) OR EXISTS (
+                    SELECT 1 FROM alert_verifications
+                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = ANY($3)
+                      AND status = 'pending'
+                      AND (window_until > NOW() OR dispatch_lease_until > NOW())
+                ) AS owned`,
+        [infraType, id, alertTypeFamily(alertType)]
+    );
+    return result.rows[0].owned === true;
+}
+
 module.exports = {
+    isTupleMutedOrVerifying,
     voltageSeverityCandidates,
     getTransformerLoadSince,
     latestProfileSampleAnomalous,

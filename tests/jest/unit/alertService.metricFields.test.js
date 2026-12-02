@@ -25,7 +25,6 @@ jest.mock('../../../src/services/uk/alertForwarder', () => ({
 }));
 
 const alertService = require('../../../src/services/alertService');
-const analyticsService = require('../../../src/services/analyticsService');
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -151,7 +150,8 @@ describe('[FE-119 Phase 2] VOLTAGE_ANOMALY metric context', () => {
 
 describe('[FE-119] TRANSFORMER_OVERLOAD metric context', () => {
     test('checkTransformerLoad sets metric/infrastructure fields on the alert', async () => {
-        analyticsService.getTransformerLoad.mockResolvedValue({
+        // [R-02] Обычный путь берёт текущую загрузку, а не MV/аналитику.
+        jest.spyOn(alertService, '_getTransformerLoadSince').mockResolvedValue({
             load_percent: 88.5, // WARNING band: >= overload(85), < critical(95)
             capacity_kva: 800,
             name: 'Олмазор-1',

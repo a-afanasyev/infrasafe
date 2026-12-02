@@ -3,6 +3,8 @@
 const db = require('../../config/database');
 const sharedThresholds = require('../../config/thresholds');
 const logger = require('../../utils/logger');
+const alertQueries = require('./alertQueries');
+const { TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS } = require('./alertConstants');
 
 /**
  * [AUD-012] Alert creation gates extracted from alertService.js (delegate-only
@@ -18,14 +20,26 @@ const logger = require('../../utils/logger');
 
 // [Sprint 10 PR-1] Persistence gate. Returns { allowed, reason }.
 //
-// For LEAK_DETECTED via controller — SQL aggregation against `metrics`
-// counting `leak_sensor=true` samples whose earliest reading is at least
-// `minSeconds` ago. ≥2 samples needed to filter single-blip noise.
+// LEAK_DETECTED / VOLTAGE_ANOMALY / HEATING_FAILURE via controller — SQL
+// aggregation against `metrics`.
 //
-// [B-005 / Sprint 11] Extended to VOLTAGE_ANOMALY and HEATING_FAILURE.
-// For TRANSFORMER_* — still fail-open in v1 (analyticsService aggregates
-// pre-window, persistence semantics would require rolling helpers that
-// are out of scope here).
+// [R-02] TRANSFORMER_* on the ordinary path: the load that HELD throughout the
+// last min_persistence_seconds (per controller — the minimum over its samples
+// from the one in effect at the start of that span, ≥2 samples; summed over
+// controllers) must still reach the threshold the checker used. One spike
+// sample never passes. Verify mode stays fail-open for transformers: the
+// checker measures post-resolve load itself.
+//
+// [Q-08] Both paths measure a CONTINUOUS fault (checkVerifyPersistenceGate):
+// ≥2 anomalous samples since the last healthy one, spanning ≥ minSeconds.
+// The legacy path used to count anomalous samples in the lookback and ignore
+// healthy ones between them — two isolated blips 9 minutes apart raised a
+// CRITICAL. Now it is the same gate with the window start at NOW() − lookback.
+//
+// [R-04] Except LEAK_DETECTED on the ordinary path (checkLeakFlapGate): a leak
+// sensor with a bad contact flaps true/false and never had two anomalous
+// samples in a row, so the strict gate never fired. Voltage and heating keep
+// strict continuity; verify mode is strict for every type.
 async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
     const minSeconds = rule.min_persistence_seconds;
     if (!minSeconds || minSeconds <= 0) {
@@ -40,108 +54,73 @@ async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
         return await checkVerifyPersistenceGate(alertData, rule, sinceTimestamp);
     }
 
-    const { type, severity, infrastructure_type, infrastructure_id } = alertData;
+    const { type, infrastructure_type } = alertData;
+    if (infrastructure_type === 'transformer'
+        && (type === 'TRANSFORMER_OVERLOAD' || type === 'TRANSFORMER_CRITICAL_OVERLOAD')) {
+        return await checkTransformerHoldGate(alertData, minSeconds);
+    }
+
     const lookbackSeconds = Math.max(minSeconds * 2, 600);
-
+    const since = new Date(Date.now() - lookbackSeconds * 1000);
     if (type === 'LEAK_DETECTED' && infrastructure_type === 'controller') {
-        const result = await db.query(
-            `SELECT COUNT(*) AS samples, MIN(timestamp) AS first_seen
-             FROM metrics
-             WHERE controller_id = $1
-               AND leak_sensor = true
-               AND timestamp >= NOW() - ($2::int * INTERVAL '1 second')`,
-            [infrastructure_id, lookbackSeconds]
-        );
-        const samples = parseInt(result.rows[0].samples, 10);
-        const firstSeen = result.rows[0].first_seen;
-        if (samples < 2) {
-            return { allowed: false, reason: `LEAK persistence: only ${samples} leak samples in lookback window` };
-        }
-        const firstSeenAge = (Date.now() - new Date(firstSeen).getTime()) / 1000;
-        if (firstSeenAge < minSeconds) {
-            return { allowed: false, reason: `LEAK persistence: condition observed for ${firstSeenAge.toFixed(0)}s, need ${minSeconds}s` };
-        }
-        return { allowed: true, reason: `LEAK persistence OK: ${samples} samples spanning ${firstSeenAge.toFixed(0)}s` };
+        return await checkLeakFlapGate(alertData, minSeconds, since);
     }
-
-    if (type === 'VOLTAGE_ANOMALY' && infrastructure_type === 'controller') {
-        // Two-tier predicate: WARNING needs ≥2 samples with any phase
-        // outside the warn band; CRITICAL needs ≥2 samples with either
-        // 2+ phases outside warn band OR any phase outside crit band.
-        // We pick the predicate that matches the alertData.severity so
-        // a WARNING alert isn't blocked by absence of CRITICAL samples
-        // and vice versa.
-        const { voltage } = sharedThresholds;
-        const filterClause = severity === 'CRITICAL'
-            ? `((CASE WHEN electricity_ph1 NOT BETWEEN $3 AND $4 THEN 1 ELSE 0 END)
-              + (CASE WHEN electricity_ph2 NOT BETWEEN $3 AND $4 THEN 1 ELSE 0 END)
-              + (CASE WHEN electricity_ph3 NOT BETWEEN $3 AND $4 THEN 1 ELSE 0 END)) >= 2
-              OR electricity_ph1 NOT BETWEEN $5 AND $6
-              OR electricity_ph2 NOT BETWEEN $5 AND $6
-              OR electricity_ph3 NOT BETWEEN $5 AND $6`
-            : `electricity_ph1 NOT BETWEEN $3 AND $4
-               OR electricity_ph2 NOT BETWEEN $3 AND $4
-               OR electricity_ph3 NOT BETWEEN $3 AND $4`;
-
-        const params = severity === 'CRITICAL'
-            ? [infrastructure_id, lookbackSeconds,
-               voltage.warn_min, voltage.warn_max,
-               voltage.crit_min, voltage.crit_max]
-            : [infrastructure_id, lookbackSeconds,
-               voltage.warn_min, voltage.warn_max];
-
-        const result = await db.query(
-            `SELECT COUNT(*) AS samples, MIN(timestamp) AS first_seen
-             FROM metrics
-             WHERE controller_id = $1
-               AND timestamp >= NOW() - ($2::int * INTERVAL '1 second')
-               AND (electricity_ph1 IS NOT NULL OR electricity_ph2 IS NOT NULL OR electricity_ph3 IS NOT NULL)
-               AND (${filterClause})`,
-            params
-        );
-        const samples = parseInt(result.rows[0].samples, 10);
-        const firstSeen = result.rows[0].first_seen;
-        if (samples < 2) {
-            return { allowed: false, reason: `VOLTAGE persistence (${severity}): only ${samples} samples in lookback window` };
-        }
-        const firstSeenAge = (Date.now() - new Date(firstSeen).getTime()) / 1000;
-        if (firstSeenAge < minSeconds) {
-            return { allowed: false, reason: `VOLTAGE persistence (${severity}): condition observed for ${firstSeenAge.toFixed(0)}s, need ${minSeconds}s` };
-        }
-        return { allowed: true, reason: `VOLTAGE persistence OK (${severity}): ${samples} samples spanning ${firstSeenAge.toFixed(0)}s` };
-    }
-
-    if (type === 'HEATING_FAILURE' && infrastructure_type === 'controller') {
-        const { heating } = sharedThresholds;
-        const result = await db.query(
-            `SELECT COUNT(*) AS samples, MIN(timestamp) AS first_seen
-             FROM metrics
-             WHERE controller_id = $1
-               AND hot_water_in_temp IS NOT NULL
-               AND hot_water_in_temp < $3
-               AND timestamp >= NOW() - ($2::int * INTERVAL '1 second')`,
-            [infrastructure_id, lookbackSeconds, heating.hot_water_in_critical]
-        );
-        const samples = parseInt(result.rows[0].samples, 10);
-        const firstSeen = result.rows[0].first_seen;
-        if (samples < 2) {
-            return { allowed: false, reason: `HEATING persistence: only ${samples} sub-threshold samples in lookback window` };
-        }
-        const firstSeenAge = (Date.now() - new Date(firstSeen).getTime()) / 1000;
-        if (firstSeenAge < minSeconds) {
-            return { allowed: false, reason: `HEATING persistence: condition observed for ${firstSeenAge.toFixed(0)}s, need ${minSeconds}s` };
-        }
-        return { allowed: true, reason: `HEATING persistence OK: ${samples} samples spanning ${firstSeenAge.toFixed(0)}s` };
-    }
-
-    // Fail-open for unsupported type/infra combinations (TRANSFORMER_*
-    // still pending rolling-window aggregations in analyticsService).
-    return { allowed: true, reason: `persistence not enforced for ${type}/${infrastructure_type} in v1` };
+    return await checkVerifyPersistenceGate(alertData, rule, since);
 }
 
-// [AUD-001 PR-B] Verify-mode persistence gate. Unlike the legacy gate
-// (which only counts anomalous samples + MIN(timestamp) and ignores healthy
-// samples between them), this measures a CONTINUOUS fault that holds NOW:
+// [R-04] Ordinary-path leak gate (decision 29.11 — owner to confirm): an
+// isolated healthy sample does not end the fault, two healthy in a row do.
+//   lastBreak  = the second of the latest two consecutive healthy samples
+//   faultStart / lastFault = first / last anomalous sample after lastBreak
+//   allow iff  ≥2 of the LAST 3 samples are anomalous (the fault holds now)
+//              AND (lastFault − faultStart) ≥ min_persistence_seconds
+// Same row shape as the strict gate, so evaluateVerifyFaultWindow decides
+// (with n = anomalous samples among the last 3).
+async function checkLeakFlapGate(alertData, minSeconds, sinceTimestamp) {
+    const result = await db.query(
+        `WITH s AS (
+             SELECT timestamp, leak_sensor,
+                    LAG(leak_sensor) OVER (ORDER BY timestamp) AS prev,
+                    ROW_NUMBER() OVER (ORDER BY timestamp DESC) AS rn
+             FROM metrics
+             WHERE controller_id = $1 AND leak_sensor IS NOT NULL AND timestamp > $2
+         ),
+         b AS (SELECT MAX(timestamp) AS last_break FROM s WHERE leak_sensor = false AND prev = false)
+         SELECT
+             MIN(s.timestamp) FILTER (WHERE s.leak_sensor AND s.timestamp > COALESCE(b.last_break, $2)) AS fault_start,
+             MAX(s.timestamp) FILTER (WHERE s.leak_sensor AND s.timestamp > COALESCE(b.last_break, $2)) AS last_fault,
+             COUNT(*)          FILTER (WHERE s.leak_sensor AND s.rn <= 3) AS n
+         FROM s, b`,
+        [alertData.infrastructure_id, sinceTimestamp]
+    );
+    return evaluateVerifyFaultWindow('LEAK (flap-tolerant)', result.rows[0], minSeconds);
+}
+
+// [R-02] See checkPersistenceGate. Threshold comes from the checker
+// (alertData.data.threshold_used); without it there is nothing to compare —
+// fail-open as before.
+async function checkTransformerHoldGate(alertData, minSeconds) {
+    const threshold = alertData.data && alertData.data.threshold_used;
+    if (!Number.isFinite(threshold)) {
+        return { allowed: true, reason: 'TRANSFORMER persistence: no threshold_used — not enforced' };
+    }
+    const since = new Date(Date.now() - (minSeconds + TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS) * 1000);
+    const held = await alertQueries.getTransformerLoadSince(alertData.infrastructure_id, since, minSeconds);
+    if (!held || !Number.isFinite(held.load_percent)) {
+        return { allowed: false, reason: `TRANSFORMER persistence: no controller has two samples covering ${minSeconds}s` };
+    }
+    if (held.load_percent < threshold) {
+        return {
+            allowed: false,
+            reason: `TRANSFORMER persistence: load held over ${minSeconds}s is ${held.load_percent.toFixed(1)}%, threshold ${threshold}%`
+        };
+    }
+    return { allowed: true, reason: `TRANSFORMER persistence OK: ${held.load_percent.toFixed(1)}% held for ${minSeconds}s` };
+}
+
+// [AUD-001 PR-B] Continuous-fault persistence gate (since Q-08 — for both the
+// verify and the ordinary path). Measures a fault that holds NOW, not a
+// count of anomalous samples with healthy ones ignored between them:
 //   lastHealthy = MAX(timestamp) of a healthy sample after observationSince
 //   faultStart  = MIN(timestamp) of an anomalous sample AFTER lastHealthy
 //   allow iff  ≥2 anomalous samples since faultStart  AND

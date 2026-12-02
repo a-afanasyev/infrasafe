@@ -37,6 +37,7 @@ jest.mock('../../../src/services/cacheService', () => ({
 const Transformer = require('../../../src/models/Transformer');
 const cacheService = require('../../../src/services/cacheService');
 const analyticsService = require('../../../src/services/analyticsService');
+const alertEvents = require('../../../src/events/alertEvents');
 
 const TRANSFORMER_ROW = {
     transformer_id: 7,
@@ -69,5 +70,18 @@ describe('[AR-20] кэш не принимает fallback-данные', () => {
 
         expect(data.is_fallback).toBeUndefined();
         expect(cacheService.setTransformerAnalytics).toHaveBeenCalledWith(7, mvRow);
+    });
+
+    // [R-09] Проверку перегрузки ведёт периодический тик (mvRefreshService) по
+    // текущей загрузке. Промах кэша при открытии окна на карте больше не
+    // публикует TRANSFORMER_CHECK — это была вторая, гоняющаяся с тиком проверка.
+    test('промах кэша не запускает проверку алертов', async () => {
+        Transformer.getLoadAnalytics.mockResolvedValue({ transformer_id: 7, load_percent: 99 });
+        const emit = jest.spyOn(alertEvents, 'emit');
+
+        await analyticsService.getTransformerLoad(7);
+
+        expect(emit).not.toHaveBeenCalled();
+        emit.mockRestore();
     });
 });
