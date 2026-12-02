@@ -34,7 +34,8 @@
  *   dead    → UkOutbox.markDead + record notification_failure on the
  *             underlying alert (operator visibility)
  *   retry   → UkOutbox.markFailed with exponential backoff
- *             (2,4,8,16,32 seconds) up to MAX_ATTEMPTS, then mark dead
+ *             (2,4,8,… seconds, capped at MAX_BACKOFF_SECONDS). No attempt
+ *             cap: the drain-TTL (UK_OUTBOX_MAX_AGE_HOURS) is the bound [Q-04]
  *   skip    → UkOutbox.resetForSkip (60s) — config issue, don't burn
  *             retry budget
  */
@@ -75,8 +76,25 @@ const ADVISORY_LOCK_KEY = 1187807153;
 const FAILURE_LOG_THROTTLE_MS = 10 * 60 * 1000; // 10 minutes
 const FAILURE_ESCALATE_THRESHOLD = 5;
 
-// Exponential backoff schedule on retriable failures (seconds).
-const BACKOFF_SCHEDULE = [2, 4, 8, 16, 32];
+// [Q-04] Exponential backoff on retriable failures: 2^attempt seconds, capped.
+// Retriable rows are bounded by the drain-TTL, not by an attempt count — five
+// attempts used to bury an alert.created after ~30 s of UK downtime.
+const MAX_BACKOFF_SECONDS = 300;
+
+// [R-13] A row still retrying this long after enqueue means UK is down, not
+// flaky. Warned once per FAILURE_LOG_THROTTLE_MS — the per-retry line stays info.
+const RETRY_WARN_AFTER_MS = 10 * 60 * 1000;
+
+// [R-12] Events that ask UK to OPEN a ticket for the alert in the payload.
+// Only these are dropped when the alert is no longer open: alert.escalated
+// (urgency bump of an existing ticket, flag-gated) and alert.engineer_required
+// (tied to status engineer_required; its sweep revives dead rows, so killing it
+// here would loop) are deliberately left alone.
+const OPEN_TICKET_EVENTS = new Set(['alert.created']);
+// Anything else (resolved, resolved_verifying, engineer_required) is closed for
+// a NEW ticket: a fault that persists through verification gets its own reopen
+// alert (new alert_id) with its own alert.created.
+const OPEN_ALERT_STATUSES = new Set(['active', 'acknowledged']);
 
 class UkOutboxService {
     constructor() {
@@ -86,6 +104,7 @@ class UkOutboxService {
         this._stopped = false;
         this._consecutiveFailures = 0;
         this._lastFailureLogAt = 0;
+        this._lastRetryWarnAt = 0;
     }
 
     isEnabled() {
@@ -200,9 +219,12 @@ class UkOutboxService {
                 }
 
                 try {
-                    await this._drainOne();
-                    this._consecutiveFailures = 0;
-                    this._lastFailureLogAt = 0;
+                    // [Q-33] A skip already counted itself as a failure; resetting
+                    // here would make _logFailure log every skipped row.
+                    if (await this._drainOne() !== 'skip') {
+                        this._consecutiveFailures = 0;
+                        this._lastFailureLogAt = 0;
+                    }
                 } finally {
                     await unlockAdvisory(client, ADVISORY_LOCK_KEY, 'ukOutboxService'); // [N-21]
                 }
@@ -239,6 +261,18 @@ class UkOutboxService {
             return;
         }
 
+        // [R-12] A retried row may go out up to UK_OUTBOX_MAX_AGE_HOURS late;
+        // don't open a ticket for an alert that has been closed meanwhile.
+        const closed = await this._closedAlertReason(row);
+        if (closed) {
+            await UkOutbox.markDead(row.id, closed, null);
+            await this._syncIntegrationLog(row.event_id, 'failed', closed);
+            logger.warn(`ukOutboxService: event_id=${row.event_id} dropped — ${closed}`);
+            await this._recordNotificationFailure(row, { outcome: 'dead', code: null, error: closed });
+            await this._cancelPendingMapping(row.event_id);
+            return;
+        }
+
         const outcome = await ukWebhookClient.send(row.payload_body);
 
         if (outcome.outcome === 'success') {
@@ -265,25 +299,68 @@ class UkOutboxService {
             this._consecutiveFailures += 1;
             const skipErr = new Error(`ukOutboxService skip: ${outcome.error}`);
             this._logFailure(skipErr);
-            return;
+            return 'skip';
         }
 
-        // outcome === 'retry'
+        // outcome === 'retry' — no attempt cap; _isStale above ends it [Q-04].
+        // pickNext orders by next_attempt_at, so a row that keeps failing is
+        // pushed behind fresh rows on every attempt and cannot starve them.
         const nextAttempt = row.attempt_count + 1;
-        if (nextAttempt >= UkOutbox.MAX_ATTEMPTS) {
-            await UkOutbox.markDead(row.id, outcome.error, outcome.code || null);
-            await this._syncIntegrationLog(row.event_id, 'failed', outcome.error);
-            logger.warn(`ukOutboxService: event_id=${row.event_id} dead after ${nextAttempt} attempts: ${outcome.error}`);
-            await this._recordNotificationFailure(row, outcome);
-            return;
-        }
-        // BACKOFF_SCHEDULE is 0-indexed: schedule[0]=2s is the first
-        // retry's delay (after attempt 1 fails). `nextAttempt` already
-        // counts the just-incremented attempt, so subtract one to index.
-        const backoffSec = BACKOFF_SCHEDULE[Math.min(nextAttempt - 1, BACKOFF_SCHEDULE.length - 1)];
+        const backoffSec = Math.min(2 ** nextAttempt, MAX_BACKOFF_SECONDS);
         await UkOutbox.markFailed(row.id, outcome.error, outcome.code || null, backoffSec);
         await this._syncIntegrationLog(row.event_id, 'retrying', outcome.error);
-        logger.info(`ukOutboxService: event_id=${row.event_id} retry in ${backoffSec}s (attempt ${nextAttempt}/${UkOutbox.MAX_ATTEMPTS}): ${outcome.error}`);
+        logger.info(`ukOutboxService: event_id=${row.event_id} retry in ${backoffSec}s (attempt ${nextAttempt}): ${outcome.error}`);
+        this._warnLongRetry(row, nextAttempt, outcome.error);
+    }
+
+    /**
+     * [R-13] Throttled warn when a row has been retrying past RETRY_WARN_AFTER_MS
+     * — an ongoing UK outage, invisible otherwise until the 24h TTL kills rows.
+     */
+    _warnLongRetry(row, attempt, error) {
+        const created = new Date(row.created_at).getTime();
+        if (!Number.isFinite(created)) return;
+        const now = Date.now();
+        if (now - created < RETRY_WARN_AFTER_MS) return;
+        if (now - this._lastRetryWarnAt < FAILURE_LOG_THROTTLE_MS) return;
+        this._lastRetryWarnAt = now;
+        logger.warn(`ukOutboxService: UK not accepting events — event_id=${row.event_id} retrying for ${Math.round((now - created) / 60000)} min (attempt ${attempt}): ${error}`);
+    }
+
+    /**
+     * [R-12] Reason string when the row opens a ticket (OPEN_TICKET_EVENTS) for
+     * an alert that exists and is no longer open; otherwise null. An unparseable
+     * body or an alert_id absent from the DB (uk-synthetic uses such ids) is
+     * not judged — the row is sent as before.
+     */
+    async _closedAlertReason(row) {
+        let parsed;
+        try {
+            parsed = JSON.parse(row.payload_body);
+        } catch {
+            return null;
+        }
+        const alertId = parsed && parsed.alert && parsed.alert.alert_id;
+        if (!OPEN_TICKET_EVENTS.has(parsed && parsed.event) || alertId == null) return null;
+        const { rows } = await db.query('SELECT status FROM infrastructure_alerts WHERE alert_id = $1', [alertId]);
+        if (!rows[0] || OPEN_ALERT_STATUSES.has(rows[0].status)) return null;
+        return `alert_closed: alert ${alertId} is ${rows[0].status}, ticket not sent`;
+    }
+
+    /**
+     * [R-12] The ticket for this intent will never exist — move the mapping
+     * from 'pending' to 'cancelled' (terminal for areAllTerminal) instead of
+     * leaving it pending forever. Best-effort, like the other mapping writes.
+     */
+    async _cancelPendingMapping(eventId) {
+        try {
+            const mapping = await AlertRequestMap.findByIdempotencyKey(eventId);
+            if (mapping && mapping.status === 'pending') {
+                await AlertRequestMap.updateStatus(mapping.id, 'cancelled');
+            }
+        } catch (err) {
+            logger.warn(`ukOutboxService: AlertRequestMap cancel failed for event_id=${eventId}: ${err.message}`);
+        }
     }
 
     /**
@@ -365,7 +442,7 @@ class UkOutboxService {
                              'channel', 'uk_webhook',
                              'event_id', $2::text,
                              'attempt_count', $3::int,
-                             'response_code', $4,
+                             'response_code', $4::int,
                              'error', $5::text,
                              'failed_at', to_jsonb(NOW())
                          )
@@ -406,3 +483,4 @@ class UkOutboxService {
 const singleton = new UkOutboxService();
 module.exports = singleton;
 module.exports.UkOutboxService = UkOutboxService;
+module.exports.MAX_BACKOFF_SECONDS = MAX_BACKOFF_SECONDS;

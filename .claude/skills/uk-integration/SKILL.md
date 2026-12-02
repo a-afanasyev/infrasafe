@@ -66,7 +66,14 @@ B-011, и только потом обсуждайте общую сеть.
   авторезолва.
 - `src/services/uk/ukOutboxService.js` — **Sprint 9** синглтон drain-воркера;
   за тик сливает одну строку под `pg_try_advisory_lock` (безопасно при нескольких
-  репликах); backoff 2/4/8/16/32 с, потолок 5 попыток → dead.
+  репликах); повторяемые отказы (сеть, 5xx, 429) — backoff 2/4/8/… с с потолком
+  300 с, без лимита попыток: границу задаёт TTL `UK_OUTBOX_MAX_AGE_HOURS` (24 ч);
+  401/422 → dead сразу (Q-04). `alert.created` по алерту не в `active`/
+  `acknowledged` не отправляется: dead `alert_closed: …`, связка ARM →
+  `cancelled` (R-12; синтетика с несуществующим alert_id и
+  `alert.escalated`/`alert.engineer_required` идут как раньше). Простой УК —
+  гейдж `infrasafe_uk_outbox_oldest_pending_age_seconds` и warn после 10 мин
+  повторов, раз в 10 мин (R-13).
 - `src/clients/ukWebhookClient.js` — **Sprint 9** отправитель HMAC-SHA256;
   зеркалит алгоритм verifier'а; подписывает **в момент отправки**, а не при
   постановке в очередь (окно 300 с); поддерживает ротацию двух секретов

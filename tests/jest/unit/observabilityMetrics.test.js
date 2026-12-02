@@ -102,7 +102,8 @@ describe('[AR-2] гейджи из БД собираются на скрейпе
         mockDb({
             lastTelemetry: new Date(1754300000 * 1000),
             controllers: 3,
-            outbox: [{ status: 'pending', count: 7 }, { status: 'dead', count: 2 }]
+            // [R-13] один агрегат по pending: число и возраст старейшей строки
+            outbox: [{ count: 7, oldest_age: 1234.5 }]
         });
 
         const text = await scrape();
@@ -110,6 +111,7 @@ describe('[AR-2] гейджи из БД собираются на скрейпе
         expect(text).toMatch(/infrasafe_telemetry_last_received_timestamp_seconds\s+1754300000/);
         expect(text).toMatch(/infrasafe_expected_controllers\s+3/);
         expect(text).toMatch(/infrasafe_uk_outbox_pending\s+7/);
+        expect(text).toMatch(/infrasafe_uk_outbox_oldest_pending_age_seconds\s+1234\.5/);
     });
 
     // Поймано прогоном против ЖИВОЙ БД, моки этого не видели. Домен статусов
