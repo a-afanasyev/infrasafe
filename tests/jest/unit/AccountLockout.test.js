@@ -108,7 +108,7 @@ describe('AccountLockout model', () => {
     });
 
     describe('clearAttempts', () => {
-        test('deletes the lockout row for the login', async () => {
+        test('deletes the lockout row for the login and nothing else', async () => {
             db.query.mockResolvedValueOnce({ rowCount: 1 });
 
             await AccountLockout.clearAttempts('alice');
@@ -116,20 +116,9 @@ describe('AccountLockout model', () => {
             const [sql, params] = db.query.mock.calls[0];
             expect(sql).toMatch(/DELETE FROM account_lockout/i);
             expect(sql).toMatch(/WHERE login = \$1/i);
-            // Single atomic statement (CTE) that also clears users.account_locked_until
-            // when a userId is given; userId defaults to null (no-op on users).
-            expect(sql).toMatch(/UPDATE users/i);
-            expect(sql).toMatch(/SET account_locked_until = NULL/i);
-            expect(params).toEqual(['alice', null]);
-        });
-
-        test('passes userId through as the 2nd param to clear users.account_locked_until', async () => {
-            db.query.mockResolvedValueOnce({ rowCount: 1 });
-
-            await AccountLockout.clearAttempts('alice', 42);
-
-            const [, params] = db.query.mock.calls[0];
-            expect(params).toEqual(['alice', 42]);
+            // [R-05] users.account_locked_until не трогается — см. модель.
+            expect(sql).not.toMatch(/users/i);
+            expect(params).toEqual(['alice']);
         });
     });
 

@@ -92,9 +92,36 @@ describe('[N-03] зарезервированный префикс нельзя 
         })).toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
     });
 
-    test('обычное имя проходит', () => {
+    // [Q-15] Все префиксы ключей `account_lockout`, не только 2FA.
+    test.each(['src:1.2.3.4|uid:1', 'acct:uid:1', '2fa:x', 'reauth:uid:1', 'ACCT:uid:1'])(
+        'validateUserData отвергает имя с префиксом ключа блокировки: %s', (username) => {
+            expect(() => authService.validateUserData({
+                username, email: 'x@example.com', password: 'Str0ngPassw0rd!',
+            })).toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+        });
+
+    // [Q-16] Нестроковое имя — 400, а не TypeError на .trim() → 500.
+    test.each([123, ['admin'], { a: 1 }])('validateUserData отвергает нестроковое имя: %p', (username) => {
         expect(() => authService.validateUserData({
-            username: 'operator', email: 'x@example.com', password: 'Str0ngPassw0rd!',
+            username, email: 'x@example.com', password: 'Str0ngPassw0rd!',
+        })).toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+    });
+
+    // [R-06] Пробел в начале обходил проверку префикса: ` 2fa:user:1`
+    // регистрировался (201). Имя с пробелом по краям или невидимым символом
+    // отвергается целиком — сохраняется ровно то, что проверено.
+    test.each([
+        ' 2fa:user:1', '\t2fa:user:1', ' Src:1.2.3.4|uid:1', ' acct:uid:1',
+        '​2fa:user:1', 'operator ', ' operator', 'oper\u0000ator', 'oper\nator', '   ab  ',
+    ])('validateUserData отвергает имя с пробелом по краям или управляющим символом: %j', (username) => {
+        expect(() => authService.validateUserData({
+            username, email: 'x@example.com', password: 'Str0ngPassw0rd!',
+        })).toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+    });
+
+    test.each(['operator', 'admin', 'testuser', 'Иван Петров', 'user.name-1'])('обычное имя проходит: %s', (username) => {
+        expect(() => authService.validateUserData({
+            username, email: 'x@example.com', password: 'Str0ngPassw0rd!',
         })).not.toThrow();
     });
 });
