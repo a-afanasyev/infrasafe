@@ -97,6 +97,17 @@ describe('API Integration Tests', () => {
             expect(response.body.user.username).toBe(testUser.username);
         });
 
+        // [R-06] На стенде ` 2fa:user:1` регистрировался с 201.
+        test.each([' 2fa:user:1', '\t2fa:user:1', ' SRC:1.2.3.4|uid:1', 'operator '])(
+            'POST /api/auth/register - имя %j с пробелом по краям → 400', async (username) => {
+                const response = await request(app)
+                    .post('/api/auth/register')
+                    .set('Authorization', `Bearer ${forgeAdminToken()}`)
+                    .send({ username, password: 'TestPass123', email: `ws${testUtils.randomId()}@example.com` });
+
+                expect(response.status).toBe(400);
+            });
+
         test('POST /api/auth/register - без токена → 401 (R2-01: больше не публичный)', async () => {
             const response = await request(app)
                 .post('/api/auth/register')
