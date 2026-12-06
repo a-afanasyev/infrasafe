@@ -23,15 +23,15 @@
 --     условия `IS NOT NULL` пересоздаются партиальными, как в init;
 --   * users: password удаляется, только если пуст у всех строк; active
 --     удаляется — авторитетный столбец is_active (src/models/User.js), число
---     расходящихся строк выводится NOTICE; email/password_hash — NOT NULL,
+--     и user_id расходящихся строк выводятся NOTICE; email/password_hash — NOT NULL,
 --     только если NULL'ов нет. На непустом password или NULL'е миграция
 --     ПАДАЕТ с текстом, а не пропускает шаг молча;
 --   * lines.length_km / voltage_kv — снять DEFAULT 0 (в каноне его нет);
 --   * FK infrastructure_alerts.acknowledged_by/resolved_by — канонические
 --     имена *_fkey;
 --   * расширение fuzzystrmatch (осталось от удалённого postgis_tiger_geocoder,
---     код его не вызывает) — DROP без CASCADE; если что-то от него зависит,
---     остаётся, о чём пишется NOTICE.
+--     код его не вызывает) — DROP без CASCADE; если что-то от него зависит
+--     или роль миграций им не владеет, остаётся, о чём пишется NOTICE.
 --
 -- На канонической базе — строгий no-op: ни одна проверка не срабатывает.
 -- Идемпотентна. Своего BEGIN/COMMIT нет — транзакцию даёт раннер (Q-31),
@@ -54,6 +54,10 @@ BEGIN
         RETURN;
     END IF;
 
+    -- Копия под ACCESS SHARE пропустила бы строки, закоммиченные между INSERT …
+    -- SELECT и DROP: блокировка берётся до подсчёта и копирования.
+    LOCK TABLE public.logs IN ACCESS EXCLUSIVE MODE;
+
     SELECT count(*) INTO bad FROM public.logs WHERE log_level IS NULL OR length(log_level) > 10;
     IF bad > 0 THEN
         RAISE EXCEPTION '050: в logs % строк(и) с log_level NULL или длиннее 10 символов — канонический столбец varchar(10) NOT NULL', bad
@@ -74,6 +78,7 @@ BEGIN
     );
     INSERT INTO public.logs_r26 (log_id, "timestamp", log_level, message)
         SELECT log_id, "timestamp", log_level, message FROM public.logs;
+    PERFORM setval('public.logs_log_id_seq', greatest((SELECT max(log_id) FROM public.logs_r26), 1));
 
     DROP TABLE public.logs;   -- вместе с секциями
     ALTER TABLE public.logs_r26 RENAME TO logs;
@@ -119,6 +124,7 @@ $r26_partial$;
 DO $r26_users$
 DECLARE
     n bigint;
+    ids text;
     col text;
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.users'::regclass
@@ -133,8 +139,11 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.users'::regclass
                                             AND attname = 'active' AND NOT attisdropped) THEN
-        SELECT count(*) INTO n FROM public.users WHERE active IS DISTINCT FROM is_active;
-        RAISE NOTICE '050: users.active удаляется; расходится с is_active у % строк(и), авторитетен is_active', n;
+        -- Только идентификаторы — чтобы расхождение не пропало бесследно.
+        SELECT count(*), string_agg(user_id::text, ', ' ORDER BY user_id) INTO n, ids
+          FROM public.users WHERE active IS DISTINCT FROM is_active;
+        RAISE NOTICE '050: users.active удаляется; расходится с is_active у % строк(и) (user_id: %), авторитетен is_active, он не меняется',
+            n, coalesce(ids, '—');
         ALTER TABLE public.users DROP COLUMN active;   -- вместе с idx_users_active по нему
     END IF;
     IF to_regclass('public.idx_users_active') IS NULL THEN
@@ -195,8 +204,11 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'fuzzystrmatch') THEN
         BEGIN
             DROP EXTENSION fuzzystrmatch;   -- RESTRICT: зависимое не трогаем
-        EXCEPTION WHEN dependent_objects_still_exist THEN
-            RAISE NOTICE '050: fuzzystrmatch оставлено — от него зависят: %', SQLERRM;
+        EXCEPTION
+            WHEN dependent_objects_still_exist THEN
+                RAISE NOTICE '050: fuzzystrmatch оставлено — от него зависят: %', SQLERRM;
+            WHEN insufficient_privilege THEN
+                RAISE NOTICE '050: fuzzystrmatch оставлено — роль миграций не владеет расширением: %', SQLERRM;
         END;
     END IF;
 END

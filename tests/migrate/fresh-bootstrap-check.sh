@@ -121,22 +121,31 @@ st=0; COMPOSE_PROJECT_NAME="$PA" MIGRATE_COMPOSE_FILE="$FILES" MIGRATE_PG_USER=i
 info "2b) R-24 SECURITY DEFINER invariant; R-26 legacy snapshot converges via 050"
 M049=database/migrations/049_security_definer_hardening.sql
 M050=database/migrations/050_legacy_schema_convergence.sql
-# DEFINER-функции public вне расширений: ни одна не исполняема через PUBLIC,
-# у каждой search_path закреплён с pg_temp последним.
+# DEFINER-функции вне системных схем и расширений: права только у владельца
+# (рантайм — лишь на двух функциях, которые зовёт приложение), search_path
+# закреплён с pg_temp последним; CREATE на схеме public — только у владельца.
 definer_violations() {
     psql_in "$1" "$2" -tA -v ON_ERROR_STOP=1 <<'SQL'
-SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname = 'public' AND p.prosecdef
+SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
-   AND (EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
-        OR NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%pg_temp'));
+   AND (EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 WHERE a.grantee <> p.proowner
+                   AND NOT (pg_get_userbyid(a.grantee) = 'infrasafe_runtime'
+                            AND p.oid IN (to_regprocedure('public.refresh_transformer_analytics()'),
+                                          to_regprocedure('public.refresh_mv_transformer_load()'))))
+        OR NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%pg_temp'))
+UNION ALL
+SELECT 'CREATE ON SCHEMA public TO ' || CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+  FROM pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+ WHERE n.nspname = 'public' AND a.privilege_type = 'CREATE' AND a.grantee <> n.nspowner;
 SQL
 }
 apply_sql() { psql_in "$1" "$2" -1 -v ON_ERROR_STOP=1 < "$3" >"$WORK/apply.log" 2>&1; }
 same_fp() { bash scripts/schema-fingerprint.sh "$CA" "$1" | diff -u "$2" - > "$WORK/fp.diff"; }
 
 v="$(definer_violations "$CA" infrasafe)"
-[ -z "$v" ] && pass "R-24: no SECURITY DEFINER function executable by PUBLIC or without pinned search_path" \
+[ -z "$v" ] && pass "R-24: SECURITY DEFINER functions — owner-only (runtime on the allowlist), pinned search_path; no foreign CREATE on public" \
     || fail "R-24: SECURITY DEFINER violations: $v"
 
 # Канон: повторный прогон 049 и 050 не меняет отпечатка (050 — строгий no-op).
