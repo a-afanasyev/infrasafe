@@ -30,8 +30,7 @@ test.each([
     ['electricity', 'line-cable-type', 'cable_type'],
     ['electricity', 'line-commissioning-year', 'commissioning_year'],
     ['ХВС', 'line-diameter', 'diameter_mm'],
-    ['ХВС', 'line-pressure', 'pressure_rating'],
-    ['ХВС', 'line-maintenance-contact', 'maintenance_contact'],
+    ['ХВС', 'line-pressure', 'pressure_bar'],
 ])('%s: значение %s не выходит из атрибута', (lineType, id, field) => {
     const box = render(lineType, { [field]: BREAKOUT });
 
@@ -46,7 +45,7 @@ test.each([
     ['electricity', 'line-voltage', 'voltage_kv'],
     ['electricity', 'line-commissioning-year', 'commissioning_year'],
     ['ХВС', 'line-diameter', 'diameter_mm'],
-    ['ХВС', 'line-pressure', 'pressure_rating'],
+    ['ХВС', 'line-pressure', 'pressure_bar'],
 ])('%s: числовое %s = 0 показывается как 0', (lineType, id, field) => {
     const box = render(lineType, { [field]: 0 });
 
@@ -70,7 +69,7 @@ test('дата установки не выходит из атрибута', ()
 
 test.each([
     ['electricity', 'line-description', 'description'],
-    ['ХВС', 'line-notes', 'notes'],
+    ['ХВС', 'line-description', 'description'],
 ])('%s: текст %s не выходит из textarea', (lineType, id, field) => {
     const box = render(lineType, { [field]: TEXT_BREAKOUT });
 
