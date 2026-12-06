@@ -99,20 +99,15 @@ throwaway stack, never on the live database.
 
 ## Install the cron entry
 
-As user `infrasafe`:
+As the deploy user:
 
 ```bash
 crontab -e
 ```
 
-Add — daily 03:15 UTC, mail any output to ops:
-
-```cron
-MAILTO=ops@infrasafe.local
-15 3 * * *  set -a; . <файл окружения бэкапа>; set +a; <checkout>/database/backup-cron.sh
-```
-
-(Adjust the time and MAILTO to your ops contact.)
+Add one daily entry (pick a quiet hour, set `MAILTO` to your ops contact so any
+output is mailed) that loads `<файл окружения бэкапа>` with `set -a` and runs
+`<checkout>/database/backup-cron.sh`.
 
 Verify:
 
@@ -222,10 +217,10 @@ If you don't have AWS:
 2. On that host, create user `backup` with home `<каталог бэкапов>`.
 3. On prod, generate an ssh key with no passphrase:
    `sudo -u <пользователь деплоя> ssh-keygen -t ed25519 -f ~/.ssh/backup_id -N ''`
-4. Copy `backup_id.pub` to the off-host's `~backup/.ssh/authorized_keys`.
-5. Lock that authorized_keys entry to the backup-only command:
-   `command="rsync --server -e.iLsfxC . <каталог бэкапов>/",no-pty,no-X11-forwarding,no-agent-forwarding ssh-ed25519 …`
-   (use `rrsync` from the rsync package for an even tighter sandbox)
+4. Authorize `backup_id.pub` for the `backup` user on the off-host.
+5. Restrict that key to a receive-only rsync into the backup directory
+   (forced command, no pty/forwarding; `rrsync` from the rsync package gives
+   an even tighter sandbox).
 
 Then set `SCP_TARGET=backup@offhost.example.com:<каталог бэкапов>`
 in `.backup-env`, and the script will rsync the dump over.

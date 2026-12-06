@@ -11,7 +11,7 @@
 >
 > Companion to `docs/audit/2026-05-29-security-audit.md` and PR #69.
 > Execute ONLY during the authorized deploy window, **one step at a time with operator confirmation**.
-> Host: `<хост infrasafe.uz>`, `~/infrasafe`, compose `docker-compose.unified.yml`.
+> Host: `<хост infrasafe.uz>`, `<checkout>`, compose `docker-compose.unified.yml`.
 
 ---
 
@@ -19,7 +19,7 @@
 
 ```bash
 ssh <хост infrasafe.uz>
-cd ~/infrasafe
+cd <checkout>
 git fetch origin && git log --oneline -1 origin/main           # confirm PR #69 merged
 docker compose -f docker-compose.unified.yml ps                # all healthy
 docker inspect infrasafe-app-1 --format '{{json .State.Health}}' | python3 -m json.tool
@@ -31,7 +31,7 @@ test -f .env.prod && echo ".env.prod present"                  # secrets source
 ## 1. Deploy code/compose fixes  (SEC-1,4,5,6,7,10,11,12 / P-PENTEST-2,3 / compose SEC-2,9 / P-PENTEST-1)
 
 ```bash
-cd ~/infrasafe
+cd <checkout>
 git pull --ff-only origin main
 # App + frontend recreate picks up: loopback port binds, env_file password, all code fixes.
 docker compose -f docker-compose.unified.yml up -d --force-recreate --no-deps app frontend
@@ -60,7 +60,7 @@ step the served bundle stays stale (B-027: B-001/B-024 frontend changes silently
 ~5 weeks).
 
 ```bash
-cd ~/infrasafe
+cd <checkout>
 bash scripts/rebuild-frontend.sh
 # exit 0 = every bundle built + verified live; 1 = a bundle did NOT reach prod (STOP, do not smoke);
 # 2 = precondition (container not up / not unified layout)
@@ -106,8 +106,8 @@ nc -z -w3 infrasafe.uz 3000 && echo OPEN || echo BLOCKED     # expect BLOCKED
 nc -z -w3 infrasafe.uz 8080 && echo OPEN || echo BLOCKED     # expect BLOCKED
 ```
 
-> If `ufw` is inactive, do NOT blanket-`enable` it mid-session without first allowing SSH `32323/tcp`
-> (`sudo ufw allow 32323/tcp`) — otherwise you lock yourself out.
+> If `ufw` is inactive, do NOT blanket-`enable` it mid-session without first allowing the SSH port
+> (`sudo ufw allow <SSH_PORT>/tcp`) — otherwise you lock yourself out.
 
 ---
 
@@ -259,7 +259,7 @@ for HTML).
 
 **One-time recreate required** (the mount target changed from a file to a directory):
 ```bash
-cd ~/infrasafe && git pull --ff-only origin main
+cd <checkout> && git pull --ff-only origin main
 docker compose -f docker-compose.unified.yml up -d --force-recreate --no-deps nginx
 # verify the new config path is what nginx loaded:
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.production.conf   # syntax ok + test successful

@@ -31,7 +31,7 @@ authenticated fetch к `/api/*` от имени администратора.
 2. **Сертификат.** Сертификат один файл с SAN, отдельный путь не нужен:
 
    ```bash
-   certbot certonly --webroot -w ~/infrasafe/certbot-webroot \
+   certbot certonly --webroot -w <checkout>/certbot-webroot \
        --expand -d profk.uz -d assets.profk.uz
    ```
 
@@ -43,7 +43,7 @@ authenticated fetch к `/api/*` от имени администратора.
    не нужен:
 
    ```bash
-   cd /opt/infrasafe && git pull
+   cd <checkout> && git pull
    docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
    docker exec infrasafe-nginx-1 nginx -s reload
    ```

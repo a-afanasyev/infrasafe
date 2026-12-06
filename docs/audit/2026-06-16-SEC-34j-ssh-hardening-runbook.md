@@ -2,8 +2,8 @@
 
 **Status:** RUNBOOK READY / AWAITING OPERATOR · **Date:** 2026-06-16
 
-Host-level hardening for the prod host (`infrasafe.uz`, SSH on port **32323**,
-the operator user). This is **operator-executed on the host** — there is
+Host-level hardening for a prod host (SSH on `<SSH_PORT>`, logging in as
+`<ops-user>`). This is **operator-executed on the host** — there is
 no code change. Mark SEC-34j **CLOSED** only after the operator confirms the
 config is applied and key-only login is verified.
 
@@ -16,7 +16,7 @@ config is applied and key-only login is verified.
 1. Confirm your public key is already authorized and key-login works **now**:
    ```bash
    # from your workstation
-   ssh -o PreferredAuthentications=publickey <хост infrasafe.uz> 'echo key-login-ok'
+   ssh -p <SSH_PORT> -o PreferredAuthentications=publickey <ops-user>@<host> 'echo key-login-ok'
    ```
    If this fails, **stop** — add your key to `~/.ssh/authorized_keys` on the host
    (and `chmod 600 ~/.ssh/authorized_keys`, `chmod 700 ~/.ssh`) before going further.
@@ -34,7 +34,7 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 PermitRootLogin prohibit-password
 # Optional: restrict to the ops user
-# AllowUsers infrasafe
+# AllowUsers <ops-user>
 ```
 
 Notes:
@@ -42,7 +42,7 @@ Notes:
   that can otherwise still prompt for a password on some distros.
 - `PermitRootLogin prohibit-password` allows key-only root (for break-glass);
   use `no` if root login is never needed.
-- Keep `Port 32323` as-is.
+- Keep the existing `Port` setting as-is.
 
 ## 2. Safe apply
 
@@ -65,24 +65,24 @@ sudo systemctl reload sshd
 
 ```bash
 # Key login still works:
-ssh <хост infrasafe.uz> 'echo still-in'
+ssh -p <SSH_PORT> <ops-user>@<host> 'echo still-in'
 
 # Password auth is now refused:
-ssh -p 32323 -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-    <хост infrasafe.uz>
+ssh -p <SSH_PORT> -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+    <ops-user>@<host>
 #   expect: "Permission denied (publickey)." — password not offered/accepted
 ```
 
 Only once the second session is confirmed working may you close the first.
 
-## 4. fail2ban (brute-force throttle on 32323)
+## 4. fail2ban (brute-force throttle on the SSH port)
 
 Install fail2ban, then `/etc/fail2ban/jail.local`:
 
 ```ini
 [sshd]
 enabled  = true
-port     = 32323
+port     = <SSH_PORT>
 backend  = systemd
 maxretry = 5
 findtime = 10m
@@ -94,15 +94,15 @@ sudo systemctl enable --now fail2ban
 sudo fail2ban-client status sshd      # shows jail + banned IP count
 ```
 
-## 5. Optional — IP allowlist on 32323
+## 5. Optional — IP allowlist on the SSH port
 
 If the set of admin source IPs is stable, restrict the port at the firewall
 (defense-in-depth on top of key-only auth):
 
 ```bash
 # ufw example
-sudo ufw allow from <ADMIN_IP> to any port 32323 proto tcp
-sudo ufw deny 32323/tcp
+sudo ufw allow from <ADMIN_IP> to any port <SSH_PORT> proto tcp
+sudo ufw deny <SSH_PORT>/tcp
 sudo ufw status verbose
 ```
 

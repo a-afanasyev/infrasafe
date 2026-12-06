@@ -239,7 +239,7 @@ app container) + `--force-recreate --no-deps app frontend`.
   (`confirmSetup` success = encrypt+decrypt verified e2e). **SEC-3 secret rotation complete.**
 
 **Still open after deploy (operator action):**
-- **Host firewall** (P-PENTEST-1 belt-and-suspenders): `sudo` needs a password; ports are already
+- **Host firewall** (P-PENTEST-1 belt-and-suspenders): needs root on the host; ports are already
   loopback-closed so this is redundant but recommended. Commands handed to operator.
 - ✅ **SEC-1 live replay** verified on prod 2026-05-30: a fresh admin `tempToken` (payload
   `role:"admin", scope:"2fa"`, NOT expired, valid signature) replayed as `Authorization: Bearer`

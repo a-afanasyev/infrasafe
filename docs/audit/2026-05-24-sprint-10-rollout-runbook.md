@@ -13,7 +13,7 @@ Run on the prod box (`<хост infrasafe.uz>`).
 
 ```bash
 # 1. Verify code is on a9b3f2e (Sprint 10 PR-5) or later.
-cd ~/infrasafe && git log --oneline -1
+cd <checkout> && git log --oneline -1
 
 # 2. Verify all 6 Sprint 10 migrations are applied.
 docker exec infrasafe-postgres-1 psql -U infrasafe_app -d infrasafe -c \
@@ -29,7 +29,7 @@ docker exec infrasafe-app-1 sh -c 'env | grep -E "ALERT_VERIFICATION_ENABLED|UK_
 # expect: ALERT_VERIFICATION_ENABLED=false (or unset)
 
 # 5. Verify .env.prod has the secrets the new code needs.
-ssh <хост infrasafe.uz> 'grep -cE "^(UK_WEBHOOK_SECRET|INFRASAFE_WEBHOOK_SECRET)" ~/infrasafe/.env.prod'
+ssh <хост infrasafe.uz> 'grep -cE "^(UK_WEBHOOK_SECRET|INFRASAFE_WEBHOOK_SECRET)" <checkout>/.env.prod'
 # expect: 2
 
 # 6. Confirm Sprint 9 outbox is still draining cleanly.
@@ -57,7 +57,7 @@ Post in the on-call Slack channel: "Sprint 10 verification flip starting at HH:M
 
 ```bash
 ssh <хост infrasafe.uz>
-cd ~/infrasafe
+cd <checkout>
 
 # Edit .env.prod — set ALERT_VERIFICATION_ENABLED=true.
 # Backup first, in case the rollback section is needed.
@@ -210,7 +210,7 @@ Symptoms that mean **rollback now**:
 
 ```bash
 ssh <хост infrasafe.uz>
-cd ~/infrasafe
+cd <checkout>
 sed -i 's/^ALERT_VERIFICATION_ENABLED=.*/ALERT_VERIFICATION_ENABLED=false/' .env.prod
 docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps app
 
@@ -237,7 +237,7 @@ If only one rule is misbehaving (e.g. VOLTAGE_ANOMALY WARNING firing too aggress
 
 ```bash
 ssh <хост infrasafe.uz>
-cd ~/infrasafe
+cd <checkout>
 ls .env.prod.bak-sprint-10-flip-*  # find the backup from §1.2
 cp .env.prod.bak-sprint-10-flip-YYYYMMDD-HHMM .env.prod
 docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps app

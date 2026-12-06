@@ -115,7 +115,7 @@
 - **Files**: `backup-database.sh` (manual script), `deploy.sh:85`, `deploy-nosudo.sh:62`
 - **Severity**: P0 — single-host postgres на demo без cron/systemd timer, без off-host upload, без PITR (no `archive_mode`). RPO = "whenever a deploy ran". Disaster recovery невозможен.
 - **Fix**: 1) cron-schedule `pg_dump | gzip | aws s3 cp` 1×/день; 2) `archive_mode=on` + WAL archiving для PITR; 3) retention policy `find … -mtime +30 -delete`
-- **Status**: `fixed (deployed)` — PR #9, squash `1b49abd` (branch `fix/p0-7-backup-cron`, base `f5a33fa`). Delivered: `database/backup-cron.sh` (pg_dump→gzip→S3/scp→retention) + `docs/backup-setup-2026-05-21.md` (cron + systemd-timer + S3 lifecycle + acceptance checklist). Установлен на проде: smoke dump прошёл (20K сжатый) ✓; `crontab -l` показывает `15 3 * * *` ✓. WAL archiving (PITR) deferred to Sprint 1+. Sprint 0 (2026-05-21).
+- **Status**: `fixed (deployed)` — PR #9, squash `1b49abd` (branch `fix/p0-7-backup-cron`, base `f5a33fa`). Delivered: `database/backup-cron.sh` (pg_dump→gzip→S3/scp→retention) + `docs/backup-setup-2026-05-21.md` (cron + systemd-timer + S3 lifecycle + acceptance checklist). Установлен на проде: smoke dump прошёл (20K сжатый) ✓; ежесуточное задание установлено ✓. WAL archiving (PITR) deferred to Sprint 1+. Sprint 0 (2026-05-21).
 
 ### `[P0-3a]` (NEW round 2 — broaden of P0-3) **`generator/package.json` тоже имеет axios ^1.6.0** (same CVE family)
 - **Files**: `generator/package.json:15`

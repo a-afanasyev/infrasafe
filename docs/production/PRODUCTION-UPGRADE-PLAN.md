@@ -330,11 +330,8 @@ find "$BACKUP_DIR" -name "*.dump" -mtime +14 -delete
 echo "Backup completed: infrasafe_${TIMESTAMP}.dump"
 ```
 
-Добавить в crontab сервера:
-
-```
-0 2 * * * <checkout>/backup-db.sh >> /var/log/infrasafe-backup.log 2>&1
-```
+Запускать ежесуточно планировщиком хоста (cron или systemd-timer) с записью
+вывода в лог.
 
 **Проверка восстановления:**
 

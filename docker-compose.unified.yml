@@ -264,9 +264,9 @@ services:
   #   ports:
   #     - "1884:1883"
   #   volumes:
-  #     - /home/infrasafe/mosquitto/config:/mosquitto/config
-  #     - /home/infrasafe/mosquitto/data:/mosquitto/data
-  #     - /home/infrasafe/mosquitto/log:/mosquitto/log
+  #     - <host-data>/mosquitto/config:/mosquitto/config
+  #     - <host-data>/mosquitto/data:/mosquitto/data
+  #     - <host-data>/mosquitto/log:/mosquitto/log
   #   environment:
   #     - TZ=Asia/Tashkent
   #   networks:
@@ -279,9 +279,9 @@ services:
   #   ports:
   #     - "8086:8086"
   #   volumes:
-  #     - /home/infrasafe/influxdb/data:/var/lib/influxdb2
-  #     - /home/infrasafe/influxdb/conf:/etc/influxdb
-  #     - /home/infrasafe/influxdb/engine:/var/lib/influxdb2/engine
+  #     - <host-data>/influxdb/data:/var/lib/influxdb2
+  #     - <host-data>/influxdb/conf:/etc/influxdb
+  #     - <host-data>/influxdb/engine:/var/lib/influxdb2/engine
   #   environment:
   #     - TZ=Asia/Tashkent
   #   networks:
@@ -293,9 +293,9 @@ services:
   #   image: grafana/grafana:latest
   #   user: "1000:1000"
   #   volumes:
-  #     - /home/infrasafe/grafana/data:/var/lib/grafana
-  #     - /home/infrasafe/grafana/conf:/etc/grafana
-  #     - /home/infrasafe/grafana/log:/var/log/grafana
+  #     - <host-data>/grafana/data:/var/lib/grafana
+  #     - <host-data>/grafana/conf:/etc/grafana
+  #     - <host-data>/grafana/log:/var/log/grafana
   #   ports:
   #     - "3001:3000"  # Изменен порт с 3000 на 3001, т.к. 3000 занят app
   #   environment:
@@ -311,7 +311,7 @@ services:
   #   image: nodered/node-red:latest-minimal
   #   user: "1000:1000"
   #   volumes:
-  #     - /home/infrasafe/node-red/data:/data
+  #     - <host-data>/node-red/data:/data
   #   ports:
   #     - "1880:1880"
   #   environment:
@@ -325,7 +325,7 @@ services:
   #   image: lscr.io/linuxserver/wireguard:latest
   #   privileged: true
   #   volumes:
-  #     - /home/infrasafe/wireguard/config:/config
+  #     - <host-data>/wireguard/config:/config
   #   ports:
   #     - "51820:51820/tcp"
   #     - "51820:51820/udp"
@@ -333,7 +333,7 @@ services:
   #     - PUID=1000
   #     - PGID=1000
   #     - TZ=Europe/Moscow
-  #     - SERVERURL=95.46.96.105
+  #     - SERVERURL=<публичный адрес хоста>
   #     - SERVERPORT=51820
   #     - PEERS=10
   #     - PEERDNS=1.1.1.1
@@ -433,7 +433,7 @@ networks:
   # uk-network создаётся UK-стеком (docker-compose.production.yml в репо UK).
   # external: true → этот compose ожидает, что сеть уже существует.
   # Поэтому ПЕРЕД поднятием InfraSafe нужно поднять UK-стек:
-  #   docker compose -f ~/uk/docker-compose.production.yml up -d
+  #   docker compose -f <каталог стека УК>/docker-compose.production.yml up -d
   # NB: app в этой сети НЕ должен быть (B-010 + B-011). Только nginx ниже.
   uk-network:
     external: true

@@ -50,7 +50,7 @@
 
 ```bash
 ssh root@infrasafe.uz                    # (или через connect.sh)
-cd /opt/infrasafe
+cd <checkout>
 git fetch origin main
 git log --oneline HEAD..origin/main      # ожидаем 4 commits (Sprint 9)
 git pull --ff-only origin main
@@ -152,13 +152,13 @@ docker compose -f docker-compose.unified.yml up -d --force-recreate app
 ### 2.1 Backup .env
 
 ```bash
-cp /opt/infrasafe/.env /opt/infrasafe/.env.pre-sprint-9-secret-split
+cp <checkout>/.env <checkout>/.env.pre-sprint-9-secret-split
 ```
 
 ### 2.2 Добавить INFRASAFE_WEBHOOK_SECRET
 
 ```bash
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 ```
 
 Найти строку `UK_WEBHOOK_SECRET=<value>`. Под ней добавить:
@@ -190,7 +190,7 @@ handleRequestWebhook: updated mapping for request REQ-... → status: ...
 ### Rollback Фаза 2
 
 ```bash
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 # удалить строку INFRASAFE_WEBHOOK_SECRET=...
 docker compose -f docker-compose.unified.yml up -d --force-recreate app
 ```
@@ -216,9 +216,9 @@ brew install age            # macOS
 
 ```bash
 # Лучше на машине оператора, не на проде (приватный ключ остаётся локально)
-mkdir -p ~/.infrasafe-secrets
-chmod 700 ~/.infrasafe-secrets
-age-keygen -o ~/.infrasafe-secrets/uk-secret-exchange.key
+mkdir -p <secrets dir>
+chmod 700 <secrets dir>
+age-keygen -o <secrets dir>/uk-secret-exchange.key
 # Создаёт файл с приватным ключом + public в комментарии # public key:
 
 # Backup приватного — например в 1Password/Bitwarden vault как "InfraSafe age key — UK secret exchange"
@@ -227,7 +227,7 @@ age-keygen -o ~/.infrasafe-secrets/uk-secret-exchange.key
 ### 3.3 Извлечь и отправить публичный ключ UK
 
 ```bash
-grep '^# public key:' ~/.infrasafe-secrets/uk-secret-exchange.key
+grep '^# public key:' <secrets dir>/uk-secret-exchange.key
 # Пример: # public key: age1xy7uwpqvfap5kpglq...
 ```
 
@@ -280,7 +280,7 @@ UK должны (см. `~/Code/UK/docs/audit/2026-05-22-FIX-007-uk-integration-a
 
 ```bash
 # На машине оператора
-age -d -i ~/.infrasafe-secrets/uk-secret-exchange.key secret.age
+age -d -i <secrets dir>/uk-secret-exchange.key secret.age
 # → выводит новый UK_WEBHOOK_SECRET значение в stdout
 ```
 
@@ -290,7 +290,7 @@ age -d -i ~/.infrasafe-secrets/uk-secret-exchange.key secret.age
 
 ```bash
 ssh root@infrasafe.uz
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 ```
 
 Изменить:
@@ -379,7 +379,7 @@ WHERE idempotency_key = '<наш event_id>';
 
 Если что-то идёт не так:
 ```bash
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 # UK_USE_WEBHOOK_SENDER=false
 docker compose -f docker-compose.unified.yml up -d --force-recreate app
 ```
@@ -464,7 +464,7 @@ docker exec infrasafe-postgres-1 psql -U postgres -d infrasafe -c "
 | Decision | Когда | Опции |
 |---|---|---|
 | Применить миграции **до** или **после** restart? | Фаза 1 | Сейчас в плане: **до**. Безопасно так как код Sprint 9 миграции уже ожидает (не ломается без них в dormant state). |
-| Где хранить `age` приватный ключ? | Фаза 3 | Recommend: ~/.infrasafe-secrets на машине оператора + backup в password manager. **НЕ** в репо, **НЕ** на прод-хосте. |
+| Где хранить `age` приватный ключ? | Фаза 3 | Recommend: <secrets dir> на машине оператора + backup в password manager. **НЕ** в репо, **НЕ** на прод-хосте. |
 | Реальный или синтетический алерт для smoke в Фазе 5? | Фаза 5 | **Recommend синтетический** (опция 3) — контроль над `event_id`/timing, не загрязняем реальные метрики. |
 | Когда удалять fallback в верификаторе (Фаза 6.2)? | После 48-72ч | Когда оператор уверен что `INFRASAFE_WEBHOOK_SECRET` стабильно работает. Не критично — fallback безвреден. |
 
