@@ -310,6 +310,34 @@ cmd_up() {
         count=$((count + 1))
     done <<< "$discovered"
     ok "up: $count migration(s) reconciled (target $(git rev-parse --short "$MIGRATE_TARGET_COMMIT"))"
+    definer_postcondition
+}
+
+# [R-24] Post-condition of every `up`: no SECURITY DEFINER function outside the
+# system schemas and extensions is executable by PUBLIC or runs without a
+# search_path pinned with pg_temp last. New functions get PUBLIC EXECUTE by
+# default; a migration that forgets `REVOKE … FROM PUBLIC` must fail the deploy
+# here (before the app switch), not ship silently. A global
+# `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE … FROM PUBLIC` is deliberately NOT
+# used: where the migration role also owns PostGIS, `ALTER EXTENSION postgis
+# UPDATE` would then create ST_* functions the runtime role cannot call.
+# Migrations are already committed when this fails — fix forward with a new one.
+definer_postcondition() {
+    local bad
+    bad="$(db_scalar <<'SQL'
+SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+   AND (EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+        OR NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%pg_temp'));
+SQL
+)" || { err "‼️  SECURITY DEFINER post-condition query failed"; return 1; }
+    if [ -n "$bad" ]; then
+        err "‼️  SECURITY DEFINER function(s) executable by PUBLIC or without a pinned search_path: $bad"
+        err "    add a migration: REVOKE ALL ON FUNCTION … FROM PUBLIC; ALTER FUNCTION … SET search_path = pg_catalog, public, pg_temp"
+        return 1
+    fi
 }
 
 # --- status ----------------------------------------------------------------
