@@ -170,8 +170,7 @@ if [ ! -z "$JWT_TOKEN" ] && [ "$JWT_TOKEN" != "null" ]; then
     # Поставщики воды
     WATER_SUPPLIER_DATA='{
         "name": "JWT ХВС Поставщик",
-        "type": "cold_water",
-        "company_name": "ООО JWT Водоканал",
+        "supplier_type": "cold_water",
         "contact_person": "JWT Тестер",
         "phone": "+998901234567",
         "email": "jwt@watercompany.uz",

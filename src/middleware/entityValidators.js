@@ -186,11 +186,16 @@ const validateHeatSourceCreate = [...SOURCE_REQUIRED_CREATE, ...HEAT_SOURCE_FIEL
 const validateHeatSourceUpdate = [...SOURCE_REQUIRED_UPDATE, ...HEAT_SOURCE_FIELDS, handleValidationErrors];
 
 // [S-INJ-4] У поставщиков воды схемы не было ни на POST, ни на PUT. Поля —
-// WATER_SUPPLIER_UPDATE_COLUMNS модели; `name` и `supplier_type` — NOT NULL.
+// колонки `water_suppliers` (= WATER_SUPPLIER_UPDATE_COLUMNS модели);
+// `name` и `supplier_type` — NOT NULL.
 const WATER_SUPPLIER_OPTIONAL_FIELDS = [
-    ...['company_name', 'contact_person', 'phone', 'email', 'address',
-        'contract_number', 'service_area', 'status', 'notes']
-        .flatMap((field) => optionalText(field, field)),
+    ...optionalText('contact_person', 'Контактное лицо'),
+    ...optionalText('phone', 'Телефон'),
+    ...optionalText('email', 'Электронная почта'),
+    ...optionalText('address', 'Адрес'),
+    ...optionalText('contract_number', 'Номер договора'),
+    ...optionalDate('contract_date', 'Дата договора'),
+    ...optionalText('status', 'Статус'),
     ...optionalNonNegativeNumber('tariff_per_m3', 'Тариф за м³'),
 ];
 

@@ -855,8 +855,7 @@ test_endpoint "GET" "/api/water-suppliers/1" "" "false" "Получение по
 
 WATER_SUPPLIER_DATA='{
     "name": "ХВС Тест",
-    "type": "cold_water",
-    "company_name": "ООО Тестовый Водоканал",
+    "supplier_type": "cold_water",
     "contact_person": "Тестов Т.Т.",
     "phone": "+998901234567",
     "email": "test@watercompany.uz",
@@ -869,7 +868,6 @@ test_endpoint "POST" "/api/water-suppliers" "$WATER_SUPPLIER_DATA" "true" "Со�
 
 UPDATE_WATER_SUPPLIER_DATA='{
     "name": "ХВС Тест Обновленный",
-    "company_name": "ООО Новый Тестовый Водоканал",
     "tariff_per_m3": 1300.00
 }'
 test_endpoint "PUT" "/api/water-suppliers/1" "$UPDATE_WATER_SUPPLIER_DATA" "true" "Обновление поставщика воды"

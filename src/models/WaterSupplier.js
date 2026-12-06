@@ -5,10 +5,12 @@ const { buildUpdateQuery } = require('../utils/dynamicUpdateBuilder');
 const { validateSearchString } = require('../utils/queryValidation');
 
 // [AUD-009] Columns writable on update.
+// [QA #369] Только колонки таблицы `water_suppliers` (database/init/01): модель
+// писала ещё company_name / service_area / notes, которых нет, и POST отвечал
+// 500 всегда.
 const WATER_SUPPLIER_UPDATE_COLUMNS = [
-    'name', 'supplier_type', 'company_name', 'contact_person', 'phone',
-    'email', 'address', 'contract_number', 'service_area', 'tariff_per_m3',
-    'status', 'notes',
+    'name', 'supplier_type', 'contact_person', 'phone', 'email', 'address',
+    'tariff_per_m3', 'contract_number', 'contract_date', 'status',
 ];
 
 class WaterSupplier {
@@ -16,16 +18,14 @@ class WaterSupplier {
         this.supplier_id = data.supplier_id;
         this.name = data.name;
         this.type = data.supplier_type; // 'cold_water' или 'hot_water'
-        this.company_name = data.company_name;
         this.contact_person = data.contact_person;
         this.phone = data.phone;
         this.email = data.email;
         this.address = data.address;
         this.contract_number = data.contract_number;
-        this.service_area = data.service_area;
+        this.contract_date = data.contract_date;
         this.tariff_per_m3 = data.tariff_per_m3;
         this.status = data.status;
-        this.notes = data.notes;
         this.created_at = data.created_at;
         this.updated_at = data.updated_at;
         this.connected_buildings = data.connected_buildings || [];
@@ -155,18 +155,19 @@ class WaterSupplier {
     static async create(supplierData) {
         try {
             const {
-                name, supplier_type, company_name, contact_person, phone, email, address,
-                contract_number, service_area, tariff_per_m3, status, notes
+                name, supplier_type, contact_person, phone, email, address,
+                tariff_per_m3, contract_number, contract_date, status
             } = supplierData;
 
+            // status не передан — DEFAULT колонки ('active'), а не NULL.
             const { rows } = await db.query(
                 `INSERT INTO water_suppliers
-                (name, supplier_type, company_name, contact_person, phone, email, address,
-                 contract_number, service_area, tariff_per_m3, status, notes)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                (name, supplier_type, contact_person, phone, email, address,
+                 tariff_per_m3, contract_number, contract_date, status)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'active'))
                 RETURNING *`,
-                [name, supplier_type, company_name, contact_person, phone, email, address,
-                 contract_number, service_area, tariff_per_m3, status, notes]
+                [name, supplier_type, contact_person, phone, email, address,
+                 tariff_per_m3, contract_number, contract_date, status]
             );
 
             logger.info(`Created water supplier: ${name} (${supplier_type})`);

@@ -200,3 +200,21 @@ describe('[S-INJ-4] двойники в /api/admin/* под той же схем
         expect(res.status).toBe(400);
     });
 });
+
+describe('[QA #369] поставщики воды: поля таблицы и русские подписи', () => {
+    const put = (body) => request(buildApp('/api/water-suppliers', '../../../src/routes/waterSupplierRoutes'))
+        .put('/api/water-suppliers/1').send(body);
+
+    test('сообщение об ошибке — с русской подписью поля, а не именем колонки', async () => {
+        const res = await put({ phone: ['1'] });
+        expect(res.status).toBe(400);
+        const msg = res.body.error.details.find(d => d.field === 'phone').message;
+        expect(msg).toContain('«Телефон»');
+    });
+
+    test('contract_date проверяется как дата', async () => {
+        const res = await put({ contract_date: 'вчера' });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('contract_date');
+    });
+});
