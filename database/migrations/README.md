@@ -1,6 +1,6 @@
 # Database Migrations
 
-Инкрементальные миграции PostgreSQL-схемы InfraSafe. Полная схема для свежей БД — в `../init/01_init_database.sql`, тестовый seed — в `../init/02_seed_data.sql`.
+Инкрементальные миграции PostgreSQL-схемы InfraSafe. Базовая схема для свежей БД (baseline, доведена до миграции 017) — в `../init/` (`01_init_database.sql` и копии 011–017); миграции после baseline (018 и далее) накатываются поверх неё раннером. Тестовый seed — `../init/02_seed_data.sql`.
 
 ## Миграционный раннер (PR-1a / AUD-002)
 
@@ -54,7 +54,7 @@ PostgreSQL-контейнер выполняет `../init/*.sql` по алфав
 
 `99_` запускается **последним**: создаёт `schema_migrations`/`migrate_lock`,
 ревокает у `infrasafe_runtime` DML на них, и объявляет 003-017 как applied.
-**Поэтому свежая БД готова не «полностью»** — миграции **018-034** доносит
+**Поэтому свежая БД готова не «полностью»** — миграции **018 и далее** доносит
 `scripts/migrate.sh up`. Если любой init-файл упал раньше `99_`, таблиц нет →
 `up` fail-close (оператор реконсилит), а не replay на полусобранную схему.
 
@@ -125,14 +125,13 @@ Down-скриптов нет. **Применённые миграции неиз
 | 037 | `037_drop_power_transformers.sql` | 2026-06-13 | AUD-039 Phase 2 CONTRACT — DROP `power_transformers` + `buildings.power_transformer_id` + VARCHAR-перегрузки `find_nearest`; фикс arity-регрессии Phase 1 (правильная 3-арг INTEGER функция). Rollback target = Phase-1 образ. |
 | 038 | `038_uk_requests.sql` | 2026-07-23 | request.reconcile (контракт УК 2026-07-23) — таблица `uk_requests` для заявок, заведённых на стороне УК (в `alert_request_map` им нельзя: `infrasafe_alert_id NOT NULL`); upsert-ключ `uk_request_number`; инвентаризация и счётчики карты — ARM ∪ uk_requests. Плюс индекс `idx_arm_building_status` под ARM-ветку счётчиков (закрыт pre-existing gap Sprint 9). Expand-only. |
 | 039 | `039_arm_widen_and_archive.sql` | 2026-07-24 | ARM: `uk_request_number` VARCHAR(20)→(50) (валидатор пускал до 50 → `markSent` падал бы на 21+; выравнивание с `uk_requests`) + колонка `archived_at` + архивация 7 UK-подтверждённых orphan-строк (синтетики мая-июня, УК их удалила; вечный шум в их orphan-диффе). Архивные строки скрыты из инвентаризации и счётчиков (`archived_at IS NULL` во всех ARM-ветках), аудит сохранён. No-op на profk/fresh. Expand-only. |
-
 | 040 | `040_water_lines_status_check.sql` | 2026-07-25 | M-12b (PR-2b) — CHECK на `water_lines.status` (`active`/`maintenance`/`inactive`, NULL разрешён явно). Вторая половина M-12: PR-2 закрыл приложение (`WaterLine.assertValidStatus` на всех 5 путях записи), БД принимала что угодно ≤20 символов. Констрейнт **сразу валидный**, не NOT VALID: таблица пуста на обоих продах (проверено 2026-07-25). **Contract change, не expand-only** — едет отдельным релизом ПОСЛЕ PR-2, чтобы образ отката уже содержал тот же whitelist. |
-
 | 041 | `041_alert_rules_season_window.sql` | 2026-07-25 | B-009 — сезонное окно правила: `season_from`/`season_to` в формате `MM-DD` (рекуррентное, без года; DATE «протухал» бы 1 января). Оба NULL = круглый год, поэтому миграция **не меняет поведение** — окно включает оператор через админку. Переход через Новый год (`10-15` → `04-15`) поддержан логикой гейта. CHECK'и на формат и на парность (одно поле без второго запрещено). Expand-only. |
-
+| 042 | `042_controller_status_domain.sql` | 2026-08-11 | AR-21 — CHECK домена `controllers.status` (`online`/`offline`/`maintenance`) + DROP/CREATE `mv_transformer_load_realtime` со счётом `c.status = 'online'` (было `'active'`, и `active_controllers_count` всегда был 0). CONTRACT: выезжает после whitelist'а в модели. |
+| 043 | `043_sessions_revoked_at.sql` | 2026-08-12 | M-6 — `users.sessions_revoked_at`: отсечка массового отзыва сессий (в паре с `password_changed_at` из 016). NULL = отсечки нет → expand-only. |
+| 044 | `044_token_blacklist_reason.sql` | 2026-09-17 | A-02 — `token_blacklist.reason` (`rotation`/`logout`/`temp-token`/`manual`): отзыв семейства сессий только на повтор `rotation`. Nullable, без backfill → expand-only. |
 | 045 | `045_lines_transformer_required.sql` | 2026-10-07 | N-63 — `lines.transformer_id` SET NOT NULL: ЛЭП обязана принадлежать трансформатору (решение владельца). **Contract change**: допустим, потому что `lines` пуста на обоих продах (проверено 07.10.2026); при найденных строках без трансформатора миграция падает с понятным текстом, а не чинит наугад. Каскад `ON DELETE CASCADE` сохранён — приложение теперь спрашивает подтверждение перед удалением трансформатора с линиями. |
 | 046 | `046_alert_rule_changes_append_only.sql` | 2026-11-28 | Q-29 — `REVOKE UPDATE, DELETE, TRUNCATE ON alert_rule_changes FROM infrasafe_runtime`: default privileges из 017 выдавали рантайму полный DML на журнал, «узкий» GRANT из 029 ничего не сужал. Приложение журнал только пишет и читает; `ON DELETE CASCADE` от `alert_rules` работает (ссылочное действие идёт от владельца таблицы) — проверено в `tests/jest/db/alertRuleChangesAppendOnly.db.test.js`. Идемпотентна. |
-
 | 047 | `047_transformer_load_sum.sql` | 2026-11-29 | R-01 (вторая проверка #352) — `mv_transformer_load_realtime`: `load_percent`/`avg_total_amperage` — СУММА средних токов контроллеров домов, для которых трансформатор основной (было — средний ток одного контроллера: три дома по 400 А под 500 кВА давали 32 % вместо 96 %). Контроллер без метрик сумму не разбавляет; резервный дом не входит. Столбцы и типы прежние, `init/01` синхронизирован. DROP/CREATE как в 042. |
 | 048 | `048_telemetry_received_at.sql` | 2026-12-06 | Q-07/Q-06 — `metrics.received_at` (время приёма, `DEFAULT now()` без перезаписи таблицы; старые строки получают момент миграции), `controllers.clock_skew_seconds`/`clock_skew_observed_at` (оценка ухода часов), снятие триггера `trig_update_heartbeat` и функции `update_controller_heartbeat()`: `last_heartbeat` (время сервера), переход offline → online и оценку часов пишет один UPDATE в `Controller.recordTelemetry`. Столбцы — expand-only; снятие триггера — contract: на образе отката `last_heartbeat` не движется (его читают только экраны). `SET LOCAL lock_timeout = '5s'`: ACCESS EXCLUSIVE не встаёт в очередь за долгой транзакцией и не останавливает приём. `init/01` синхронизирован. |
 
@@ -145,7 +144,7 @@ Down-скриптов нет. **Применённые миграции неиз
 
 1. Имя файла: `NNN_snake_case_description.sql`, где `NNN` — следующий свободный номер (035, 036 …). Charset строго `[A-Za-z0-9._-]` (раннер отвергает пробелы/кавычки).
 2. Начать с комментария, кратко описывающего цель и связанный тикет/фазу.
-3. **Без своего `BEGIN/COMMIT`** (Q-31, 28.11.2026): раннер выполняет такой файл вместе с записью в `schema_migrations` одной транзакцией (`psql --single-transaction`) — частичный сбой откатывается целиком, вместе с записью, re-apply чист. Файл со своим `BEGIN; … COMMIT;` (так написаны 018–045) по-прежнему работает, но запись о нём идёт отдельным вызовом после его `COMMIT`. Исключение — `CREATE INDEX CONCURRENTLY` (нельзя в txn): раннер видит его и выполняет файл вне общей транзакции; тогда каждый statement обязан быть идемпотентным и crash-safe.
+3. **Без своего `BEGIN/COMMIT`** (Q-31, 28.11.2026): раннер выполняет такой файл вместе с записью в `schema_migrations` одной транзакцией (`psql --single-transaction`) — частичный сбой откатывается целиком, вместе с записью, re-apply чист. Файл со своим `BEGIN; … COMMIT;` (так написаны 018–047, кроме 043) по-прежнему работает, но запись о нём идёт отдельным вызовом после его `COMMIT`. Исключение — `CREATE INDEX CONCURRENTLY` (нельзя в txn): раннер видит его и выполняет файл вне общей транзакции; тогда каждый statement обязан быть идемпотентным и crash-safe.
 4. **Backward-compatible (expand-only)**: схема применяется ДО нового app, а rollback оставляет старый app против новой схемы. Только additive (ADD COLUMN/TABLE/INDEX); деструктив (DROP/RENAME колонки) — отдельным contract-релизом.
 5. Дополнить эту таблицу одной строкой. Раннер подхватит файл автоматически (`up`); ручной накат больше не нужен.
 6. Если меняется init-схема для свежего volume — синхронизировать `../init/01_init_database.sql`. Файлы 003-017 уже задекларированы в `../init/99_schema_migrations_baseline.sql`; новые миграции (018+) доносит `up`.
