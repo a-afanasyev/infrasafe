@@ -307,6 +307,41 @@ describe('CacheService — extended coverage', () => {
             );
         });
 
+        // [QA #363] blacklistToken передаёт TTL до истечения токена дробным
+        // числом секунд, а Redis SETEX принимает только целое: «ERR value is
+        // not an integer or out of range», и копия в Redis не писалась.
+        it('rounds a fractional TTL up to whole seconds for SETEX; L1 keeps the exact TTL', async () => {
+            const mockRedisClient = { setex: jest.fn().mockResolvedValue('OK'), del: jest.fn() };
+            installMockRedis(mockRedisClient);
+
+            await cacheService.set('frac', true, { ttl: 899.437 });
+
+            expect(mockRedisClient.setex).toHaveBeenCalledWith('cache:frac', 900, 'true');
+            expect(cacheService.analyticsCache.get('frac').ttl).toBeCloseTo(899437);
+        });
+
+        it('a TTL under one second still gives SETEX at least 1', async () => {
+            const mockRedisClient = { setex: jest.fn().mockResolvedValue('OK'), del: jest.fn() };
+            installMockRedis(mockRedisClient);
+
+            await cacheService.set('tiny', true, { ttl: 0.2 });
+
+            expect(mockRedisClient.setex).toHaveBeenCalledWith('cache:tiny', 1, 'true');
+        });
+
+        it.each([0, -5, Number.NaN])('ttl %p: nothing is cached and a stale copy is dropped', async (ttl) => {
+            const mockRedisClient = { setex: jest.fn().mockResolvedValue('OK'), del: jest.fn().mockResolvedValue(1) };
+            installMockRedis(mockRedisClient);
+            await cacheService.set('gone', 'old', { ttl: 60 });
+            mockRedisClient.setex.mockClear();
+
+            await cacheService.set('gone', 'new', { ttl });
+
+            expect(mockRedisClient.setex).not.toHaveBeenCalled();
+            expect(mockRedisClient.del).toHaveBeenCalledWith('cache:gone');
+            expect(cacheService.analyticsCache.has('gone')).toBe(false);
+        });
+
         it('continues when Redis write fails', async () => {
             const mockRedisClient = {
                 setex: jest.fn().mockRejectedValue(new Error('Redis write error')),
