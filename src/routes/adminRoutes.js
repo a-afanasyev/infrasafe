@@ -18,7 +18,8 @@ const {
     validateWaterLineCreate,
     validateColdWaterSourceCreate,
     validateHeatSourceCreate,
-    // [S-INJ-4] PUT-двойники entity-маршрутов — под теми же схемами
+    // [S-INJ-4] POST/PUT-двойники entity-маршрутов — под теми же схемами
+    validateBuildingCreate,
     validateBuildingUpdate,
     validateControllerCreate,
     validateTransformerUpdate,
@@ -141,7 +142,7 @@ router.use(isAdmin);
 router.get('/buildings', adminController.getOptimizedBuildings);
 
 // CRUD операции для зданий
-router.post('/buildings', rateLimitStrict, adminController.createBuilding);
+router.post('/buildings', rateLimitStrict, validateBuildingCreate, adminController.createBuilding);
 router.get('/buildings/:id', validateIdParam, adminController.getBuildingById);
 router.put('/buildings/:id', rateLimitStrict, validateIdParam, validateBuildingUpdate, adminController.updateBuilding);
 router.delete('/buildings/:id', rateLimitStrict, validateIdParam, adminController.deleteBuilding);
@@ -245,7 +246,7 @@ router.post('/buildings/batch', rateLimitStrict, validateBatchIds, adminControll
 router.get('/controllers', adminController.getOptimizedControllers);
 
 // CRUD операции для контроллеров
-router.post('/controllers', rateLimitStrict, adminController.createController);
+router.post('/controllers', rateLimitStrict, validateControllerCreate, adminController.createController);
 router.get('/controllers/:id', validateIdParam, adminController.getControllerById);
 router.put('/controllers/:id', rateLimitStrict, validateIdParam, validateControllerCreate, adminController.updateController);
 router.delete('/controllers/:id', rateLimitStrict, validateIdParam, adminController.deleteController);

@@ -179,6 +179,21 @@ describe('[S-INJ-4] двойники в /api/admin/* под той же схем
         expect(fields(res)).toContain('name');
     });
 
+    // ревью #369 (L-2): POST-двойники админки шли без схемы вовсе.
+    test('POST /api/admin/buildings: name-список → 400', async () => {
+        const res = await request(app()).post('/api/admin/buildings')
+            .send({ name: ['x'], address: 'ул. 1', town: 'Ташкент', latitude: 41.3, longitude: 69.2 });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('name');
+    });
+
+    test('POST /api/admin/controllers: serial_number-список → 400', async () => {
+        const res = await request(app()).post('/api/admin/controllers')
+            .send({ serial_number: ['x'], building_id: 1, status: 'online' });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('serial_number');
+    });
+
     test('PUT /api/admin/controllers/1: serial_number-список → 400', async () => {
         const res = await request(app()).put('/api/admin/controllers/1')
             .send({ serial_number: ['x'], building_id: 1, status: 'online' });
