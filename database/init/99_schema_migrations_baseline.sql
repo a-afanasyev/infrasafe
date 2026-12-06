@@ -23,9 +23,9 @@
 -- Migrations 003-017 are frozen (roll-forward-only), so these are stable; if one
 -- is ever edited, `up` will report checksum drift — which is the intended guard.
 --
--- NOTE: the unified database.sql bootstrap deliberately does NOT carry a manifest
--- (it is an incomplete legacy snapshot that bakes none of 011-034) — fresh-unified
--- intentionally fail-closes. See database.sql footer + migrations/README.md.
+-- NOTE: since N-02 the production compose bootstraps from these init files too
+-- (the manifest-less legacy database.sql snapshot was removed). The resulting
+-- schema after `up` is pinned by database/schema-reference.txt.
 
 BEGIN;
 

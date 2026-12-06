@@ -61,9 +61,10 @@ PostgreSQL-контейнер выполняет `../init/*.sql` по алфав
 > ⚠️ После fresh-init роль `infrasafe_runtime` создаётся **NOLOGIN** — оператор
 > обязан `ALTER ROLE infrasafe_runtime LOGIN PASSWORD '<strong>'` до старта app.
 
-**Unified `database.sql` (DR-only)** НЕ несёт self-declare и НЕ создаёт
-runner-таблицы — это неполный legacy-снимок (не запекает 011-034). Fresh-unified
-**намеренно fail-close**; см. футер `database.sql`.
+**Боевой compose** (`docker-compose.unified.yml`, N-02) поднимает чистый том из
+тех же init-файлов, кроме демо-сида `02_seed_data.sql`; прежний неполный снимок
+`database.sql` без манифеста удалён. Итог чистого bootstrap + `up` зафиксирован
+эталоном `../schema-reference.txt` (см. «Добавление новой миграции», п. 7).
 
 ### Существующая БД (живой volume, production)
 
@@ -147,3 +148,4 @@ Down-скриптов нет. **Применённые миграции неиз
 4. **Backward-compatible (expand-only)**: схема применяется ДО нового app, а rollback оставляет старый app против новой схемы. Только additive (ADD COLUMN/TABLE/INDEX); деструктив (DROP/RENAME колонки) — отдельным contract-релизом.
 5. Дополнить эту таблицу одной строкой. Раннер подхватит файл автоматически (`up`); ручной накат больше не нужен.
 6. Если меняется init-схема для свежего volume — синхронизировать `../init/01_init_database.sql`. Файлы 003-017 уже задекларированы в `../init/99_schema_migrations_baseline.sql`; новые миграции (018+) доносит `up`.
+7. **Обновить эталон схемы** (N-02): закоммитить миграцию и выполнить `bash tests/migrate/fresh-bootstrap-check.sh --update` — он поднимает чистую базу боевым compose, применяет `up` и переписывает `../schema-reference.txt`. CI (`Migrate Runner E2E`) пересобирает базу с нуля и падает на любой разнице с эталоном. Сверить живую площадку с эталоном: `scripts/schema-fingerprint.sh <контейнер> | diff database/schema-reference.txt -`.

@@ -14,10 +14,12 @@ below for the one-time cutover (host-build remains the break-glass path).
   ```
   docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml <cmd>
   ```
-  - `postgres`: replaces the legacy `database.sql` mount with the concatenated **canonical init**
-    (`./.deploy/profk-initdb.sql`, generated — see below) so a fresh DB bootstraps the
-    `database/init/` path (01-09 bake migrations 003-017, 99 self-declares them in
-    `schema_migrations`); `migrate up` then applies 018+.
+  - `postgres`: no override since N-02 — the base compose itself bootstraps a fresh volume from
+    `database/init/` (01, 03-09 bake migrations 003-017, 99 self-declares them in
+    `schema_migrations`; the demo seed `02_seed_data.sql` is NOT mounted); `migrate up` then
+    applies 018+. Until N-02 this overlay swapped the legacy `database.sql` for a hand-made
+    concatenation `.deploy/profk-initdb.sql` — same resulting schema (checked with
+    `scripts/schema-fingerprint.sh`), plus the demo data.
   - `nginx`: points `command` + `healthcheck` at `nginx.profk.conf` and mounts the host
     `/etc/letsencrypt/{live,archive}/profk.uz` lineage **directories** at the same paths; `nginx.profk.conf` reads
     `/etc/letsencrypt/live/profk.uz/*.pem` (Q-12 — see "Certificate renewal" below).
@@ -40,19 +42,10 @@ below for the one-time cutover (host-build remains the break-glass path).
    this file; `.env.prod` must NOT contain `POSTGRES_PASSWORD` — the app runs as `infrasafe_runtime`.
 5. **`redis-config/redis.conf`** (gitignored): `cp redis.conf.example redis.conf` + `requirepass` =
    the password already in `REDIS_URL` (see `redis-config/README.md`).
-6. **Generate the init bundle** (gitignored, `.deploy/`):
-   ```
-   mkdir -p .deploy
-   cat database/init/01_*.sql database/init/02_*.sql database/init/03_*.sql \
-       database/init/04_*.sql database/init/05_*.sql database/init/06_*.sql \
-       database/init/07_*.sql database/init/08_*.sql database/init/09_*.sql \
-       database/init/99_*.sql > .deploy/profk-initdb.sql
-   ```
-   *(Note: `02_seed_data.sql` is the demo Tashkent dataset only — it creates NO users (audit #12,
-   A12-16). The first admin is created after bootstrap with `src/cli/create-admin.js`, see step 9a.
-   Omit `02_*.sql` here for a genuinely clean bootstrap; the demo data was purged on profk after
-   go-live — step 11. The dev-only admin lives in `database/dev-seed/` and must never be added to
-   this bundle.)*
+6. *(No init bundle to generate since N-02 — the base compose mounts `database/init/` itself,
+   without the demo seed. The dev-only admin lives in `database/dev-seed/` and never reaches a
+   production volume. The first admin is created after bootstrap with `src/cli/create-admin.js`,
+   see step 9a.)*
 7. **External networks** (base declares them `external: true`):
    ```
    docker network create infrasafe_infrasafe-network
@@ -76,7 +69,7 @@ below for the one-time cutover (host-build remains the break-glass path).
    docker exec infrasafe-postgres-1 psql -U infrasafe_app -d infrasafe \
      -c "ALTER ROLE infrasafe_runtime LOGIN PASSWORD '$PW'"; unset PW
    ```
-9a. **First admin** (the init bundle creates no users):
+9a. **First admin** (the init files create no users):
    ```
    docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml exec \
      -e ADMIN_PASSWORD='<strong password>' app node src/cli/create-admin.js <username> <email>
@@ -87,7 +80,7 @@ below for the one-time cutover (host-build remains the break-glass path).
     `webroot_path=/opt/infrasafe/certbot-webroot`, which nginx serves at `/.well-known/acme-challenge/`);
     `up -d nginx`. Verify: `https://profk.uz/health`, byte-verify bundles
     (`VERIFY_URL_BASE=https://profk.uz bash scripts/rebuild-frontend.sh verify`).
-11. **Post-go-live**: purge demo data (`TRUNCATE buildings, controllers, metrics,
+11. **Post-go-live**: only for a volume bootstrapped before N-02 with the demo seed — purge demo data (`TRUNCATE buildings, controllers, metrics,
     infrastructure_alerts, transformers, cold_water_sources, heat_sources, users, logs,
     token_blacklist RESTART IDENTITY CASCADE;` + `REFRESH MATERIALIZED VIEW mv_transformer_load_realtime;`
     — keeps `alert_rules`/`integration_config`), then create the real admin:

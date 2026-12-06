@@ -24,17 +24,20 @@ describe('SEC-16 — backup-database.sh credential hygiene', () => {
         expect(content).not.toMatch(/DB_USER="postgres"/);
     });
 
-    // [A-21] Проверка описывает НАМЕРЕНИЕ, а не написание. Прежняя требовала
-    // буквально `DB_PASSWORD="${DB_PASSWORD:-`, и после того как скрипт стал
-    // обёрткой над database/backup-cron.sh (тот ждёт PGPASSWORD), она упала —
-    // хотя пароль как приходил из окружения, так и приходит. Проверка
-    // намеренно осталась строгой: сузить её до «где-то упомянут PGPASSWORD»
-    // значило бы потерять смысл SEC-16.
-    test('reads DB user/password from the environment with safe defaults', () => {
-        expect(content).toMatch(/DB_USER="\$\{DB_USER:-/);
-        // Пароль берётся из окружения через подстановку с умолчанием —
-        // PGPASSWORD напрямую либо DB_PASSWORD как запасной источник.
-        expect(content).toMatch(/PGPASSWORD="\$\{PGPASSWORD:-\$\{DB_PASSWORD:-/);
+    // [Q-30] Скрипту креды не нужны вовсе: дамп идёт суперпользователем
+    // контейнера по его локальному сокету (database/backup-cron.sh). Прежде он
+    // исполнял .env.prod как shell (`set -a; . ./.env.prod`), а значения там —
+    // секреты со спецсимволами: подстановка в значении выполнилась бы.
+    test('[Q-30] env-файл не исполняется как shell', () => {
+        const code = content.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+        expect(code).not.toMatch(/(^|;)\s*(set -a|\.|source)\s/m);
+        expect(code).toMatch(/s\/\^DB_NAME=\/\/p/);
+    });
+
+    test('[Q-30] пароль базы скрипт не читает и никуда не передаёт', () => {
+        const code = content.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+        expect(code).not.toMatch(/DB_PASSWORD/);
+        expect(code).not.toMatch(/PGPASSWORD/);
     });
 
     test('[A-21] пароль не попадает в argv и не печатается', () => {
@@ -42,9 +45,5 @@ describe('SEC-16 — backup-database.sh credential hygiene', () => {
         // пароль не должен уехать в командную строку или в echo.
         expect(content).not.toMatch(/--password[= ]/);
         expect(content).not.toMatch(/echo[^\n]*\$\{?(PG)?PASSWORD/);
-    });
-
-    test('passes the password to pg_dump via PGPASSWORD env (not argv)', () => {
-        expect(content).toMatch(/PGPASSWORD/);
     });
 });

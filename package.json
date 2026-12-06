@@ -18,6 +18,7 @@
     "test:watch": "jest --watch",
     "test:e2e": "jest --config tests/jest/e2e/jest.e2e.config.js --runInBand --testTimeout=15000",
     "migrate:test": "bash tests/migrate/run-migrate-tests.sh",
+    "migrate:fresh-check": "bash tests/migrate/fresh-bootstrap-check.sh",
     "build:frontend": "node build/esbuild.config.mjs",
     "build:frontend:watch": "node build/esbuild.config.mjs --watch",
     "hooks:install": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",

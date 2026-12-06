@@ -15,11 +15,10 @@ Dedicated staging environment (`staging.infrasafe.uz`) that runs the **same GHCR
     just 502s, which is fine with UK integration off on staging);
   - `nginx` `command` + `healthcheck.test` → `nginx.staging.conf`;
   - `nginx` TLS certs → `staging.infrasafe.uz` (same `/etc/nginx/ssl/*.pem` targets replace the source);
-  - `postgres` bootstraps from **`database/init/`** (fresh seed incl. `99_schema_migrations_baseline.sql`)
-    and **neutralizes** the base `database.sql` via `database/staging-initdb-noop.sql` (same target →
-    source replaced) so the manifest-less legacy snapshot never runs;
+  - `postgres` bootstraps from **`database/init/`** (incl. `99_schema_migrations_baseline.sql`) —
+    since N-02 the base compose does that itself, so the old `database/staging-initdb-noop.sql`
+    neutralizer of the legacy `database.sql` (removed) is no longer needed;
   - `app` + `postgres` append **`.env.staging`** last → it wins over any stray `.env.prod`.
-- **`database/staging-initdb-noop.sql`** — the empty no-op mounted over `database.sql`.
 - Structural guard: `tests/jest/unit/stagingComposeOverride.test.js`.
 
 ## Operator steps on the VM (you provision)
@@ -47,7 +46,7 @@ Dedicated staging environment (`staging.infrasafe.uz`) that runs the **same GHCR
 6. **First-run bootstrap** — `update-production.sh` is an UPDATE tool, NOT a bootstrap: it never
    does `up -d postgres`, and its `migrate status/up` step talks to an **already-running** postgres via
    `docker compose exec`. So an empty VM must be brought up manually first (fresh init runs
-   automatically from `database/init/`; the base `database.sql` is neutralized by the noop):
+   automatically from `database/init/`):
    ```
    export COMPOSE_PROJECT_NAME=infrasafe
    CF="-f docker-compose.unified.yml -f docker-compose.staging.yml"

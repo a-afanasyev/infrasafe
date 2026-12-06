@@ -16,7 +16,7 @@
 # Теперь контейнер определяется ДЕТЕРМИНИРОВАННО — спросом у своего compose,
 # а не сканированием хоста. Сам дамп, сжатие, выгрузку и хранение делает
 # database/backup-cron.sh: логика была продублирована, и дубль уже разошёлся —
-# у cron-варианта есть `--clean --if-exists --no-owner --no-privileges`,
+# у cron-варианта есть `--clean --if-exists --no-owner`,
 # retention и выгрузка за пределы хоста, у ручного не было ничего из этого.
 #
 # Использование:
@@ -33,20 +33,26 @@ cd "$SCRIPT_DIR"
 echo -e "${YELLOW}🗄️  Бэкап базы данных InfraSafe${NC}"
 echo "================================================="
 
-# SEC-16: креды не хардкодим — читаем из окружения или из env-файла рядом.
-for ENV_FILE in ".env.prod" ".env"; do
-    if [ -f "$ENV_FILE" ]; then
-        # shellcheck disable=SC1090
-        set -a; . "./$ENV_FILE"; set +a
-        echo "  Переменные окружения: $ENV_FILE"
+# [Q-30] Учётных данных скрипту не нужно вовсе: backup-cron.sh в режиме
+# контейнера дампит суперпользователем контейнера по его локальному сокету.
+# Из env-файла берётся одно — имя базы, если его не задало окружение. Файл НЕ
+# исполняется как shell (`. .env.prod` выполнил бы любую подстановку из
+# значения, а значения там — секреты со спецсимволами): строка `DB_NAME=`
+# читается как текст и проверяется по шаблону.
+if [ -z "${DB_NAME:-}" ]; then
+    for ENV_FILE in ".env.prod" ".env"; do
+        [ -f "$ENV_FILE" ] || continue
+        DB_NAME="$(sed -n 's/^DB_NAME=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'\r")"
+        echo "  DB_NAME из $ENV_FILE"
         break
-    fi
-done
-
+    done
+fi
 DB_NAME="${DB_NAME:-infrasafe}"
-DB_USER="${DB_USER:-infrasafe_app}"
-export DB_NAME DB_USER
-export PGPASSWORD="${PGPASSWORD:-${DB_PASSWORD:-}}"
+if ! [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]]; then
+    echo -e "${RED}❌ Недопустимое имя базы DB_NAME${NC}" >&2
+    exit 1
+fi
+export DB_NAME
 
 # [A-21] Контейнер — у своего compose, а не у всего хоста. Оператор может
 # задать POSTGRES_CONTAINER явно; это единственный способ обойти определение.
