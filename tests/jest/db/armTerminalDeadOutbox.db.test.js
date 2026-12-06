@@ -113,6 +113,19 @@ describe('[Q-09] areAllTerminal не ждёт привязок с мёртвым
         expect(await AlertRequestMap.areAllTerminal(ALERT_ID)).toBe(false);
     });
 
+    // Ревью #369: УК закрыла заявку вебхуком, хотя наш ack потерялся и строка
+    // outbox умерла. Закрытая привязка остаётся закрытой и считается.
+    test('единственная привязка resolved при мёртвом событии → терминально', async () => {
+        await mapping('resolved', 'dead');
+        expect(await AlertRequestMap.areAllTerminal(ALERT_ID)).toBe(true);
+    });
+
+    test('resolved+dead и pending+dead → терминально (живых незакрытых нет)', async () => {
+        await mapping('resolved', 'dead');
+        await mapping('pending', 'dead');
+        expect(await AlertRequestMap.areAllTerminal(ALERT_ID)).toBe(true);
+    });
+
     test('привязки без строки outbox считаются как раньше', async () => {
         await mapping('resolved');
         await mapping('cancelled');

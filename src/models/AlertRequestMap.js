@@ -181,7 +181,9 @@ class AlertRequestMap {
 
     // [Q-09] Привязка, чьё событие умерло в outbox, заявки не получит никогда:
     // считать её незакрытой — держать многодомный алерт активным вечно. Такие
-    // привязки не учитываются, но хотя бы одна живая нужна: если мертвы все,
+    // привязки не учитываются, если они не терминальны: УК могла закрыть заявку
+    // вебхуком, хотя наш ack потерялся и строка outbox умерла, — такая
+    // привязка закрыта и считается. Хотя бы одна учтённая нужна: если мертвы все,
     // алерт по одним отказам доставки сам не закрывается. Привязки без строки
     // outbox (до него) учитываются как раньше. idempotency_key — UUID, event_id —
     // VARCHAR, отсюда приведение.
@@ -193,7 +195,7 @@ class AlertRequestMap {
                  FROM alert_request_map arm
                  LEFT JOIN uk_outbox o ON o.event_id = arm.idempotency_key::text
                  WHERE arm.infrasafe_alert_id = $1
-                   AND o.status IS DISTINCT FROM 'dead'`,
+                   AND (o.status IS DISTINCT FROM 'dead' OR arm.status IN ('resolved', 'cancelled'))`,
                 [alertId]
             );
             const row = result.rows[0];
