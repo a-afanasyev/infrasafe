@@ -912,6 +912,52 @@ describe('AuthService', () => {
             expect(AccountLockout.releaseAttempt).toHaveBeenCalledWith('src:k', 5);
         });
 
+        // [Q-14] Срабатывание общего тормоза видно оператору: одна строка WARN
+        // (только user_id, без логина) и счётчик без меток — ровно на той
+        // резервации, что ставит блокировку, а не на каждой отбитой следом.
+        describe('[Q-14] account brake trip is observable', () => {
+            const logger = require('../../../src/utils/logger');
+            const metrics = require('../../../src/observability/metrics');
+            const tripCount = async () => {
+                const m = await metrics.registry.getSingleMetric('infrasafe_auth_account_brake_tripped_total').get();
+                return m.values.reduce((sum, v) => sum + v.value, 0);
+            };
+            const tripLogs = () => logger.warn.mock.calls.filter(([msg]) => /тормоз/.test(msg));
+
+            test('the 50th reservation trips: one WARN with user_id and the counter +1', async () => {
+                const before = await tripCount();
+                AccountLockout.reserveAttempt
+                    .mockResolvedValueOnce({ failed_attempts: 1, locked_until: null })
+                    .mockResolvedValueOnce(locked(50));
+                await expect(authService.reserveLoginAttempt('src:x|uid:42', 'acct:uid:42')).resolves.toBeUndefined();
+                expect(await tripCount()).toBe(before + 1);
+                expect(tripLogs()).toHaveLength(1);
+                expect(tripLogs()[0][0]).toContain('user_id=42');
+            });
+
+            test('nonexistent login: logged without the login string or its hash', async () => {
+                AccountLockout.reserveAttempt
+                    .mockResolvedValueOnce({ failed_attempts: 1, locked_until: null })
+                    .mockResolvedValueOnce(locked(50));
+                await authService.reserveLoginAttempt('src:x|login:abcdef', 'acct:login:abcdef');
+                expect(tripLogs()).toHaveLength(1);
+                expect(tripLogs()[0][0]).not.toContain('abcdef');
+            });
+
+            test('rejections after the trip and attempts below it do not re-alert', async () => {
+                const before = await tripCount();
+                AccountLockout.reserveAttempt
+                    .mockResolvedValueOnce({ failed_attempts: 1, locked_until: null })
+                    .mockResolvedValueOnce(locked(51))
+                    .mockResolvedValueOnce({ failed_attempts: 1, locked_until: null })
+                    .mockResolvedValueOnce({ failed_attempts: 49, locked_until: null });
+                await expect(authService.reserveLoginAttempt('src:k', 'acct:uid:7')).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+                await authService.reserveLoginAttempt('src:k', 'acct:uid:7');
+                expect(await tripCount()).toBe(before);
+                expect(tripLogs()).toHaveLength(0);
+            });
+        });
+
         // SEC-11: отказ по блокировке не должен отвечать быстрее неверного пароля.
         test('performs a dummy bcrypt.compare before throwing ACCOUNT_LOCKED (timing equalization)', async () => {
             const compareSpy = jest.spyOn(bcrypt, 'compare');

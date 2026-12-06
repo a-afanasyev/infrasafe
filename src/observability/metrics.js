@@ -60,6 +60,13 @@ const outboxDeadTotal = new client.Counter({
     registers: [registry]
 });
 
+// [Q-14] Без меток: user_id в метке — серия на каждого атакуемого.
+const authAccountBrakeTrippedTotal = new client.Counter({
+    name: 'infrasafe_auth_account_brake_tripped_total',
+    help: 'Срабатываний общего тормоза входа acct: (50 парольных промахов со всех источников)',
+    registers: [registry]
+});
+
 const collectErrorsTotal = new client.Counter({
     name: 'infrasafe_metrics_collect_errors_total',
     help: 'Ошибок сбора гейджей из БД во время скрейпа (значения при этом устаревают)',
@@ -251,6 +258,10 @@ function incOutboxDead() {
     outboxDeadTotal.inc();
 }
 
+function incAuthAccountBrakeTripped() {
+    authAccountBrakeTrippedTotal.inc();
+}
+
 function markVerificationTick(unixSeconds = Math.floor(Date.now() / 1000)) {
     verificationWorkerLastTick.set(unixSeconds);
 }
@@ -285,6 +296,7 @@ module.exports = {
     setCircuitBreakerState,
     incCircuitBreakerOpened,
     incOutboxDead,
+    incAuthAccountBrakeTripped,
     markVerificationTick,
     setRedisDegraded,
     enableDefaultMetrics,

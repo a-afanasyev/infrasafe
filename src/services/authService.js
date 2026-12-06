@@ -9,6 +9,7 @@ const db = require('../config/database');
 const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const AccountLockout = require('../models/AccountLockout');
 const { normalizeSource } = require('../utils/clientSource');
+const metrics = require('../observability/metrics');
 
 // Phase 13: clock-skew tolerance for JWT-cutoff comparison
 const JWT_CUTOFF_SKEW_MS = 5000;
@@ -813,10 +814,24 @@ class AuthService {
             return this._rejectLocked(sourceKey);
         }
         const brake = await AccountLockout.reserveAttempt(brakeKey, ACCOUNT_BRAKE_MAX_ATTEMPTS, this._lockoutDurationMs());
+        if (brake.failed_attempts === ACCOUNT_BRAKE_MAX_ATTEMPTS) {
+            this._reportBrakeTrip(brakeKey);
+        }
         if (brake.failed_attempts > ACCOUNT_BRAKE_MAX_ATTEMPTS) {
             await AccountLockout.releaseAttempt(sourceKey, this.maxLoginAttempts);
             return this._rejectLocked(brakeKey);
         }
+    }
+
+    // [Q-14] Тормоз закрывает новые входы владельцу со всех адресов — это
+    // надо видеть, а не узнавать от него. Ровно на резервации, поставившей
+    // блокировку (номер == порогу); отбитые следом попытки не повторяют.
+    // В лог — только user_id: логин (и его хэш) сюда не пишем.
+    _reportBrakeTrip(brakeKey) {
+        const uid = /^acct:uid:(\d+)$/.exec(brakeKey);
+        logger.warn(`Общий тормоз входа сработал: ${ACCOUNT_BRAKE_MAX_ATTEMPTS} парольных промахов, ` +
+            `новые входы приостановлены (${uid ? `user_id=${uid[1]}` : 'несуществующий логин'})`);
+        metrics.incAuthAccountBrakeTripped();
     }
 
     // [1A-FU2-S-M1] Сообщение без времени разблокировки — оно только в логе.
