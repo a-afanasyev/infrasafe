@@ -236,6 +236,27 @@ describe('[Q-07] живые сэмплы, досылка и ушедшие ча�
         expect(text).toMatch(/infrasafe_controllers_clock_skewed\s+1\b/);
     });
 
+    // Мост отстал (повтор после 429, очередь MQTT): авария, доставленная на три
+    // минуты позже, — всё ещё авария внутри окна шлюзов и обязана алертить.
+    test('течь, доставленная на 3 минуты позже, создаёт алерт', async () => {
+        const id = await newController('Q07-LATE');
+        await send('Q07-LATE', 200, { leak_sensor: true });
+        await send('Q07-LATE', 180, { leak_sensor: true });
+
+        expect(await leakAlerts(id)).toHaveLength(1);
+    });
+
+    // Одиночная метка из будущего (+5 мин допускается приёмом) — не довод за
+    // ушедшие часы: оценка берёт наименьшее по модулю расхождение.
+    test('метка из будущего не закрепляет отрицательное расхождение на окно', async () => {
+        const id = await newController('Q07-FUTURE');
+        await send('Q07-FUTURE', 0, { humidity: 40 });
+        await send('Q07-FUTURE', -290, { humidity: 40 });
+
+        expect(Math.abs((await controllerRow(id)).clock_skew_seconds)).toBeLessThanOrEqual(2);
+        expect(skewWarnings(warnSpy, id)).toHaveLength(0);
+    });
+
     test('досылка истории двухчасовой давности: хранится, алерта нет, контроллер не помечен', async () => {
         const id = await newController('Q07-BACKFILL');
         await send('Q07-BACKFILL', 0, { leak_sensor: false });

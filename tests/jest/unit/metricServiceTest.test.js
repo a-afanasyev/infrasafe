@@ -254,34 +254,50 @@ describe('MetricService', () => {
             });
         });
 
-        // [Q-07] Только живой сэмпл (пришёл в пределах допуска от своей метки)
-        // запускает проверки алертов. Досылка истории и ушедшие часы — нет.
-        describe('alert checks only for live samples', () => {
+        // [Q-07] Проверки запускает сэмпл, чья метка внутри окна шлюзов (600 с):
+        // запоздавшая на минуты авария — всё ещё авария. Старше окна (досылка,
+        // часы ушли назад) — проверять нечего.
+        describe('alert checks for samples inside the gate window', () => {
             const sample = { controller_id: 1, leak_sensor: true, electricity_ph1: 170, hot_water_in_temp: 20 };
             const emitted = (spy) => spy.mock.calls.map(c => c[0]);
+            const ALL = () => [
+                isolatedAlertEvents.EVENTS.LEAK_CHECK,
+                isolatedAlertEvents.EVENTS.VOLTAGE_CHECK,
+                isolatedAlertEvents.EVENTS.HEATING_CHECK,
+            ];
 
             beforeEach(() => Controller.findById.mockResolvedValue(mockController));
 
-            test('live sample → LEAK/VOLTAGE/HEATING checks', async () => {
-                Metric.create.mockResolvedValue(storedRow(sample, 5));
-                const spy = jest.spyOn(isolatedAlertEvents, 'emit');
-                await metricService.createMetric(sample);
-                expect(emitted(spy)).toEqual(expect.arrayContaining([
-                    isolatedAlertEvents.EVENTS.LEAK_CHECK,
-                    isolatedAlertEvents.EVENTS.VOLTAGE_CHECK,
-                    isolatedAlertEvents.EVENTS.HEATING_CHECK,
-                ]));
-                spy.mockRestore();
+            it.each([[5, 'live'], [180, '3 min late'], [600, 'window edge'], [-290, 'future-dated']])(
+                'skew %p s (%s) → LEAK/VOLTAGE/HEATING checks', async (skew) => {
+                    Metric.create.mockResolvedValue(storedRow(sample, skew));
+                    const spy = jest.spyOn(isolatedAlertEvents, 'emit');
+                    await metricService.createMetric(sample);
+                    expect(emitted(spy)).toEqual(expect.arrayContaining(ALL()));
+                    spy.mockRestore();
+                });
+
+            it.each([[601, 'just outside'], [1200, 'slow clock'], [2 * 3600, 'backfill']])(
+                'skew %p s (%s) → stored, no checks', async (skew) => {
+                    Metric.create.mockResolvedValue(storedRow(sample, skew));
+                    const spy = jest.spyOn(isolatedAlertEvents, 'emit');
+                    await metricService.createMetric(sample);
+                    expect(Metric.create).toHaveBeenCalled();
+                    expect(emitted(spy)).toHaveLength(0);
+                    spy.mockRestore();
+                });
+        });
+
+        test('clamps the clock skew to the INTEGER column range', async () => {
+            Controller.findById.mockResolvedValue(mockController);
+            Metric.create.mockResolvedValue({
+                metric_id: 2, controller_id: 1,
+                timestamp: '1900-01-01T00:00:00Z', received_at: new Date().toISOString()
             });
 
-            it.each([[2 * 3600, 'backfill'], [-200, 'fast clock']])('skew %p s (%s) → stored, no checks', async (skew) => {
-                Metric.create.mockResolvedValue(storedRow(sample, skew));
-                const spy = jest.spyOn(isolatedAlertEvents, 'emit');
-                await metricService.createMetric(sample);
-                expect(Metric.create).toHaveBeenCalled();
-                expect(emitted(spy)).toHaveLength(0);
-                spy.mockRestore();
-            });
+            await metricService.createMetric({ controller_id: 1, humidity: 40 });
+
+            expect(Controller.recordTelemetry).toHaveBeenCalledWith(1, 2147483647, expect.any(Number));
         });
 
         test('logs once when the controller clock crosses the tolerance, not per sample', async () => {
@@ -364,6 +380,14 @@ describe('MetricService', () => {
 
             expect(Controller.findBySerialNumber).toHaveBeenCalledTimes(1);
             expect(Controller.findById).not.toHaveBeenCalled();
+        });
+
+        test('uses the controller resolved by the route (null → 404, no second lookup)', async () => {
+            await expect(metricService.processTelemetry({ serial_number: 'SN-001' }, { controller: null }))
+                .rejects.toMatchObject({ code: 'CONTROLLER_NOT_FOUND' });
+            Metric.create.mockResolvedValue(storedRow({}));
+            await metricService.processTelemetry({ serial_number: 'SN-001' }, { controller: mockController });
+            expect(Controller.findBySerialNumber).not.toHaveBeenCalled();
         });
 
         test('throws CONTROLLER_NOT_FOUND when serial number not found', async () => {
@@ -662,8 +686,21 @@ describe('MetricService', () => {
                 electricity_ph1: 220,
                 amperage_ph1: 10,
                 air_temp: 21.4,
-                timestamp: '2026-01-01T00:00:00Z'
+                timestamp: new Date().toISOString()
             })).not.toThrow();
+        });
+
+        // Метка admin-пути — по правилам телеметрии: 2099 год переполнял
+        // INTEGER-расхождение часов, UPDATE контроллера падал (проглатывался
+        // warn'ом, API отвечал 201), а строка навсегда становилась «последней».
+        it.each([
+            ['2099-01-01T00:00:00Z', 'out_of_window'],
+            ['2099-01-01', 'invalid_format'],
+            ['2026-12-06T10:00:00', 'invalid_format'],
+        ])('admin timestamp %p → %s', async (timestamp, code) => {
+            await expect(metricService.createMetric({ controller_id: 1, humidity: 40, timestamp }))
+                .rejects.toMatchObject({ code: 'VALIDATION_ERROR', details: [expect.objectContaining({ field: 'timestamp', code })] });
+            expect(Metric.create).not.toHaveBeenCalled();
         });
     });
 

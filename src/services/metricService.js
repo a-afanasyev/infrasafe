@@ -3,6 +3,7 @@ const Controller = require('../models/Controller');
 const logger = require('../utils/logger');
 const cacheService = require('./cacheService');
 const alertEvents = require('../events/alertEvents');
+const { ALERT_RECENT_WINDOW_SECONDS } = require('./alert/alertConstants');
 
 const {
     TELEMETRY_RANGES,
@@ -87,10 +88,14 @@ function validationError(message, details) {
 }
 
 // [Q-07] received_at − timestamp, целые секунды. > 0 — сэмпл пришёл позже своей
-// метки (доставка, досылка или отстающие часы).
+// метки (доставка, досылка или отстающие часы). Метка проверена окном приёма,
+// но столбец INTEGER, поэтому значение ещё и зажимается в его диапазон: выход
+// за него ронял бы UPDATE контроллера.
+const PG_INT_MIN = -2147483648;
+const PG_INT_MAX = 2147483647;
 const clockSkewSeconds = (row) => {
     const ms = new Date(row.received_at).getTime() - new Date(row.timestamp).getTime();
-    return Number.isFinite(ms) ? Math.round(ms / 1000) : null;
+    return Number.isFinite(ms) ? Math.min(PG_INT_MAX, Math.max(PG_INT_MIN, Math.round(ms / 1000))) : null;
 };
 
 const outsideTolerance = (skew) => skew != null && Math.abs(skew) > LIVE_SKEW_TOLERANCE_SECONDS;
@@ -245,13 +250,14 @@ class MetricService {
 
             const newMetric = await Metric.create(metricData);
 
-            // [Q-07] Живой сэмпл пришёл в пределах допуска от своей метки.
-            // Досылка истории и сэмплы контроллера с ушедшими часами хранятся,
-            // но проверок алертов не запускают: окна шлюзов отсчитываются от
-            // NOW() по метке устройства, и проверка по «не текущему» сэмплу
-            // ничего о текущем состоянии не говорит.
+            // [Q-07] Проверки запускает сэмпл, чья метка устройства ещё внутри
+            // окна шлюзов (NOW() − ALERT_RECENT_WINDOW_SECONDS): авария,
+            // доставленная мостом с опозданием на минуты, остаётся аварией.
+            // Старше окна — досылка истории или часы, ушедшие назад: шлюз такой
+            // сэмпл всё равно не увидит, проверять нечего. Допуск ±120 с — только
+            // для видимости расхождения часов (лог и гейдж), не для алертов.
             const skew = clockSkewSeconds(newMetric);
-            const live = !outsideTolerance(skew);
+            const recent = skew == null || skew <= ALERT_RECENT_WINDOW_SECONDS;
 
             await this._recordControllerTelemetry(controllerId, skew);
 
@@ -260,7 +266,7 @@ class MetricService {
             // кэш списка при телеметрии раз в несколько секунд не попадал
             // никогда. Выдача отстаёт не больше чем на TTL своего ключа (30–60 с).
 
-            if (live) {
+            if (recent) {
                 this._emitAlertChecks(controllerId, metricData, newMetric.metric_id);
             }
 
@@ -287,8 +293,8 @@ class MetricService {
             if (isOut && !wasOut) {
                 logger.warn(
                     `Контроллер ${controllerId}: часы расходятся с сервером на ${row.clock_skew_seconds} с ` +
-                    `(допуск ±${LIVE_SKEW_TOLERANCE_SECONDS} с; либо идёт только досылка истории) — ` +
-                    'сэмплы сохраняются, но проверок алертов не запускают'
+                    `(допуск ±${LIVE_SKEW_TOLERANCE_SECONDS} с; либо мост доставляет с опозданием или досылает ` +
+                    `историю) — сэмплы, чья метка старше ${ALERT_RECENT_WINDOW_SECONDS} с, алертов не поднимают`
                 );
             } else if (wasOut && !isOut) {
                 logger.info(`Контроллер ${controllerId}: часы снова в допуске (${row.clock_skew_seconds} с)`);
@@ -321,7 +327,9 @@ class MetricService {
     // Обработка телеметрии от контроллеров.
     // [TEL-1/Q-23] Весь контракт проверяется здесь и за один проход: ответ 422
     // перечисляет ВСЕ поля с ошибками, а не первое из них.
-    async processTelemetry(telemetryData) {
+    // [Q-23] options.controller — контроллер, уже найденный по serial_number
+    // перед лимитом по серийному номеру (null — не найден); без него ищем здесь.
+    async processTelemetry(telemetryData, options = {}) {
         try {
             const { serial_number, timestamp, metrics } = telemetryData;
 
@@ -362,7 +370,9 @@ class MetricService {
 
             // Находим контроллер по серийному номеру (формат уже проверен —
             // эхо в 404 и в логе безопасно).
-            const controller = await Controller.findBySerialNumber(serial_number);
+            const controller = options.controller !== undefined
+                ? options.controller
+                : await Controller.findBySerialNumber(serial_number);
             if (!controller) {
                 const error = new Error(`Контроллер с серийным номером ${serial_number} не найден`);
                 error.code = 'CONTROLLER_NOT_FOUND';
@@ -496,9 +506,11 @@ class MetricService {
             details.push({ field: 'controller_id', code: 'required', message: 'ID контроллера обязателен' });
         }
         details.push(...metricFieldErrors(data));
-        if (data.timestamp && isNaN(Date.parse(data.timestamp))) {
-            details.push({ field: 'timestamp', code: 'invalid_format', message: 'Некорректный формат времени' });
-        }
+        // Метка — по тем же правилам, что у телеметрии (формат, пояс, окно):
+        // метка из 2099 года на admin-пути переполняла расхождение часов и
+        // становилась «последним сэмплом» контроллера навсегда.
+        const tsError = timestampError(data.timestamp);
+        if (tsError) details.push(tsError);
         if (details.length > 0) {
             throw validationError('Метрика не прошла проверку', details);
         }

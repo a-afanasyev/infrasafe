@@ -4,7 +4,7 @@ const db = require('../../config/database');
 const sharedThresholds = require('../../config/thresholds');
 const logger = require('../../utils/logger');
 const alertQueries = require('./alertQueries');
-const { TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS } = require('./alertConstants');
+const { TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS, ALERT_RECENT_WINDOW_SECONDS } = require('./alertConstants');
 
 /**
  * [AUD-012] Alert creation gates extracted from alertService.js (delegate-only
@@ -60,7 +60,7 @@ async function checkPersistenceGate(alertData, rule, sinceTimestamp = null) {
         return await checkTransformerHoldGate(alertData, minSeconds);
     }
 
-    const lookbackSeconds = Math.max(minSeconds * 2, 600);
+    const lookbackSeconds = Math.max(minSeconds * 2, ALERT_RECENT_WINDOW_SECONDS);
     const since = new Date(Date.now() - lookbackSeconds * 1000);
     if (type === 'LEAK_DETECTED' && infrastructure_type === 'controller') {
         return await checkLeakFlapGate(alertData, minSeconds, since);
