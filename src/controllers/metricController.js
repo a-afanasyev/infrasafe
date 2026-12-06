@@ -19,6 +19,11 @@ const markTruncated = (res, rows) => {
     }
 };
 
+// [TEL-1] Тело понятно, значения — нет: 422, а не 400. Перечень полей —
+// в error.details (канонический конверт, src/utils/apiResponse.js).
+const sendValidationError = (res, error) =>
+    sendError(res, 422, error.message, { code: 'VALIDATION_ERROR', details: error.details });
+
 // Получить все метрики
 const getAllMetrics = async (req, res, next) => {
     try {
@@ -91,9 +96,9 @@ const createMetric = async (req, res, next) => {
         if (error.code === 'CONTROLLER_NOT_FOUND') {
             return sendNotFound(res, error.message);
         }
-        // AUD-004: bad metric value / shape is a client error.
+        // AUD-004 / [TEL-1] Недопустимое значение — 422 со списком полей.
         if (error.code === 'VALIDATION_ERROR') {
-            return sendError(res, 400, error.message);
+            return sendValidationError(res, error);
         }
 
         logger.error(`Error in createMetric: ${error.message}`);
@@ -104,31 +109,23 @@ const createMetric = async (req, res, next) => {
 // Получение телеметрии от контроллеров
 const receiveTelemetry = async (req, res, next) => {
     try {
-        // Валидация payload до обращения к БД (публичный эндпоинт без авторизации)
+        // Тело — JSON-объект; поля проверяет контракт в processTelemetry
+        // (до обращения к БД: эндпоинт публичный).
         const body = req.body;
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return sendError(res, 400, 'Тело запроса телеметрии обязательно');
         }
 
-        const { serial_number, metrics } = body;
-        if (typeof serial_number !== 'string' || serial_number.trim() === '') {
-            return sendError(res, 400, 'Серийный номер контроллера обязателен');
-        }
-
-        // metrics опционален, но если передан — должен быть объектом метрик
-        if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || Array.isArray(metrics))) {
-            return sendError(res, 400, 'Поле metrics должно быть объектом');
-        }
-
-        const result = await metricService.processTelemetry(req.body);
+        const result = await metricService.processTelemetry(body);
         return res.status(201).json(result);
     } catch (error) {
         if (error.code === 'CONTROLLER_NOT_FOUND') {
             return sendNotFound(res, error.message);
         }
-        // AUD-004 / AUD-037: bad metric value or out-of-range timestamp → 400.
+        // [TEL-1] Нарушение контракта (поле, тип, диапазон, метка времени) —
+        // 422 со списком ВСЕХ полей в error.details.
         if (error.code === 'VALIDATION_ERROR') {
-            return sendError(res, 400, error.message);
+            return sendValidationError(res, error);
         }
 
         logger.error(`Error in receiveTelemetry: ${error.message}`);

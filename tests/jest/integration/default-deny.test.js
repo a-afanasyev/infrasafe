@@ -47,6 +47,7 @@ jest.mock('../../../src/middleware/rateLimiter', () => {
     return {
         SimpleRateLimiter: jest.fn().mockImplementation(() => limiterObj),
         applyTelemetryRateLimit: passThrough,
+        applyTelemetrySerialRateLimit: passThrough,
         applyCrudRateLimit: passThrough,
         applyAnalyticsRateLimit: passThrough,
         applyAdminRateLimit: passThrough,

@@ -206,6 +206,41 @@ class Controller {
     }
 
     /**
+     * [Q-06/Q-07] Отметить принятый сэмпл — ОДИН UPDATE на сэмпл:
+     *   - last_heartbeat = NOW(): время сервера, а не метка устройства, иначе
+     *     досылка истории отматывала бы «последний признак жизни» назад;
+     *   - только offline → online: maintenance — решение оператора, его
+     *     телеметрия не снимает;
+     *   - clock_skew_seconds — минимум расхождения за окно: новое значение
+     *     берётся, если оно не больше прежнего или прежнее старше окна.
+     *     Задержка доставки только добавляет к расхождению, поэтому досылка
+     *     истории оценку не завышает, а починенные часы видны сразу.
+     * `prev` — снимок строки до UPDATE (самосоединение): по нему вызывающий
+     * видит переходы статуса и пересечение допуска, не читая строку отдельно.
+     * @param {number} id
+     * @param {number} skewSeconds - received_at − timestamp этого сэмпла, с
+     * @param {number} windowSeconds - окно оценки расхождения
+     * @returns {Promise<Object|null>} { prev_status, status, prev_clock_skew_seconds, clock_skew_seconds }
+     */
+    static async recordTelemetry(id, skewSeconds, windowSeconds) {
+        const keep = `(c.clock_skew_observed_at > NOW() - make_interval(secs => $3)
+                       AND c.clock_skew_seconds < $2)`;
+        const { rows } = await db.query(
+            `UPDATE controllers c
+                SET last_heartbeat = NOW(),
+                    status = CASE WHEN c.status = 'offline' THEN 'online' ELSE c.status END,
+                    clock_skew_seconds = CASE WHEN ${keep} THEN c.clock_skew_seconds ELSE $2 END,
+                    clock_skew_observed_at = CASE WHEN ${keep} THEN c.clock_skew_observed_at ELSE NOW() END
+               FROM controllers p
+              WHERE c.controller_id = $1 AND p.controller_id = c.controller_id
+          RETURNING p.status AS prev_status, c.status,
+                    p.clock_skew_seconds AS prev_clock_skew_seconds, c.clock_skew_seconds`,
+            [id, skewSeconds, windowSeconds]
+        );
+        return rows.length ? rows[0] : null;
+    }
+
+    /**
      * Удалить контроллер
      * @param {number} id - ID контроллера
      * @returns {Object|null} Удаленный контроллер или null

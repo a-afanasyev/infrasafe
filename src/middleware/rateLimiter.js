@@ -1,6 +1,7 @@
 const logger = require('../utils/logger');
 const redisClient = require('../utils/redisClient');
 const { sendError } = require('../utils/apiResponse');
+const { isValidSerialNumber } = require('../config/telemetryContract');
 
 // [Sprint 4] Hybrid rate-limiter: Redis-backed when REDIS_URL is set
 // (multi-replica safe), in-memory Map when not (single-replica only).
@@ -503,14 +504,45 @@ const passwordChangeLimiter = new SimpleRateLimiter({
     namespace: 'auth-pwd-change'
 });
 
+// [Q-23] Телеметрия ограничивается дважды.
+//
+// По IP — грубый внешний рубеж ДО проверки подписи (дешёвый отказ флуду). По
+// ADR 07.07 все контроллеры пойдут через один MQTT-мост, то есть с ОДНОГО
+// адреса: прежние 120/мин стали бы общим бюджетом всего парка. Потолок —
+// парк из 200 контроллеров по замеру в минуту с шестикратным запасом на
+// досылку истории после обрыва связи.
+//
+// По серийному номеру — ПОСЛЕ подписи: бюджет одного устройства, чтобы
+// зациклившаяся прошивка не выела общий бюджет моста. 60/мин — штатный
+// замер раз в минуту плюс досылка суток истории (1440 замеров) за ~24 минуты.
+// Пока ключ подписи общий (N-20 не решён), серийный номер в теле удостоверен
+// лишь общим секретом; с ключом на устройство ключ лимитера станет
+// удостоверенным без изменений здесь.
+const TELEMETRY_WINDOW_MS = 60 * 1000;
+const TELEMETRY_MAX_PER_IP = 1200;
+const TELEMETRY_MAX_PER_SERIAL = 60;
+
 const telemetryLimiter = new SimpleRateLimiter({
-    windowMs: 60 * 1000,
-    max: 120,
+    windowMs: TELEMETRY_WINDOW_MS,
+    max: TELEMETRY_MAX_PER_IP,
     message: 'Слишком много запросов телеметрии. Попробуйте позже.',
     keyGenerator: (req) => `telemetry:${req.ip || req.connection.remoteAddress}`,
     standardHeaders: true,
     legacyHeaders: false,
     namespace: 'telemetry'
+});
+
+// Невалидный серийный номер ключом не становится (в Redis-ключ попадает только
+// проверенный набор символов): такой запрос дальше получит 422.
+const telemetrySerialLimiter = new SimpleRateLimiter({
+    windowMs: TELEMETRY_WINDOW_MS,
+    max: TELEMETRY_MAX_PER_SERIAL,
+    message: 'Слишком много телеметрии от одного контроллера. Попробуйте позже.',
+    keyGenerator: (req) => `telemetry-serial:${req.body.serial_number}`,
+    skip: (req) => !(req.body && isValidSerialNumber(req.body.serial_number)),
+    standardHeaders: true,
+    legacyHeaders: false,
+    namespace: 'telemetry-serial'
 });
 
 const crudLimiter = new SimpleRateLimiter({
@@ -579,6 +611,11 @@ const applyTelemetryRateLimit = [
     telemetryLimiter.middleware()
 ];
 
+// [Q-23] Ставится в маршруте ПОСЛЕ verifyTelemetryHmac.
+const applyTelemetrySerialRateLimit = [
+    telemetrySerialLimiter.middleware()
+];
+
 const applyUkInventoryRateLimit = [
     ukInventoryLimiter.middleware()
 ];
@@ -594,6 +631,7 @@ function resetAllRateLimits() {
     adminLimiter.reset();
     crudLimiter.reset();
     telemetryLimiter.reset();
+    telemetrySerialLimiter.reset();
     ukInventoryLimiter.reset();
     authLimiter.reset();
     refreshLimiter.reset();
@@ -611,6 +649,7 @@ function destroyAllLimiters() {
     adminLimiter.destroy();
     crudLimiter.destroy();
     telemetryLimiter.destroy();
+    telemetrySerialLimiter.destroy();
     ukInventoryLimiter.destroy();
     authLimiter.destroy();
     refreshLimiter.destroy();
@@ -628,6 +667,7 @@ module.exports = {
     applyAdminRateLimit,
     applyCrudRateLimit,
     applyTelemetryRateLimit,
+    applyTelemetrySerialRateLimit,
     applyUkInventoryRateLimit,
     applyMapDataRateLimit,
     resetAllRateLimits,
