@@ -2,7 +2,7 @@
 
 const db = require('../../config/database');
 const sharedThresholds = require('../../config/thresholds');
-const { alertTypeFamily } = require('./alertConstants');
+const { alertTypeFamily, ALERT_RECENT_WINDOW_SECONDS } = require('./alertConstants');
 
 /**
  * [AUD-012] Stateless read-only SQL helpers extracted from alertService.js
@@ -160,7 +160,7 @@ async function recentVoltageMetric(controllerId) {
                 MIN(electricity_ph3) AS ph3_min, MAX(electricity_ph3) AS ph3_max
          FROM metrics
          WHERE controller_id = $1
-           AND timestamp >= NOW() - INTERVAL '600 seconds'`,
+           AND timestamp >= NOW() - INTERVAL '${ALERT_RECENT_WINDOW_SECONDS} seconds'`,
         [controllerId]
     );
     const row = result && result.rows && result.rows[0] ? result.rows[0] : null;
@@ -227,7 +227,7 @@ async function voltageSeverityCandidates(controllerId, sinceTimestamp = null) {
         FROM metrics
         WHERE controller_id = $1
           AND (electricity_ph1 IS NOT NULL OR electricity_ph2 IS NOT NULL OR electricity_ph3 IS NOT NULL)
-          AND timestamp >= NOW() - INTERVAL '600 seconds'
+          AND timestamp >= NOW() - INTERVAL '${ALERT_RECENT_WINDOW_SECONDS} seconds'
           ${sinceClause}`,
         params
     );
@@ -259,7 +259,7 @@ async function recentHeatingMinTemp(controllerId) {
          WHERE controller_id = $1
            AND hot_water_in_temp IS NOT NULL
            AND hot_water_in_temp < $2
-           AND timestamp >= NOW() - INTERVAL '600 seconds'`,
+           AND timestamp >= NOW() - INTERVAL '${ALERT_RECENT_WINDOW_SECONDS} seconds'`,
         [controllerId, heating.hot_water_in_critical]
     );
     const v = result && result.rows && result.rows[0] ? result.rows[0].min_temp : null;
@@ -277,7 +277,7 @@ async function hasRecentHeatingAnomaly(controllerId) {
          WHERE controller_id = $1
            AND hot_water_in_temp IS NOT NULL
            AND hot_water_in_temp < $2
-           AND timestamp >= NOW() - INTERVAL '600 seconds'
+           AND timestamp >= NOW() - INTERVAL '${ALERT_RECENT_WINDOW_SECONDS} seconds'
          LIMIT 1`,
         [controllerId, heating.hot_water_in_critical]
     );

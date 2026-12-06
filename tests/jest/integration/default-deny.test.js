@@ -47,6 +47,7 @@ jest.mock('../../../src/middleware/rateLimiter', () => {
     return {
         SimpleRateLimiter: jest.fn().mockImplementation(() => limiterObj),
         applyTelemetryRateLimit: passThrough,
+        applyTelemetrySerialRateLimit: passThrough,
         applyCrudRateLimit: passThrough,
         applyAnalyticsRateLimit: passThrough,
         applyAdminRateLimit: passThrough,
@@ -141,6 +142,7 @@ jest.mock('../../../src/services/authService', () => ({
 jest.mock('../../../src/controllers/metricController', () => {
     const ok200 = (_req, res) => res.status(200).json({ success: true, data: [] });
     return {
+        resolveTelemetryController: (_req, _res, next) => next(),
         receiveTelemetry: (_req, res) => res.status(201).json({ success: true }),
         getAllMetrics: ok200,
         getMetricById: (_req, res) => res.status(404).json({ error: 'not found' }),

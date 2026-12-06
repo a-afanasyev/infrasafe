@@ -39,7 +39,9 @@ expand-совместимые (контракт приложения — `INSERT
    невозможен. `alerts.metric_id` далее — soft-reference (комментарий на
    колонку). Заодно уходит неочевидный `ON DELETE CASCADE` и разблокируется
    `DROP PARTITION` для retention.
-4. **Триггер heartbeat** — порядок против двойного срабатывания:
+4. *(Снято: триггер удалён миграцией 048, Q-06/Q-07 — `last_heartbeat`
+   пишет приложение; шаг и проверка «сработал ровно один раз» ниже не нужны.)*
+   **Триггер heartbeat** — порядок против двойного срабатывания:
    `DROP TRIGGER trig_update_heartbeat ON metrics_hist;` → после шага 5
    `CREATE TRIGGER trig_update_heartbeat AFTER INSERT ON metrics FOR EACH ROW
    EXECUTE FUNCTION update_controller_heartbeat();` — на parent'е; PG сам

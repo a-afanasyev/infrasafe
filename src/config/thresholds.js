@@ -7,9 +7,9 @@
  * Both services now import from this module so a threshold change
  * in one place propagates everywhere.
  *
- * Metric-level validation ranges (voltage / amperage / temperature /
- * humidity) live in metricService.js because they are a different
- * concept (per-reading bounds vs infrastructure load %).
+ * [TEL-1] Physical ranges of a single reading (what a sensor can report at
+ * all, as opposed to when to alarm) are a different concept and live in
+ * config/telemetryContract.js.
  */
 
 module.exports = Object.freeze({

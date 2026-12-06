@@ -15,14 +15,15 @@
  * (тип алерта, severity, исход, имя предохранителя). Никаких id зданий,
  * контроллеров или трансформаторов — иначе число серий растёт с данными.
  *
- * Модуль намеренно «листовой»: зависит только от prom-client, config/database
- * и logger. Благодаря этому его может требовать даже utils/circuitBreaker, не
+ * Модуль намеренно «листовой»: зависит только от prom-client, config/database,
+ * config/telemetryContract (константы, без зависимостей) и logger. Благодаря этому его может требовать даже utils/circuitBreaker, не
  * создавая цикла.
  */
 
 const client = require('prom-client');
 const db = require('../config/database');
 const logger = require('../utils/logger');
+const { LIVE_SKEW_TOLERANCE_SECONDS, CLOCK_SKEW_WINDOW_SECONDS } = require('../config/telemetryContract');
 
 const registry = new client.Registry();
 
@@ -127,6 +128,17 @@ const expectedControllers = new client.Gauge({
     registers: [registry]
 });
 
+// [Q-07] Сэмплы контроллера с ушедшими часами хранятся, но проверок алертов не
+// запускают — без этого гейджа такой контроллер был бы молча «немым». Один
+// агрегат, а не серия на контроллер: id контроллера в метке — рост числа серий
+// с данными (см. дисциплину кардинальности выше). Кто именно — в
+// controllers.clock_skew_seconds и в логе при пересечении допуска.
+const controllersClockSkewed = new client.Gauge({
+    name: 'infrasafe_controllers_clock_skewed',
+    help: 'Отвечающих контроллеров, чьи часы расходятся с сервером больше допуска (их сэмплы не запускают проверок алертов)',
+    registers: [registry]
+});
+
 const outboxPending = new client.Gauge({
     name: 'infrasafe_uk_outbox_pending',
     help: 'Строк uk_outbox в статусе pending (очередь доставки в УК)',
@@ -176,6 +188,17 @@ const DB_COLLECTORS = [
             "SELECT COUNT(*)::int AS count FROM controllers WHERE status IS DISTINCT FROM 'maintenance'"
         );
         expectedControllers.set(rows[0] ? Number(rows[0].count) : 0);
+    }],
+    ['controllers_clock_skewed', async () => {
+        // «Отвечающих» — с приёмом за окно оценки: замолчавший контроллер
+        // виден по статусу offline, а не здесь.
+        const { rows } = await db.query(
+            `SELECT COUNT(*)::int AS count FROM controllers
+             WHERE ABS(clock_skew_seconds) > $1
+               AND last_heartbeat > NOW() - make_interval(secs => $2)`,
+            [LIVE_SKEW_TOLERANCE_SECONDS, CLOCK_SKEW_WINDOW_SECONDS]
+        );
+        controllersClockSkewed.set(rows[0] ? Number(rows[0].count) : 0);
     }],
     ['uk_outbox_pending', async () => {
         const { rows } = await db.query(
@@ -268,5 +291,5 @@ module.exports = {
     resetForTests,
     // экспортируется для тестов и для явности контракта
     BREAKER_STATE_VALUE,
-    _gauges: { telemetryLastReceived, expectedControllers, outboxPending, outboxOldestPendingAge, redisDegraded }
+    _gauges: { telemetryLastReceived, expectedControllers, controllersClockSkewed, outboxPending, outboxOldestPendingAge, redisDegraded }
 };

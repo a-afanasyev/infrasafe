@@ -3,45 +3,137 @@ const Controller = require('../models/Controller');
 const logger = require('../utils/logger');
 const cacheService = require('./cacheService');
 const alertEvents = require('../events/alertEvents');
+const { ALERT_RECENT_WINDOW_SECONDS } = require('./alert/alertConstants');
 
-// [B-005-LEAK fix] Coerce a telemetry boolean-ish value to a real boolean.
-// The DB column `leak_sensor` is boolean and the pg driver happily stores
-// 1 / "1" / "true" / "t" as boolean true — but the LEAK_CHECK emit guard used
-// strict `=== true`, so a controller sending leak_sensor as a number or string
-// persisted the leak WITHOUT firing the alert path. Normalize once, up front,
-// so the stored value AND the emit decision agree. Returns true/false/null
-// (null preserves "no reading" vs an explicit false).
-function coerceBoolish(v) {
-    if (v === true || v === false) return v;
-    if (v === null || v === undefined || v === '') return v === '' ? false : null;
-    if (typeof v === 'number') return v !== 0;
-    if (typeof v === 'string') {
-        const s = v.trim().toLowerCase();
-        if (['1', 'true', 't', 'yes', 'y', 'on'].includes(s)) return true;
-        if (['0', 'false', 'f', 'no', 'n', 'off'].includes(s)) return false;
-        return null; // unrecognized string → treat as no reading, don't guess
-    }
-    return Boolean(v);
-}
+const {
+    TELEMETRY_RANGES,
+    isValidSerialNumber,
+    SERIAL_NUMBER_MAX_LENGTH,
+    TIMESTAMP_PATTERN,
+    TIMESTAMP_MAX_FUTURE_SECONDS,
+    TIMESTAMP_MAX_PAST_SECONDS,
+    LIVE_SKEW_TOLERANCE_SECONDS,
+    CLOCK_SKEW_WINDOW_SECONDS,
+} = require('../config/telemetryContract');
 
 // [SEC-25] Allowlist of metric fields accepted from public telemetry.
 // `POST /api/metrics/telemetry` is unauthenticated, so spreading the raw
 // `metrics` object risks prototype pollution / log-injection / unexpected
-// columns. Mirror the column list of Metric.create (src/models/Metric.js).
-const ALLOWED_METRIC_FIELDS = [
-    'electricity_ph1', 'electricity_ph2', 'electricity_ph3',
-    'amperage_ph1', 'amperage_ph2', 'amperage_ph3',
-    'cold_water_pressure', 'cold_water_temp',
-    'hot_water_in_pressure', 'hot_water_out_pressure',
-    'hot_water_in_temp', 'hot_water_out_temp',
-    'air_temp', 'humidity', 'leak_sensor'
-];
+// columns. [TEL-1] The list IS the contract table — one source for the field
+// names, types and ranges (src/config/telemetryContract.js).
+const ALLOWED_METRIC_FIELDS = Object.keys(TELEMETRY_RANGES);
 
-// [AUD-004] The numeric subset of ALLOWED_METRIC_FIELDS — every accepted field
-// except the boolean `leak_sensor` (coerced via coerceBoolish). validateMetricData
-// checks THESE (the real DB numeric columns), not the phantom voltage/power/
-// temperature fields the old validator used.
-const NUMERIC_METRIC_FIELDS = ALLOWED_METRIC_FIELDS.filter((f) => f !== 'leak_sensor');
+// [TEL-1] Ошибки по полям в форме канонического `error.details`
+// (`{ field, message }`) плюс машинные `code`, а для диапазона — границы и
+// единица. Сырое значение в ответ и в лог не попадает.
+function metricFieldErrors(values, prefix = '') {
+    const details = [];
+    for (const field of ALLOWED_METRIC_FIELDS) {
+        const value = values[field];
+        if (value === undefined || value === null) continue; // «нет показания»
+        const spec = TELEMETRY_RANGES[field];
+        const name = `${prefix}${field}`;
+        if (spec.type === 'boolean') {
+            if (typeof value !== 'boolean') {
+                details.push({ field: name, code: 'wrong_type', message: 'Ожидается true или false' });
+            }
+        } else if (typeof value !== 'number' || !Number.isFinite(value)) {
+            details.push({ field: name, code: 'wrong_type', message: 'Ожидается число' });
+        } else if (value < spec.min || value > spec.max) {
+            details.push({
+                field: name,
+                code: 'out_of_range',
+                message: `Вне физического диапазона ${spec.min}…${spec.max} ${spec.unit}`,
+                min: spec.min,
+                max: spec.max,
+                unit: spec.unit,
+            });
+        }
+    }
+    return details;
+}
+
+// [Q-23 / AUD-037] Метка времени телеметрии: строка ISO-8601 с поясом или
+// отсутствие поля (тогда — время сервера). Возвращает ошибку по полю или null.
+// V8 молча переносит 30 февраля на 2 марта и принимает 24:00 — такие даты от
+// прошивки — мусор, а не время. Сверяем календарную дату с ней же после разбора.
+const isRealCalendarDate = (iso) => {
+    const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDate() === d && Number(iso.slice(11, 13)) < 24;
+};
+
+function timestampError(timestamp) {
+    if (timestamp === undefined) return null;
+    if (typeof timestamp !== 'string' || !TIMESTAMP_PATTERN.test(timestamp)
+        || Number.isNaN(Date.parse(timestamp)) || !isRealCalendarDate(timestamp)) {
+        return { field: 'timestamp', code: 'invalid_format', message: 'Ожидается строка ISO-8601 с поясом, например 2026-12-01T10:00:00Z' };
+    }
+    const ts = Date.parse(timestamp);
+    const now = Date.now();
+    if (ts > now + TIMESTAMP_MAX_FUTURE_SECONDS * 1000 || ts < now - TIMESTAMP_MAX_PAST_SECONDS * 1000) {
+        return {
+            field: 'timestamp',
+            code: 'out_of_window',
+            message: `Метка вне окна приёма: не старше ${TIMESTAMP_MAX_PAST_SECONDS} с и не позже чем через ${TIMESTAMP_MAX_FUTURE_SECONDS} с от времени сервера`,
+        };
+    }
+    return null;
+}
+
+function validationError(message, details) {
+    const err = new Error(message);
+    err.code = 'VALIDATION_ERROR';
+    err.details = details;
+    return err;
+}
+
+// [Q-07] received_at − timestamp, целые секунды. > 0 — сэмпл пришёл позже своей
+// метки (доставка, досылка или отстающие часы). Метка проверена окном приёма,
+// но столбец INTEGER, поэтому значение ещё и зажимается в его диапазон: выход
+// за него ронял бы UPDATE контроллера.
+const PG_INT_MIN = -2147483648;
+const PG_INT_MAX = 2147483647;
+const clockSkewSeconds = (row) => {
+    const ms = new Date(row.received_at).getTime() - new Date(row.timestamp).getTime();
+    return Number.isFinite(ms) ? Math.min(PG_INT_MAX, Math.max(PG_INT_MIN, Math.round(ms / 1000))) : null;
+};
+
+// Положительное целое в диапазоне INTEGER; число или строка из цифр.
+const isControllerId = (v) => {
+    const n = typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : v;
+    return Number.isInteger(n) && n > 0 && n <= PG_INT_MAX;
+};
+
+// Отказ по вине отправителя (422/404) — WARN, не ERROR: это ошибка устройства,
+// а не сервера. Строка — с серийным номером (формат уже проверен) и кодами
+// полей, без значений; не чаще раза в минуту на серийник, с числом подавленных.
+// Невалидные серийники делят один ключ. ponytail: Map в памяти процесса,
+// очищается целиком при переполнении — для лога этого достаточно.
+const REJECT_LOG_INTERVAL_MS = 60 * 1000;
+const REJECT_LOG_MAX_KEYS = 10000;
+const rejectLog = new Map();
+
+function logTelemetryRejection(serial, error) {
+    const key = isValidSerialNumber(serial) ? serial : '(невалидный)';
+    const now = Date.now();
+    const entry = rejectLog.get(key);
+    if (entry && now - entry.at < REJECT_LOG_INTERVAL_MS) {
+        entry.suppressed += 1;
+        return;
+    }
+    if (!entry && rejectLog.size >= REJECT_LOG_MAX_KEYS) rejectLog.clear();
+    const suppressed = entry ? entry.suppressed : 0;
+    rejectLog.set(key, { at: now, suppressed: 0 });
+    const what = error.code === 'CONTROLLER_NOT_FOUND'
+        ? '404 неизвестный серийный номер'
+        : `422 ${(error.details || []).map((d) => `${d.field}:${d.code}`).join(', ')}`;
+    logger.warn(
+        `Телеметрия отклонена serial=${key}: ${what}` +
+        (suppressed > 0 ? ` (ещё ${suppressed} отказов за минуту подавлено)` : '')
+    );
+}
+
+const outsideTolerance = (skew) => skew != null && Math.abs(skew) > LIVE_SKEW_TOLERANCE_SECONDS;
 
 // [S-INJ-2] Канонический вид даты для ключа кэша; «нет даты» — литерал.
 const canonicalDate = (d) => {
@@ -55,14 +147,9 @@ class MetricService {
         this.cachePrefix = 'metric';
         this.defaultCacheTTL = 60; // 1 минута для метрик
         this.realtimeCacheTTL = 30; // 30 секунд для real-time данных
-
-        // Пороговые значения для обнаружения аномалий
-        this.thresholds = {
-            voltage: { min: 200, max: 250 },
-            amperage: { min: 0, max: 100 },
-            temperature: { min: -40, max: 80 },
-            humidity: { min: 0, max: 100 }
-        };
+        // [TEL-1] Здесь жила вторая таблица «порогов» (voltage 200–250 и т.п.)
+        // с updateThresholds — её не читал никто. Диапазоны показаний —
+        // config/telemetryContract.js, пороги алертов — config/thresholds.js.
     }
 
     // Получить все метрики с пагинацией и кэшированием
@@ -179,23 +266,15 @@ class MetricService {
         }
     }
 
-    // Создать новую метрику с валидацией и обновлением статуса контроллера
-    async createMetric(metricData) {
+    // Создать новую метрику с валидацией и обновлением статуса контроллера.
+    // [Q-10] controllerChecked — вызывающий уже нашёл контроллер (телеметрия
+    // ищет его по серийному номеру): второй поиск того же контроллера не нужен.
+    async createMetric(metricData, { controllerChecked = false } = {}) {
         try {
-            // [B-005-LEAK fix] Normalize leak_sensor to a real boolean BEFORE
-            // insert + emit, so a controller sending 1 / "1" / "true" / "t"
-            // both stores cleanly AND triggers the LEAK_CHECK path. Only touch
-            // the field when it was actually provided (preserve "no reading").
-            if (metricData && metricData.leak_sensor !== undefined) {
-                metricData.leak_sensor = coerceBoolish(metricData.leak_sensor);
-            }
-
-            // Валидация данных метрики
             this.validateMetricData(metricData);
 
-            // Проверяем существование контроллера
             const controllerId = metricData.controller_id;
-            if (controllerId) {
+            if (!controllerChecked) {
                 const controller = await Controller.findById(controllerId);
                 if (!controller) {
                     const error = new Error('Контроллер не найден');
@@ -204,146 +283,152 @@ class MetricService {
                 }
             }
 
-            // [R2-06] Removed detectAnomalies: it inspected phantom fields
-            // (voltage/amperage/temperature) that don't exist in the metrics schema,
-            // so it never fired on real telemetry; even if it had, `anomalies` is
-            // neither a column nor read anywhere. The live anomaly path is the
-            // event-bus checkers (checkVoltage/checkLeak/checkHeating).
             const newMetric = await Metric.create(metricData);
 
-            // Обновляем статус контроллера на online при получении метрики
-            if (controllerId) {
-                try {
-                    await Controller.updateStatus(controllerId, 'online');
-                    logger.debug(`Статус контроллера ${controllerId} обновлен на 'online'`);
-                } catch (statusError) {
-                    logger.warn(`Не удалось обновить статус контроллера ${controllerId}: ${statusError.message}`);
-                }
-            }
+            // [Q-07] Проверки запускает сэмпл, чья метка устройства ещё внутри
+            // окна шлюзов (NOW() − ALERT_RECENT_WINDOW_SECONDS): авария,
+            // доставленная мостом с опозданием на минуты, остаётся аварией.
+            // Старше окна — досылка истории или часы, ушедшие назад: шлюз такой
+            // сэмпл всё равно не увидит, проверять нечего. Допуск ±120 с — только
+            // для видимости расхождения часов (лог и гейдж), не для алертов.
+            const skew = clockSkewSeconds(newMetric);
+            const recent = skew == null || skew <= ALERT_RECENT_WINDOW_SECONDS;
 
-            // Инвалидируем связанные кэши
-            await this.invalidateMetricCaches(controllerId);
+            await this._recordControllerTelemetry(controllerId, skew);
 
-            // [B-005 / 2026-05-25] Auto-trigger leak alert path. When a
-            // controller reports leak_sensor=true, fire LEAK_CHECK so
-            // alertService can run its persistence-gated check. Fire-and-forget,
-            // never blocks telemetry ingest. Errors logged inside the
-            // listener; we only surface emitter-side problems here.
-            // leak_sensor is already coerced to a real boolean above.
-            if (metricData.leak_sensor === true && controllerId) {
-                try {
-                    alertEvents.emit(alertEvents.EVENTS.LEAK_CHECK, {
-                        controllerId,
-                        metricId: newMetric.metric_id
-                    });
-                } catch (emitErr) {
-                    logger.warn(
-                        `Не удалось опубликовать leak.check для контроллера ${controllerId}: ${emitErr.message}`
-                    );
-                }
-            }
+            // [Q-10] Кэши метрик НЕ сбрасываются на каждый сэмпл: три
+            // invalidatePattern (полный SCAN Redis каждый) на горячем пути, а
+            // кэш списка при телеметрии раз в несколько секунд не попадал
+            // никогда. Выдача отстаёт не больше чем на TTL своего ключа (30–60 с).
 
-            // [B-005 / Sprint 11] VOLTAGE auto-trigger path. Emit when the
-            // metric carries any non-null phase voltage. Listener
-            // (alertService.checkVoltage) does its own threshold + persistence
-            // gating — emitter stays NULL-prefilter-only so single source of
-            // truth for ranges lives in thresholds.js.
-            if (controllerId && (
-                metricData.electricity_ph1 != null ||
-                metricData.electricity_ph2 != null ||
-                metricData.electricity_ph3 != null
-            )) {
-                try {
-                    alertEvents.emit(alertEvents.EVENTS.VOLTAGE_CHECK, {
-                        controllerId,
-                        metricId: newMetric.metric_id
-                    });
-                } catch (emitErr) {
-                    logger.warn(
-                        `Не удалось опубликовать voltage.check для контроллера ${controllerId}: ${emitErr.message}`
-                    );
-                }
-            }
-
-            // [B-005 / Sprint 11] HEATING auto-trigger path. Emit when the
-            // metric carries a hot-water inlet reading. checkHeating
-            // short-circuits on healthy controllers via a cheap SELECT 1
-            // predicate before touching createAlert.
-            if (controllerId && metricData.hot_water_in_temp != null) {
-                try {
-                    alertEvents.emit(alertEvents.EVENTS.HEATING_CHECK, {
-                        controllerId,
-                        metricId: newMetric.metric_id
-                    });
-                } catch (emitErr) {
-                    logger.warn(
-                        `Не удалось опубликовать heating.check для контроллера ${controllerId}: ${emitErr.message}`
-                    );
-                }
+            if (recent) {
+                this._emitAlertChecks(controllerId, metricData, newMetric.metric_id);
             }
 
             logger.info(`Создана новая метрика для контроллера ${controllerId} (ID: ${newMetric.metric_id})`);
             return newMetric;
         } catch (error) {
-            logger.error(`Ошибка создания метрики: ${error.message}`);
+            // Отказ по данным — ответ 4xx, не сбой сервера; телеметрия пишет
+            // свою строку отказа сама (logTelemetryRejection).
+            if (error.code === 'VALIDATION_ERROR' || error.code === 'CONTROLLER_NOT_FOUND') {
+                if (!controllerChecked) logger.warn(`Метрика отклонена: ${error.message}`);
+            } else {
+                logger.error(`Ошибка создания метрики: ${error.message}`);
+            }
             throw error;
         }
     }
 
-    // Обработка телеметрии от контроллеров
-    async processTelemetry(telemetryData) {
+    // [Q-06/Q-07] Один условный UPDATE на сэмпл (Controller.recordTelemetry) и
+    // лог только на переходах — не на каждом сэмпле. Сбой отметки сэмпл не
+    // теряет: метрика уже записана.
+    async _recordControllerTelemetry(controllerId, skew) {
+        try {
+            const row = await Controller.recordTelemetry(controllerId, skew, CLOCK_SKEW_WINDOW_SECONDS);
+            if (!row) return;
+            if (row.prev_status === 'offline' && row.status === 'online') {
+                logger.info(`Контроллер ${controllerId}: телеметрия пошла, offline → online`);
+            }
+            const wasOut = outsideTolerance(row.prev_clock_skew_seconds);
+            const isOut = outsideTolerance(row.clock_skew_seconds);
+            if (isOut && !wasOut) {
+                logger.warn(
+                    `Контроллер ${controllerId}: часы расходятся с сервером на ${row.clock_skew_seconds} с ` +
+                    `(допуск ±${LIVE_SKEW_TOLERANCE_SECONDS} с; либо мост доставляет с опозданием или досылает ` +
+                    `историю) — сэмплы, чья метка старше ${ALERT_RECENT_WINDOW_SECONDS} с, алертов не поднимают`
+                );
+            } else if (wasOut && !isOut) {
+                logger.info(`Контроллер ${controllerId}: часы снова в допуске (${row.clock_skew_seconds} с)`);
+            }
+        } catch (statusError) {
+            logger.warn(`Не удалось отметить телеметрию контроллера ${controllerId}: ${statusError.message}`);
+        }
+    }
+
+    // [B-005] Автозапуск проверок алертов по свежему сэмплу. Fire-and-forget:
+    // приём телеметрии не ждёт проверок, ошибки слушателей логируются внутри.
+    // Эмиттер фильтрует только NULL — пороги и устойчивость решают слушатели
+    // (alertService.checkLeak/checkVoltage/checkHeating) по thresholds.js.
+    _emitAlertChecks(controllerId, metric, metricId) {
+        const checks = [];
+        if (metric.leak_sensor === true) checks.push(alertEvents.EVENTS.LEAK_CHECK);
+        if (metric.electricity_ph1 != null || metric.electricity_ph2 != null || metric.electricity_ph3 != null) {
+            checks.push(alertEvents.EVENTS.VOLTAGE_CHECK);
+        }
+        if (metric.hot_water_in_temp != null) checks.push(alertEvents.EVENTS.HEATING_CHECK);
+        for (const event of checks) {
+            try {
+                alertEvents.emit(event, { controllerId, metricId });
+            } catch (emitErr) {
+                logger.warn(`Не удалось опубликовать ${event} для контроллера ${controllerId}: ${emitErr.message}`);
+            }
+        }
+    }
+
+    // Обработка телеметрии от контроллеров.
+    // [TEL-1/Q-23] Весь контракт проверяется здесь и за один проход: ответ 422
+    // перечисляет ВСЕ поля с ошибками, а не первое из них.
+    // [Q-23] options.controller — контроллер, уже найденный по serial_number
+    // перед лимитом по серийному номеру (null — не найден); без него ищем здесь.
+    async processTelemetry(telemetryData, options = {}) {
         try {
             const { serial_number, timestamp, metrics } = telemetryData;
 
-            if (!serial_number) {
-                throw new Error('Серийный номер контроллера обязателен');
+            const details = [];
+            if (serial_number === undefined || serial_number === null || serial_number === '') {
+                details.push({ field: 'serial_number', code: 'required', message: 'Серийный номер контроллера обязателен' });
+            } else if (!isValidSerialNumber(serial_number)) {
+                details.push({
+                    field: 'serial_number',
+                    code: 'invalid_format',
+                    message: `До ${SERIAL_NUMBER_MAX_LENGTH} символов: латиница, цифры, точка, подчёркивание, дефис`,
+                });
             }
+            const tsError = timestampError(timestamp);
+            if (tsError) details.push(tsError);
 
-            // [AUD-037] Public telemetry only: reject a timestamp outside
-            // [NOW-24h, NOW+5min]. A future or stale stamp corrupts downstream
-            // firstSeenAge math in alertService. The authenticated createMetric
-            // path is deliberately NOT gated (admin import / replay of history).
-            if (timestamp !== undefined && timestamp !== null && timestamp !== '') {
-                const ts = Date.parse(timestamp);
-                const now = Date.now();
-                if (Number.isNaN(ts) || ts > now + 5 * 60 * 1000 || ts < now - 24 * 60 * 60 * 1000) {
-                    const err = new Error('Некорректная или вне допустимого окна метка времени телеметрии');
-                    err.code = 'VALIDATION_ERROR';
-                    throw err;
+            // metrics опционален, но если передан — объект показаний.
+            let rawMetrics = {};
+            if (metrics !== undefined) {
+                if (metrics === null || typeof metrics !== 'object' || Array.isArray(metrics)) {
+                    details.push({ field: 'metrics', code: 'wrong_type', message: 'Ожидается объект показаний' });
+                } else {
+                    rawMetrics = metrics;
                 }
             }
+            // [SEC-25] Только поля контракта и только собственные свойства.
+            // Незнакомые ключи отбрасываются молча (совместимость вперёд).
+            const filteredMetrics = Object.fromEntries(
+                ALLOWED_METRIC_FIELDS
+                    .filter((k) => Object.prototype.hasOwnProperty.call(rawMetrics, k))
+                    .map((k) => [k, rawMetrics[k]])
+            );
+            details.push(...metricFieldErrors(filteredMetrics, 'metrics.'));
 
-            // Находим контроллер по серийному номеру
-            const controller = await Controller.findBySerialNumber(serial_number);
+            if (details.length > 0) {
+                throw validationError('Телеметрия не соответствует контракту', details);
+            }
+
+            // Находим контроллер по серийному номеру (формат уже проверен —
+            // эхо в 404 и в логе безопасно).
+            const controller = options.controller !== undefined
+                ? options.controller
+                : await Controller.findBySerialNumber(serial_number);
             if (!controller) {
                 const error = new Error(`Контроллер с серийным номером ${serial_number} не найден`);
                 error.code = 'CONTROLLER_NOT_FOUND';
                 throw error;
             }
 
-            // [SEC-25] Filter incoming metrics to a known allowlist before
-            // spreading — `metrics` is optional, so guard against
-            // undefined/null/array before reading own properties.
-            const rawMetrics = (metrics && typeof metrics === 'object' && !Array.isArray(metrics))
-                ? metrics
-                : {};
-            const filteredMetrics = Object.fromEntries(
-                ALLOWED_METRIC_FIELDS
-                    .filter((k) => Object.prototype.hasOwnProperty.call(rawMetrics, k))
-                    .map((k) => [k, rawMetrics[k]])
-            );
-
-            // Подготавливаем данные метрики
             const metricData = {
                 controller_id: controller.controller_id,
                 timestamp: timestamp || new Date().toISOString(),
                 ...filteredMetrics
             };
 
-            // Создаем метрику
-            const newMetric = await this.createMetric(metricData);
+            const newMetric = await this.createMetric(metricData, { controllerChecked: true });
 
-            logger.info(`Телеметрия обработана для контроллера ${serial_number} (ID: ${controller.controller_id})`);
+            logger.debug(`Телеметрия обработана для контроллера ${serial_number} (ID: ${controller.controller_id})`);
 
             return {
                 message: 'Телеметрия успешно обработана',
@@ -351,7 +436,11 @@ class MetricService {
                 metric: newMetric
             };
         } catch (error) {
-            logger.error(`Ошибка обработки телеметрии: ${error.message}`);
+            if (error.code === 'VALIDATION_ERROR' || error.code === 'CONTROLLER_NOT_FOUND') {
+                logTelemetryRejection(telemetryData && telemetryData.serial_number, error);
+            } else {
+                logger.error(`Ошибка обработки телеметрии: ${error.message}`);
+            }
             throw error;
         }
     }
@@ -453,36 +542,25 @@ class MetricService {
         }
     }
 
-    // Валидация данных метрики
+    // Валидация данных метрики (общая для телеметрии и admin POST /metrics).
+    // [AUD-004/TEL-1] Все отказы — VALIDATION_ERROR с `details` по полям; типы
+    // и физические диапазоны — из контракта телеметрии.
     validateMetricData(data) {
-        // [AUD-004] All failures tagged VALIDATION_ERROR so the controllers
-        // (receiveTelemetry + createMetric) map them to 400, not a 500 that
-        // previously leaked from a pg numeric cast on bad input.
-        if (!data.controller_id) {
-            const err = new Error('ID контроллера обязателен');
-            err.code = 'VALIDATION_ERROR';
-            throw err;
+        const details = [];
+        if (data.controller_id === undefined || data.controller_id === null || data.controller_id === '') {
+            details.push({ field: 'controller_id', code: 'required', message: 'ID контроллера обязателен' });
+        } else if (!isControllerId(data.controller_id)) {
+            // admin POST /api/metrics: "abc" доходил до pg и падал 500-й.
+            details.push({ field: 'controller_id', code: 'invalid_format', message: 'Ожидается положительное целое' });
         }
-
-        // Validate the REAL numeric metric columns. Accept numbers and numeric
-        // strings (controllers may send "220.5"); reject genuinely non-numeric
-        // values like "abc". leak_sensor is boolean → excluded.
-        NUMERIC_METRIC_FIELDS.forEach((field) => {
-            const value = data[field];
-            if (value !== undefined && value !== null && value !== '') {
-                if (typeof value === 'boolean' || !Number.isFinite(Number(value))) {
-                    const err = new Error(`Поле ${field} должно быть числом`);
-                    err.code = 'VALIDATION_ERROR';
-                    throw err;
-                }
-            }
-        });
-
-        // Валидация timestamp
-        if (data.timestamp && isNaN(Date.parse(data.timestamp))) {
-            const err = new Error('Некорректный формат времени');
-            err.code = 'VALIDATION_ERROR';
-            throw err;
+        details.push(...metricFieldErrors(data));
+        // Метка — по тем же правилам, что у телеметрии (формат, пояс, окно):
+        // метка из 2099 года на admin-пути переполняла расхождение часов и
+        // становилась «последним сэмплом» контроллера навсегда.
+        const tsError = timestampError(data.timestamp);
+        if (tsError) details.push(tsError);
+        if (details.length > 0) {
+            throw validationError('Метрика не прошла проверку', details);
         }
     }
 
@@ -493,18 +571,6 @@ class MetricService {
 
     // [S-INJ-2] aggregateMetrics (JS по сырой выборке) удалён: агрегаты считает
     // Metric.aggregateByControllerId в SQL по всему периоду. Форма ответа та же.
-
-    // Обновление пороговых значений
-    updateThresholds(newThresholds) {
-        try {
-            this.thresholds = { ...this.thresholds, ...newThresholds };
-            logger.info('Пороговые значения обновлены:', this.thresholds);
-            return this.thresholds;
-        } catch (error) {
-            logger.error(`Ошибка обновления пороговых значений: ${error.message}`);
-            throw error;
-        }
-    }
 
     // Инвалидация кэшей метрик
     async invalidateMetricCaches(controllerId = null) {

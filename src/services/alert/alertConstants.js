@@ -52,6 +52,12 @@ const VERIFY_LOCK_BUSY = 'VERIFY_LOCK_BUSY';
 // сэмпла алерта нет вовсе — на устаревших данных не алертим.
 const TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS = 15 * 60;
 
+// Окно «недавних» сэмплов контроллера (утечка, напряжение, отопление): от NOW()
+// назад по метке УСТРОЙСТВА. Нижняя граница lookback шлюза устойчивости и окно
+// классификации напряжения/отопления. [Q-07] Им же метрика решает, запускать ли
+// проверку по пришедшему сэмплу: старше окна — проверять нечего, шлюз его не увидит.
+const ALERT_RECENT_WINDOW_SECONDS = 600;
+
 // [R-03] Семейство типов алерта — одна физическая авария под разными типами.
 // У трансформатора степень тяжести зашита в ТИП (WARNING — OVERLOAD, CRITICAL —
 // CRITICAL_OVERLOAD), и загрузка дрейфует между ними; у напряжения тип один
@@ -65,5 +71,5 @@ function alertTypeFamily(type) {
 
 module.exports = {
     UK_REQUESTS_MAX_PER_ALERT, COOLDOWN_SUFFIX_BY_TYPE, SEVERITY_RANK, ALERT_NOT_FOUND, VERIFY_LOCK_BUSY,
-    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS, alertTypeFamily,
+    TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS, ALERT_RECENT_WINDOW_SECONDS, alertTypeFamily,
 };

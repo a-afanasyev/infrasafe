@@ -58,16 +58,9 @@ const BUILDINGS_STUB = `
     );
 `;
 
-// Из `metrics` запросу нужны ровно два столбца; воспроизводить всю таблицу
-// телеметрии незачем. Если запрос когда-нибудь начнёт читать третий — тест
-// упадёт на неизвестном столбце, что и есть нужный сигнал.
-const METRICS_STUB = `
-    CREATE TABLE IF NOT EXISTS metrics (
-        metric_id     SERIAL PRIMARY KEY,
-        controller_id INTEGER NOT NULL,
-        timestamp     TIMESTAMPTZ NOT NULL
-    );
-`;
+// [Q-07] Запрос читает только `controllers`: «молчит» считается по
+// last_heartbeat — времени ПРИЁМА, которое пишет Controller.recordTelemetry, —
+// а не по метке устройства в `metrics`. Таблица метрик ему больше не нужна.
 
 // Домен статуса из миграции 042 — без него тест принял бы значение вне домена.
 const STATUS_CHECK = `
@@ -83,18 +76,15 @@ beforeAll(async () => {
     await db.query(BUILDINGS_STUB);
     await db.query(ddlFor('controllers'));
     await db.query(STATUS_CHECK);
-    await db.query(METRICS_STUB);
 }, 20000);
 
 afterAll(async () => {
-    await db.query('DROP TABLE IF EXISTS metrics');
     await db.query('DROP TABLE IF EXISTS controllers');
     await db.query('DROP TABLE IF EXISTS buildings');
     await db.close();
 });
 
 beforeEach(async () => {
-    await db.query('DELETE FROM metrics');
     await db.query('DELETE FROM controllers');
     await db.query('DELETE FROM buildings');
     const { rows } = await db.query(
@@ -113,11 +103,11 @@ async function addController(serial, status) {
     return rows[0].controller_id;
 }
 
-/** Сэмпл телеметрии `minutesAgo` минут назад. */
+/** Последний приём телеметрии `minutesAgo` минут назад (время сервера). */
 async function addMetric(controllerId, minutesAgo) {
     await db.query(
-        `INSERT INTO metrics (controller_id, timestamp)
-         VALUES ($1, NOW() - ($2 || ' minutes')::interval)`,
+        `UPDATE controllers SET last_heartbeat = NOW() - ($2 || ' minutes')::interval
+         WHERE controller_id = $1`,
         [controllerId, String(minutesAgo)]
     );
 }

@@ -263,32 +263,29 @@ class ControllerService {
             const timeoutMs = this.statusTimeout; // 600000ms = 10 minutes
             const timeoutInterval = `${Math.floor(timeoutMs / 60000)} minutes`;
 
+            // [Q-07] «Молчит» — по времени ПРИЁМА (last_heartbeat пишет
+            // Controller.recordTelemetry часами сервера), а не по метке
+            // устройства: прежде контроллер с отставшими на 10+ минут часами
+            // уходил в offline на каждом тике, хотя слал телеметрию исправно.
+            // Заодно не нужен проход по metrics — одна строка на контроллер.
             const result = await db.query(`
-                WITH latest_metrics AS (
-                    SELECT DISTINCT ON (controller_id)
-                        controller_id,
-                        timestamp
-                    FROM metrics
-                    ORDER BY controller_id, timestamp DESC
-                ),
-                status_calc AS (
+                WITH status_calc AS (
                     SELECT
                         c.controller_id,
                         c.serial_number,
                         c.status AS current_status,
                         CASE
-                            WHEN lm.timestamp IS NULL AND c.status != 'maintenance'
+                            WHEN c.last_heartbeat IS NULL AND c.status != 'maintenance'
                                 THEN 'offline'
-                            WHEN lm.timestamp < NOW() - $1::interval
+                            WHEN c.last_heartbeat < NOW() - $1::interval
                                  AND c.status != 'offline' AND c.status != 'maintenance'
                                 THEN 'offline'
-                            WHEN lm.timestamp >= NOW() - $1::interval
+                            WHEN c.last_heartbeat >= NOW() - $1::interval
                                  AND c.status = 'offline'
                                 THEN 'online'
                             ELSE c.status
                         END AS new_status
                     FROM controllers c
-                    LEFT JOIN latest_metrics lm ON c.controller_id = lm.controller_id
                 )
                 UPDATE controllers c
                 -- [AR-21 follow-up] Здесь было ", updated_at = NOW()". Столбца

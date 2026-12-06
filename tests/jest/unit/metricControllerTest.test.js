@@ -10,6 +10,10 @@ jest.mock('../../../src/services/metricService', () => ({
     cleanupOldMetrics: jest.fn()
 }));
 
+jest.mock('../../../src/models/Controller', () => ({
+    findBySerialNumber: jest.fn()
+}));
+
 jest.mock('../../../src/utils/logger', () => ({
     info: jest.fn(),
     error: jest.fn(),
@@ -27,8 +31,10 @@ const {
     receiveTelemetry,
     deleteMetric,
     getAggregatedMetrics,
-    cleanupOldMetrics
+    cleanupOldMetrics,
+    resolveTelemetryController
 } = require('../../../src/controllers/metricController');
+const Controller = require('../../../src/models/Controller');
 
 describe('MetricController', () => {
     let req, res, next;
@@ -216,21 +222,80 @@ describe('MetricController', () => {
             expect(next).toHaveBeenCalledWith(expect.any(Error));
         });
 
-        // AUD-004: a bad metric value is a client error (400), not a 500.
-        test('returns 400 on VALIDATION_ERROR', async () => {
+        // AUD-004 / [TEL-1]: недопустимое значение — 422 со списком полей, не 500.
+        test('returns 422 with details on VALIDATION_ERROR', async () => {
             req.body = { controller_id: 1, electricity_ph1: 'abc' };
-            const error = new Error('Поле electricity_ph1 должно быть числом');
+            const error = new Error('Метрика не прошла проверку');
             error.code = 'VALIDATION_ERROR';
+            error.details = [{ field: 'electricity_ph1', code: 'wrong_type', message: 'Ожидается число' }];
             metricService.createMetric.mockRejectedValue(error);
 
             await createMetric(req, res, next);
 
-            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.status).toHaveBeenCalledWith(422);
+            expect(res.json).toHaveBeenCalledWith({
+                success: false,
+                error: expect.objectContaining({ status: 422, code: 'VALIDATION_ERROR', details: error.details })
+            });
             expect(next).not.toHaveBeenCalled();
         });
     });
 
+    // [Q-23] Серийный номер сводится к существующему контроллеру ДО лимита по
+    // серийному номеру: бюджет только у настоящего устройства.
+    describe('resolveTelemetryController', () => {
+        test('валидный известный серийный номер → req.telemetryController', async () => {
+            const controller = { controller_id: 7, serial_number: 'SN-007' };
+            Controller.findBySerialNumber.mockResolvedValue(controller);
+            req.body = { serial_number: 'SN-007' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(req.telemetryController).toBe(controller);
+            expect(next).toHaveBeenCalledWith();
+        });
+
+        test('неизвестный серийный номер → null (дальше 404 без второго поиска)', async () => {
+            Controller.findBySerialNumber.mockResolvedValue(null);
+            req.body = { serial_number: 'SN-NOPE' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(req.telemetryController).toBeNull();
+        });
+
+        test.each([[{ serial_number: 'x'.repeat(51) }], [{}], [undefined], [[]]])(
+            'невалидный серийный номер или тело %p в БД не идёт', async (body) => {
+                req.body = body;
+
+                await resolveTelemetryController(req, res, next);
+
+                expect(Controller.findBySerialNumber).not.toHaveBeenCalled();
+                expect(req).not.toHaveProperty('telemetryController');
+                expect(next).toHaveBeenCalledWith();
+            });
+
+        test('ошибка БД уходит в next(err)', async () => {
+            Controller.findBySerialNumber.mockRejectedValue(new Error('db down'));
+            req.body = { serial_number: 'SN-007' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.any(Error));
+        });
+    });
+
     describe('receiveTelemetry', () => {
+        test('передаёт найденный контроллер в сервис', async () => {
+            req.body = { serial_number: 'SN-007' };
+            req.telemetryController = null;
+            metricService.processTelemetry.mockResolvedValue({});
+
+            await receiveTelemetry(req, res, next);
+
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, { controller: null });
+        });
+
         test('processes telemetry and returns 201', async () => {
             req.body = { serial_number: 'SN-001', metrics: { temperature: 22.5 } };
             const mockResult = { success: true, metric_id: 1 };
@@ -238,7 +303,7 @@ describe('MetricController', () => {
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body);
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, {});
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith(mockResult);
         });
@@ -263,46 +328,37 @@ describe('MetricController', () => {
             expect(next).toHaveBeenCalledWith(expect.any(Error));
         });
 
-        // AUD-004 / AUD-037: validation failures from the service are 400s, not 500s.
-        test('returns 400 on VALIDATION_ERROR', async () => {
-            req.body = { serial_number: 'SN-001', metrics: { electricity_ph1: 'abc' } };
-            const error = new Error('Поле electricity_ph1 должно быть числом');
+        // [TEL-1] Нарушение контракта — 422, поля перечислены в error.details.
+        test('returns 422 with details on VALIDATION_ERROR', async () => {
+            req.body = { serial_number: 'SN-001', metrics: { humidity: 500 } };
+            const error = new Error('Телеметрия не соответствует контракту');
             error.code = 'VALIDATION_ERROR';
+            error.details = [{ field: 'metrics.humidity', code: 'out_of_range', message: 'x', min: 0, max: 100, unit: '%' }];
             metricService.processTelemetry.mockRejectedValue(error);
 
             await receiveTelemetry(req, res, next);
 
-            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.status).toHaveBeenCalledWith(422);
+            expect(res.json).toHaveBeenCalledWith({
+                success: false,
+                error: expect.objectContaining({ status: 422, code: 'VALIDATION_ERROR', details: error.details })
+            });
             expect(next).not.toHaveBeenCalled();
         });
 
-        test('returns 400 (not 500) on empty body without touching the service', async () => {
+        // Поля (serial_number, metrics, timestamp) проверяет контракт в
+        // сервисе — одним списком; контроллер отсекает лишь тело-не-объект.
+        test('passes an object body with missing fields to the service contract', async () => {
             req.body = {};
+            metricService.processTelemetry.mockResolvedValue({});
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).not.toHaveBeenCalled();
-            expect(next).not.toHaveBeenCalled();
-            expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    success: false,
-                    error: expect.objectContaining({ status: 400 })
-                })
-            );
+            expect(metricService.processTelemetry).toHaveBeenCalledWith({}, {});
         });
 
-        test('returns 400 on missing/blank serial_number (partial body)', async () => {
-            req.body = { metrics: { temperature: 22.5 } };
-
-            await receiveTelemetry(req, res, next);
-
-            expect(metricService.processTelemetry).not.toHaveBeenCalled();
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('returns 400 when metrics is present but not an object', async () => {
-            req.body = { serial_number: 'SN-001', metrics: 'not-an-object' };
+        test('returns 400 when the body is an array', async () => {
+            req.body = [{ serial_number: 'SN-001' }];
 
             await receiveTelemetry(req, res, next);
 
@@ -326,7 +382,7 @@ describe('MetricController', () => {
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body);
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, {});
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith(mockResult);
         });

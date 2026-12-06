@@ -464,7 +464,7 @@ describe('ControllerService', () => {
 
             const result = await controllerService.updateControllersStatusByActivity();
 
-            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('WITH latest_metrics'), expect.any(Array));
+            expect(db.query).toHaveBeenCalledWith(expect.stringContaining('c.last_heartbeat'), expect.any(Array));
             expect(result.updated).toBe(2);
             expect(result.total).toBe(50);
             expect(cacheService.invalidatePattern).toHaveBeenCalled();

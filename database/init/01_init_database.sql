@@ -97,7 +97,10 @@ CREATE TABLE IF NOT EXISTS controllers (
     building_id integer REFERENCES buildings(building_id),
     status varchar(20) NOT NULL,
     installed_at timestamptz DEFAULT now(),
-    last_heartbeat timestamptz
+    last_heartbeat timestamptz,
+    -- Миграция 048 (Q-07): оценка ухода часов контроллера и когда она получена
+    clock_skew_seconds integer,
+    clock_skew_observed_at timestamptz
 );
 
 -- ===============================================
@@ -376,7 +379,9 @@ CREATE TABLE IF NOT EXISTS metrics (
     -- Окружение
     air_temp numeric(5,2),
     humidity numeric(5,2),
-    leak_sensor boolean
+    leak_sensor boolean,
+    -- Миграция 048 (Q-07): время приёма по часам сервера (timestamp — метка устройства)
+    received_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- ===============================================
@@ -547,15 +552,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Функция для обновления last_heartbeat в контроллерах
-CREATE OR REPLACE FUNCTION update_controller_heartbeat() RETURNS TRIGGER AS $$
-BEGIN
-    UPDATE public.controllers
-    SET last_heartbeat = NEW.timestamp
-    WHERE controller_id = NEW.controller_id;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
+-- last_heartbeat пишет приложение (Controller.recordTelemetry), а не триггер:
+-- триггер снят миграцией 048 (Q-06/Q-07).
 
 -- Функция для автоматического обновления updated_at
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -707,13 +705,6 @@ DROP TRIGGER IF EXISTS trig_heat_sources_geom ON heat_sources;
 CREATE TRIGGER trig_heat_sources_geom
     BEFORE INSERT OR UPDATE OF latitude, longitude ON heat_sources
     FOR EACH ROW EXECUTE FUNCTION update_geom_on_coordinates_change();
-
--- Триггер для обновления heartbeat
-DROP TRIGGER IF EXISTS trig_update_heartbeat ON metrics;
-CREATE TRIGGER trig_update_heartbeat
-AFTER INSERT ON metrics
-FOR EACH ROW
-EXECUTE FUNCTION update_controller_heartbeat();
 
 -- Триггеры для автоматического обновления updated_at
 DROP TRIGGER IF EXISTS trigger_transformers_updated_at ON transformers;

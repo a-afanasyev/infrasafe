@@ -3,6 +3,8 @@ const logger = require('../utils/logger');
 const { sendNotFound, sendError } = require('../utils/apiResponse');
 const { validatePagination, validateSortOrder } = require('../utils/queryValidation');
 const { metricsQuery } = require('../config/thresholds');
+const { isValidSerialNumber } = require('../config/telemetryContract');
+const Controller = require('../models/Controller');
 
 // [S-INJ-2] Диапазон — из validateMetricsRange (канонические ISO-границы);
 // без middleware (прямой вызов в тестах) — как раньше, из query.
@@ -18,6 +20,11 @@ const markTruncated = (res, rows) => {
         res.set('X-Metrics-Limit', String(metricsQuery.maxRows));
     }
 };
+
+// [TEL-1] Тело понятно, значения — нет: 422, а не 400. Перечень полей —
+// в error.details (канонический конверт, src/utils/apiResponse.js).
+const sendValidationError = (res, error) =>
+    sendError(res, 422, error.message, { code: 'VALIDATION_ERROR', details: error.details });
 
 // Получить все метрики
 const getAllMetrics = async (req, res, next) => {
@@ -91,9 +98,9 @@ const createMetric = async (req, res, next) => {
         if (error.code === 'CONTROLLER_NOT_FOUND') {
             return sendNotFound(res, error.message);
         }
-        // AUD-004: bad metric value / shape is a client error.
+        // AUD-004 / [TEL-1] Недопустимое значение — 422 со списком полей.
         if (error.code === 'VALIDATION_ERROR') {
-            return sendError(res, 400, error.message);
+            return sendValidationError(res, error);
         }
 
         logger.error(`Error in createMetric: ${error.message}`);
@@ -101,34 +108,46 @@ const createMetric = async (req, res, next) => {
     }
 };
 
+// [Q-23] Свести serial_number к существующему контроллеру ДО лимита по
+// серийному номеру: бюджет заводится только у настоящего устройства, а
+// неизвестный серийник получает 404 без бюджета. Невалидный в БД не идёт —
+// его отвергнет контракт (422). Найденный контроллер receiveTelemetry передаёт
+// в сервис, второго поиска нет.
+const resolveTelemetryController = async (req, res, next) => {
+    try {
+        const body = req.body;
+        if (body && typeof body === 'object' && isValidSerialNumber(body.serial_number)) {
+            req.telemetryController = await Controller.findBySerialNumber(body.serial_number);
+        }
+        next();
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Получение телеметрии от контроллеров
 const receiveTelemetry = async (req, res, next) => {
     try {
-        // Валидация payload до обращения к БД (публичный эндпоинт без авторизации)
+        // Тело — JSON-объект; поля проверяет контракт в processTelemetry
+        // (до обращения к БД: эндпоинт публичный).
         const body = req.body;
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return sendError(res, 400, 'Тело запроса телеметрии обязательно');
         }
 
-        const { serial_number, metrics } = body;
-        if (typeof serial_number !== 'string' || serial_number.trim() === '') {
-            return sendError(res, 400, 'Серийный номер контроллера обязателен');
-        }
-
-        // metrics опционален, но если передан — должен быть объектом метрик
-        if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || Array.isArray(metrics))) {
-            return sendError(res, 400, 'Поле metrics должно быть объектом');
-        }
-
-        const result = await metricService.processTelemetry(req.body);
+        const result = await metricService.processTelemetry(
+            body,
+            'telemetryController' in req ? { controller: req.telemetryController } : {}
+        );
         return res.status(201).json(result);
     } catch (error) {
         if (error.code === 'CONTROLLER_NOT_FOUND') {
             return sendNotFound(res, error.message);
         }
-        // AUD-004 / AUD-037: bad metric value or out-of-range timestamp → 400.
+        // [TEL-1] Нарушение контракта (поле, тип, диапазон, метка времени) —
+        // 422 со списком ВСЕХ полей в error.details.
         if (error.code === 'VALIDATION_ERROR') {
-            return sendError(res, 400, error.message);
+            return sendValidationError(res, error);
         }
 
         logger.error(`Error in receiveTelemetry: ${error.message}`);
@@ -191,6 +210,7 @@ module.exports = {
     getLastMetricsForAllControllers,
     getMetricsByControllerId,
     createMetric,
+    resolveTelemetryController,
     receiveTelemetry,
     deleteMetric,
     getAggregatedMetrics,

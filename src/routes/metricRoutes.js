@@ -301,8 +301,8 @@ router.get('/:id', validateIntParam('id'), metricController.getMetricById);
  *     responses:
  *       201:
  *         description: Метрика успешно создана
- *       400:
- *         description: Ошибка валидации данных
+ *       422:
+ *         description: Тип или физический диапазон поля (docs/architecture/telemetry-contract.md); перечень — error.details
  *       404:
  *         description: Контроллер не найден
  *       401:

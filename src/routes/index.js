@@ -25,7 +25,7 @@ const metricController = require('../controllers/metricController');
 const { authenticateJWT } = require('../middleware/auth');
 const csrfOriginGuard = require('../middleware/csrfOriginGuard');
 const mutationAudit = require('../middleware/mutationAudit');
-const { applyTelemetryRateLimit } = require('../middleware/rateLimiter');
+const { applyTelemetryRateLimit, applyTelemetrySerialRateLimit } = require('../middleware/rateLimiter');
 const { verifyTelemetryHmac } = require('../middleware/telemetryHmac');
 const { createError } = require('../utils/helpers');
 
@@ -47,8 +47,11 @@ const router = express.Router();
  *   /metrics/telemetry:
  *     post:
  *       summary: Получить телеметрию от устройства
- *       description: Принимает данные телеметрии от контроллера и сохраняет их как метрику
  *       security: []  # Отключаем требование авторизации для этого маршрута
+ *       description: >
+ *         Принимает сэмпл контроллера и сохраняет его как метрику. Контракт (поля, типы, единицы, диапазоны, метка времени, подпись) —
+ *         docs/architecture/telemetry-contract.md; в коде —
+ *         src/config/telemetryContract.js.
  *       requestBody:
  *         required: true
  *         content:
@@ -56,28 +59,26 @@ const router = express.Router();
  *             schema:
  *               type: object
  *               required:
- *                 - controller_id
+ *                 - serial_number
  *               properties:
- *                 controller_id:
- *                   type: integer
- *                 temperature:
- *                   type: number
- *                 humidity:
- *                   type: number
- *                 pressure:
- *                   type: number
- *                 co2_level:
- *                   type: number
- *                 voltage:
- *                   type: number
+ *                 serial_number:
+ *                   type: string
  *                 timestamp:
  *                   type: string
  *                   format: date-time
+ *                 metrics:
+ *                   type: object
  *       responses:
  *         201:
  *           description: Телеметрия успешно получена и сохранена
  *         400:
- *           description: Ошибка валидации данных
+ *           description: Тело запроса — не JSON-объект
+ *         401:
+ *           description: Подпись x-telemetry-signature отсутствует или неверна
+ *         422:
+ *           description: Нарушение контракта; перечень полей — error.details
+ *         429:
+ *           description: Превышен лимит по IP или по серийному номеру
  *         404:
  *           description: Контроллер не найден
  */
@@ -85,7 +86,11 @@ const router = express.Router();
 // Маршрут телеметрии должен быть доступен без аутентификации
 // [H-3] verifyTelemetryHmac is dormant until TELEMETRY_HMAC_SECRET is set —
 // see src/middleware/telemetryHmac.js for the rollout contract.
-router.post('/metrics/telemetry', applyTelemetryRateLimit, verifyTelemetryHmac, metricController.receiveTelemetry);
+// [Q-23] Лимит по IP — до подписи; по серийному номеру — после подписи и
+// только для существующего контроллера.
+router.post('/metrics/telemetry', applyTelemetryRateLimit, verifyTelemetryHmac,
+    metricController.resolveTelemetryController, applyTelemetrySerialRateLimit,
+    metricController.receiveTelemetry);
 
 // [1A-FU-S-M2] CSP violation sink. MUST be mounted BEFORE the
 // default-deny authenticateJWT middleware below — the browser cannot

@@ -461,7 +461,6 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 | `update_geom_on_coordinates_change()` | Триггер: автообновление geom из lat/lng |
 | `convert_line_endpoints_to_path()` | Триггер: конвертация start/end координат в main_path |
 | `update_line_geom_from_path()` | Триггер: LINESTRING из main_path JSONB |
-| `update_controller_heartbeat()` | Триггер: last_heartbeat при INSERT в metrics |
 | `refresh_power_materialized_views()` | Обновление materialized views concurrently |
 | `find_nearest_buildings_to_transformer(id, radius)` | PostGIS пространственный запрос |
 | `archive_daily_analytics()` | Архивирование снапшотов в analytics_history |
@@ -470,7 +469,7 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 
 **Геометрия (9 триггеров):** автообновление geom (POINT/LINESTRING) при изменении координат для buildings, transformers, power_transformers, cold_water_sources, heat_sources, lines, water_lines.
 
-**Мониторинг:** `trig_update_heartbeat` — обновление last_heartbeat контроллера при INSERT в metrics.
+**Мониторинг:** триггер `trig_update_heartbeat` снят миграцией 048 (Q-06/Q-07): `last_heartbeat` (время приёма по часам сервера), переход offline → online и оценку ухода часов пишет `Controller.recordTelemetry`.
 
 **Аудит (3 триггера):** автообновление updated_at для transformers, lines, water_lines.
 
@@ -559,13 +558,14 @@ InfraSafe                         UK Bot
 ```
 IoT Controller (Industrial PC)
     |
-    POST /api/metrics/telemetry  (без JWT, rate limit 120/min)
+    POST /api/metrics/telemetry  (без JWT; лимиты 1200/мин на IP и 60/мин на serial_number)
     |
     v
-Express → metricController.receiveTelemetry → DB insert + trigger update_heartbeat
+Express → metricController.receiveTelemetry → DB insert + Controller.recordTelemetry
 ```
 
-Контроллеры отправляют телеметрию напрямую по HTTP. Требуется только controller_id.
+Контракт сообщения (serial_number, метка времени, поля, единицы, диапазоны, ответы) —
+`docs/architecture/telemetry-contract.md`.
 
 ### 6.3 Генератор тестовых данных
 
