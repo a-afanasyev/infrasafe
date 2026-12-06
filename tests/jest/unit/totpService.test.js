@@ -110,11 +110,12 @@ describe('totpService — HKDF key derivation (SEC-104)', () => {
 });
 
 describe('totpService — recovery codes', () => {
-    test('generateRecoveryCodes returns 8 codes in XXXX-XXXX format', () => {
+    // [S-AUTH-5] 64 бита на код (было 32 — randomBytes(4)).
+    test('generateRecoveryCodes returns 8 codes in XXXX-XXXX-XXXX-XXXX format', () => {
         const codes = totpService.generateRecoveryCodes();
         expect(codes).toHaveLength(8);
         for (const code of codes) {
-            expect(code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+            expect(code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
         }
     });
 
@@ -246,7 +247,7 @@ describe('totpService — generateSetup idempotency', () => {
 
         expect(cacheService.set).toHaveBeenCalledWith(
             'totp:setup:recovery:81',
-            expect.arrayContaining([expect.stringMatching(/^[0-9A-F]{4}-[0-9A-F]{4}$/)]),
+            expect.arrayContaining([expect.stringMatching(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/)]),
             expect.objectContaining({ ttl: expect.any(Number) })
         );
         expect(cachedSet(81, 0)).toHaveLength(8);
@@ -426,10 +427,15 @@ describe('totpService — verifyCode', () => {
         expect(second).toEqual({ valid: false, reason: 'code_already_used' });
     });
 
-    test('accepts recovery code and removes it (single-use)', async () => {
+    // [S-AUTH-5] Коды, выданные до перехода на 64 бита (XXXX-XXXX), остаются
+    // действительными: хранится bcrypt-хэш, и формат проверяется только на входе.
+    test.each([
+        ['прежний формат XXXX-XXXX', 'ABCD-EF12'],
+        ['новый формат XXXX-XXXX-XXXX-XXXX', 'ABCD-EF12-3456-7890'],
+        ['новый формат строчными', 'abcd-ef12-3456-7890'],
+    ])('accepts recovery code (%s) and removes it (single-use)', async (_label, recoveryCode) => {
         const encryptedSecret = totpService.encrypt('X');
-        const recoveryCode = 'ABCD-EF12';
-        const hashed = await bcrypt.hash(recoveryCode, 4);
+        const hashed = await bcrypt.hash(recoveryCode.toUpperCase(), 4);
         db.query
             .mockResolvedValueOnce({
                 rows: [{ totp_secret: encryptedSecret, totp_enabled: true, recovery_codes: [hashed] }],
@@ -448,6 +454,20 @@ describe('totpService — verifyCode', () => {
         expect(JSON.parse(updateCall[1][0])).toEqual([]);
         expect(JSON.parse(updateCall[1][2])).toEqual([hashed]);
         expect(cacheService.invalidate).toHaveBeenCalledWith('auth:user:12');
+    });
+
+    test.each([
+        'ABCD-EF12-3456',
+        'ABCD-EF12-3456-7890-ABCD',
+        'ABCDEF1234567890',
+        'ABCD-EF12-3456-789G',
+    ])('[S-AUTH-5] %s — не код восстановления ни в одном формате', async (code) => {
+        const encryptedSecret = totpService.encrypt('X');
+        db.query.mockResolvedValue({
+            rows: [{ totp_secret: encryptedSecret, totp_enabled: true, recovery_codes: [] }],
+        });
+
+        await expect(totpService.verifyCode(14, code)).resolves.toEqual({ valid: false, reason: 'malformed_code' });
     });
 
     test('returns { valid: false } for bogus code', async () => {

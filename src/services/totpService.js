@@ -114,9 +114,12 @@ function decrypt(encryptedText) {
 }
 
 // [A-11] Форматы, которые вообще могут прийти в verifyCode. TOTP — ровно шесть
-// цифр; код восстановления выдаётся генератором ниже как XXXX-XXXX из hex.
+// цифр; код восстановления выдаётся генератором ниже как XXXX-XXXX-XXXX-XXXX
+// из hex. [S-AUTH-5] Прежние коды XXXX-XXXX (32 бита) действительны до
+// использования или перевыпуска — хранится их bcrypt-хэш, поэтому принимаются
+// обе длины.
 const TOTP_CODE_RE = /^\d{6}$/;
-const RECOVERY_CODE_RE = /^[0-9A-F]{4}-[0-9A-F]{4}$/i;
+const RECOVERY_CODE_RE = /^[0-9A-F]{4}-[0-9A-F]{4}(?:-[0-9A-F]{4}-[0-9A-F]{4})?$/i;
 
 /**
  * [A-11] Обёртка над otplib: библиотека бросает на любом токене вне своего
@@ -135,8 +138,10 @@ function verifyTotpSafely(secret, token) {
 function generateRecoveryCodes() {
     const codes = [];
     for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
-        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
-        codes.push(`${code.slice(0, 4)}-${code.slice(4)}`);
+        // [S-AUTH-5] 64 бита: при 32 битах (randomBytes(4)) восемь кодов давали
+        // перебору шанс 8/2^32 на попытку.
+        const code = crypto.randomBytes(8).toString('hex').toUpperCase();
+        codes.push(code.match(/.{4}/g).join('-'));
     }
     return codes;
 }
