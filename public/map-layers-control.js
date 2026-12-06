@@ -995,13 +995,6 @@ class MapLayersControl {
         return MLC_T('--st-success', '#44ff44');                            // низкая
     }
 
-    getPressureColor(pressure) {
-        if (pressure > 8) return '#0066cc'; // Высокое давление
-        if (pressure > 5) return '#0099ff'; // Среднее давление
-        if (pressure > 3) return '#66ccff'; // Низкое давление
-        return '#cccccc'; // Очень низкое давление
-    }
-
     updateLayerCount(layerName, count) {
         // Сохраняем счетчик для последующего обновления DOM
         this.layerCounts.set(layerName, count);
@@ -1040,72 +1033,6 @@ class MapLayersControl {
                 }
             }
         });
-    }
-
-    async showTransformerMetrics(transformerId) {
-        const container = document.getElementById(`transformer-metrics-${transformerId}`);
-        container.style.display = 'block';
-        
-        try {
-            // [AUD-033] auth via httpOnly cookie (same-origin fetch).
-            const headers = {};
-            
-            const response = await fetch(`${this.apiBaseUrl}/analytics/transformers/${transformerId}/load`, {
-                headers: headers
-            });
-            
-            if (response.ok) {
-                const data = await response.json();
-                // ИСПРАВЛЕНИЕ XSS: Используем DOMSecurity для безопасной вставки HTML
-                if (window.DOMSecurity) {
-                    const chartHTML = this.renderMetricsChart(data);
-                    window.DOMSecurity.setSecureHTML(container, chartHTML);
-                } else {
-                    // Fallback: создаем элемент вручную
-                    // ИСПРАВЛЕНИЕ XSS: Используем textContent вместо innerHTML для очистки
-                    container.textContent = '';
-                    const p = document.createElement('p');
-                    p.textContent = 'Метрики загружены';
-                    container.appendChild(p);
-                }
-            } else {
-                // ИСПРАВЛЕНИЕ XSS: Используем textContent для простого сообщения
-                container.textContent = '';
-                const p = document.createElement('p');
-                p.textContent = 'Метрики недоступны';
-                container.appendChild(p);
-            }
-        } catch (_error) {
-            // ИСПРАВЛЕНИЕ XSS: Используем textContent для сообщения об ошибке
-            container.textContent = '';
-            const p = document.createElement('p');
-            p.textContent = 'Ошибка загрузки метрик';
-            container.appendChild(p);
-        }
-    }
-
-    renderMetricsChart(data) {
-        // Простая визуализация метрик
-        return `
-            <div class="metrics-chart">
-                <h5>📊 Метрики загрузки</h5>
-                <div class="metric-item">
-                    <span>Текущая загрузка:</span>
-                    <div class="progress-bar">
-                        <div class="progress" style="width: ${data.current_load || 0}%"></div>
-                    </div>
-                    <span>${(data.current_load || 0).toFixed(1)}%</span>
-                </div>
-                <div class="metric-item">
-                    <span>Средняя за час:</span>
-                    <span>${(data.avg_load_hour || 0).toFixed(1)}%</span>
-                </div>
-                <div class="metric-item">
-                    <span>Пиковая за день:</span>
-                    <span>${(data.peak_load_day || 0).toFixed(1)}%</span>
-                </div>
-            </div>
-        `;
     }
 
     toggleRealTimeMetrics(enabled) {
