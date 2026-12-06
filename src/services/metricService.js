@@ -98,6 +98,41 @@ const clockSkewSeconds = (row) => {
     return Number.isFinite(ms) ? Math.min(PG_INT_MAX, Math.max(PG_INT_MIN, Math.round(ms / 1000))) : null;
 };
 
+// Положительное целое в диапазоне INTEGER; число или строка из цифр.
+const isControllerId = (v) => {
+    const n = typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : v;
+    return Number.isInteger(n) && n > 0 && n <= PG_INT_MAX;
+};
+
+// Отказ по вине отправителя (422/404) — WARN, не ERROR: это ошибка устройства,
+// а не сервера. Строка — с серийным номером (формат уже проверен) и кодами
+// полей, без значений; не чаще раза в минуту на серийник, с числом подавленных.
+// Невалидные серийники делят один ключ. ponytail: Map в памяти процесса,
+// очищается целиком при переполнении — для лога этого достаточно.
+const REJECT_LOG_INTERVAL_MS = 60 * 1000;
+const REJECT_LOG_MAX_KEYS = 10000;
+const rejectLog = new Map();
+
+function logTelemetryRejection(serial, error) {
+    const key = isValidSerialNumber(serial) ? serial : '(невалидный)';
+    const now = Date.now();
+    const entry = rejectLog.get(key);
+    if (entry && now - entry.at < REJECT_LOG_INTERVAL_MS) {
+        entry.suppressed += 1;
+        return;
+    }
+    if (!entry && rejectLog.size >= REJECT_LOG_MAX_KEYS) rejectLog.clear();
+    const suppressed = entry ? entry.suppressed : 0;
+    rejectLog.set(key, { at: now, suppressed: 0 });
+    const what = error.code === 'CONTROLLER_NOT_FOUND'
+        ? '404 неизвестный серийный номер'
+        : `422 ${(error.details || []).map((d) => `${d.field}:${d.code}`).join(', ')}`;
+    logger.warn(
+        `Телеметрия отклонена serial=${key}: ${what}` +
+        (suppressed > 0 ? ` (ещё ${suppressed} отказов за минуту подавлено)` : '')
+    );
+}
+
 const outsideTolerance = (skew) => skew != null && Math.abs(skew) > LIVE_SKEW_TOLERANCE_SECONDS;
 
 // [S-INJ-2] Канонический вид даты для ключа кэша; «нет даты» — литерал.
@@ -273,7 +308,13 @@ class MetricService {
             logger.info(`Создана новая метрика для контроллера ${controllerId} (ID: ${newMetric.metric_id})`);
             return newMetric;
         } catch (error) {
-            logger.error(`Ошибка создания метрики: ${error.message}`);
+            // Отказ по данным — ответ 4xx, не сбой сервера; телеметрия пишет
+            // свою строку отказа сама (logTelemetryRejection).
+            if (error.code === 'VALIDATION_ERROR' || error.code === 'CONTROLLER_NOT_FOUND') {
+                if (!controllerChecked) logger.warn(`Метрика отклонена: ${error.message}`);
+            } else {
+                logger.error(`Ошибка создания метрики: ${error.message}`);
+            }
             throw error;
         }
     }
@@ -395,7 +436,11 @@ class MetricService {
                 metric: newMetric
             };
         } catch (error) {
-            logger.error(`Ошибка обработки телеметрии: ${error.message}`);
+            if (error.code === 'VALIDATION_ERROR' || error.code === 'CONTROLLER_NOT_FOUND') {
+                logTelemetryRejection(telemetryData && telemetryData.serial_number, error);
+            } else {
+                logger.error(`Ошибка обработки телеметрии: ${error.message}`);
+            }
             throw error;
         }
     }
@@ -502,8 +547,11 @@ class MetricService {
     // и физические диапазоны — из контракта телеметрии.
     validateMetricData(data) {
         const details = [];
-        if (!data.controller_id) {
+        if (data.controller_id === undefined || data.controller_id === null || data.controller_id === '') {
             details.push({ field: 'controller_id', code: 'required', message: 'ID контроллера обязателен' });
+        } else if (!isControllerId(data.controller_id)) {
+            // admin POST /api/metrics: "abc" доходил до pg и падал 500-й.
+            details.push({ field: 'controller_id', code: 'invalid_format', message: 'Ожидается положительное целое' });
         }
         details.push(...metricFieldErrors(data));
         // Метка — по тем же правилам, что у телеметрии (формат, пояс, окно):

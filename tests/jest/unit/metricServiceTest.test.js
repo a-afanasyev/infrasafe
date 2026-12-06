@@ -535,6 +535,58 @@ describe('MetricService', () => {
         });
     });
 
+    // Отказ по вине устройства (422/404) — WARN, не ERROR: с серийником и
+    // кодами полей (без значений) и не чаще раза в минуту на серийник.
+    describe('processTelemetry — rejection logging', () => {
+        const rejectLines = () => logger.warn.mock.calls.map((c) => String(c[0]))
+            .filter((m) => m.startsWith('Телеметрия отклонена'));
+
+        test('422: WARN with serial and field:code, no raw values, no ERROR', async () => {
+            await expect(metricService.processTelemetry({
+                serial_number: 'SN-LOG', metrics: { humidity: 512, air_temp: 'hot' }
+            })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+            const [line] = rejectLines();
+            expect(line).toContain('SN-LOG');
+            expect(line).toContain('metrics.humidity:out_of_range');
+            expect(line).toContain('metrics.air_temp:wrong_type');
+            expect(line).not.toContain('512');
+            expect(line).not.toContain('hot');
+            expect(logger.error).not.toHaveBeenCalled();
+        });
+
+        test('unknown serial (404): WARN with serial', async () => {
+            Controller.findBySerialNumber.mockResolvedValue(null);
+            await expect(metricService.processTelemetry({ serial_number: 'SN-GHOST' }))
+                .rejects.toMatchObject({ code: 'CONTROLLER_NOT_FOUND' });
+            expect(rejectLines()[0]).toContain('SN-GHOST');
+            expect(logger.error).not.toHaveBeenCalled();
+        });
+
+        test('throttled per serial: one line per minute, then the suppressed count', async () => {
+            const now = jest.spyOn(Date, 'now');
+            const t0 = Date.parse('2026-12-06T10:00:00Z');
+            now.mockReturnValue(t0);
+            const bad = (serial) => metricService.processTelemetry({ serial_number: serial, metrics: { humidity: 512 } }).catch(() => {});
+            for (let i = 0; i < 5; i++) await bad('SN-SPAM');
+            await bad('SN-OTHER');
+            expect(rejectLines()).toHaveLength(2);
+
+            now.mockReturnValue(t0 + 61 * 1000);
+            await bad('SN-SPAM');
+            const lines = rejectLines().filter((l) => l.includes('SN-SPAM'));
+            expect(lines).toHaveLength(2);
+            expect(lines[1]).toContain('4');   // 4 подавленных за прошедшую минуту
+            now.mockRestore();
+        });
+
+        test('real failures stay ERROR', async () => {
+            Controller.findBySerialNumber.mockRejectedValue(new Error('db down'));
+            await expect(metricService.processTelemetry({ serial_number: 'SN-001' })).rejects.toThrow('db down');
+            expect(logger.error).toHaveBeenCalled();
+        });
+    });
+
     describe('getMetricsByControllerId', () => {
         test('returns metrics for existing controller', async () => {
             const metrics = [mockMetric];
@@ -646,6 +698,21 @@ describe('MetricService', () => {
         test('throws VALIDATION_ERROR when controller_id is missing', () => {
             expect(() => metricService.validateMetricData({}))
                 .toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+        });
+
+        // admin POST /api/metrics с controller_id: "abc" падал 500-й со стеком
+        // (pg не приводил строку к integer). Теперь — 422 до обращения к БД.
+        it.each(['abc', -1, 0, 1.5, '12abc', 2147483648, true])('rejects controller_id=%p', async (controller_id) => {
+            await expect(metricService.createMetric({ controller_id, humidity: 40 }))
+                .rejects.toMatchObject({
+                    code: 'VALIDATION_ERROR',
+                    details: [expect.objectContaining({ field: 'controller_id', code: 'invalid_format' })]
+                });
+            expect(Controller.findById).not.toHaveBeenCalled();
+        });
+
+        it.each([7, '7'])('accepts controller_id=%p', (controller_id) => {
+            expect(() => metricService.validateMetricData({ controller_id })).not.toThrow();
         });
 
         test('throws VALIDATION_ERROR when a real numeric field is non-numeric', () => {
