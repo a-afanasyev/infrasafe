@@ -8,48 +8,50 @@ const { handleValidationErrors } = require('./validationResultHandler');
 // реэкспортируются отсюда: точка подключения у маршрутов остаётся одна.
 const entityValidators = require('./entityValidators');
 
-// Валидация для создания/обновления здания
+const {
+    scalar, requiredText, optionalNonEmptyText, optionalText, requiredCoordinates, optionalCoordinates,
+} = require('./validatorFields');
+
+// Валидация для создания здания.
+// [S-INJ-4] Текст — строго строкой: `notEmpty` пропускал `["x"]` и объекты.
 const validateBuildingCreate = [
-    body('name').notEmpty().withMessage('Название здания обязательно'),
-    body('address').notEmpty().withMessage('Адрес обязателен'),
-    body('town').notEmpty().withMessage('Город обязателен'),
-    body('latitude').isFloat().withMessage('Широта должна быть числом'),
-    body('longitude').isFloat().withMessage('Долгота должна быть числом'),
-    body('management_company').optional(),
+    ...requiredText('name', 'Название здания'),
+    ...requiredText('address', 'Адрес'),
+    ...requiredText('town', 'Город'),
+    ...requiredCoordinates(),
+    ...optionalText('management_company', 'Управляющая компания'),
+    ...optionalText('region', 'Район'),
+    handleValidationErrors
+];
+
+// [N-36] PUT шёл через схему СОЗДАНИЯ: name/address/town и координаты были
+// обязательны, и частичное обновление (A-06: поля-связи, координаты из
+// редактора карты) получало 400. Те же правила, но каждое поле необязательно;
+// NOT NULL-колонки нельзя обнулить.
+const validateBuildingUpdate = [
+    ...optionalNonEmptyText('name', 'Название здания'),
+    ...optionalNonEmptyText('address', 'Адрес'),
+    ...optionalNonEmptyText('town', 'Город'),
+    ...optionalCoordinates({ nullable: false }),
+    ...optionalText('management_company', 'Управляющая компания'),
+    ...optionalText('region', 'Район'),
+    handleValidationErrors
+];
+
+// Валидация для создания/обновления контроллера (Controller.update — полная
+// замена, поэтому PUT проверяется той же схемой).
+// [S-INJ-4] Тип проверяется до isXSSFree: тот пропускает не-строки.
+const validateControllerCreate = [
+    ...requiredText('serial_number', 'Серийный номер'),
+    ...optionalText('vendor', 'Производитель'),
+    ...optionalText('model', 'Модель'),
+    scalar(body('building_id')).isInt().withMessage('ID здания должен быть целым числом'),
+    scalar(body('status')).isIn(['online', 'offline', 'maintenance'])
+        .withMessage('Статус должен быть одним из: online, offline, maintenance'),
     handleValidationErrors
 ];
 
 const { isXSSFree } = require('./xssGuard');
-
-// Валидация для создания/обновления контроллера
-const validateControllerCreate = [
-    body('serial_number')
-        .notEmpty().withMessage('Серийный номер обязателен')
-        .custom((value) => {
-            if (!isXSSFree(value)) {
-                throw new Error('Серийный номер содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('vendor').optional()
-        .custom((value) => {
-            if (value && !isXSSFree(value)) {
-                throw new Error('Производитель содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('model').optional()
-        .custom((value) => {
-            if (value && !isXSSFree(value)) {
-                throw new Error('Модель содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('building_id').isInt().withMessage('ID здания должен быть целым числом'),
-    body('status').isIn(['online', 'offline', 'maintenance'])
-        .withMessage('Статус должен быть одним из: online, offline, maintenance'),
-    handleValidationErrors
-];
 
 // [AUD-031] validateMetricCreate removed — it was never mounted (POST /metrics
 // validates in metricService, not via this chain). Dead since introduction.
@@ -163,6 +165,7 @@ const validateMetricsRange = [
 
 module.exports = {
     validateBuildingCreate,
+    validateBuildingUpdate,
     validateControllerCreate,
     validateIdParam,
     validateIntParam,

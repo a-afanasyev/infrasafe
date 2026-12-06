@@ -3,7 +3,7 @@ const router = express.Router();
 const heatSourceController = require('../controllers/heatSourceController');
 const { applyCrudRateLimit } = require('../middleware/rateLimiter');
 const { isAdmin } = require('../middleware/auth');
-const { validateStringIdParam, validateHeatSourceCreate } = require('../middleware/validators');
+const { validateStringIdParam, validateHeatSourceCreate, validateHeatSourceUpdate } = require('../middleware/validators');
 
 /**
  * @swagger
@@ -154,7 +154,7 @@ router.post('/', applyCrudRateLimit, isAdmin, validateHeatSourceCreate, heatSour
  *       404:
  *         description: Источник не найден
  */
-router.put('/:id', applyCrudRateLimit, isAdmin, validateStringIdParam('id'), heatSourceController.update);
+router.put('/:id', applyCrudRateLimit, isAdmin, validateStringIdParam('id'), validateHeatSourceUpdate, heatSourceController.update);
 
 /**
  * @swagger

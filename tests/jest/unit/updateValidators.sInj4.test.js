@@ -1,0 +1,187 @@
+/**
+ * [S-INJ-4 / N-36] Типы в теле и схемы на PUT.
+ *
+ * Было: `isXSSFree` пропускал не-строки, поэтому `name: ["<script>…"]`
+ * проходил проверку и сохранялся как `{"<script>…"}`, а объект — как
+ * `"[object Object]"`; `isFloat`/`isInt`/`isIn` проверяют каждый элемент
+ * массива, и `latitude: [41.3]` доезжал до БД (500). На PUT пяти сущностей
+ * схемы не было вовсе, а `PUT /buildings/:id` проверялся схемой СОЗДАНИЯ — то
+ * есть частичное обновление (координаты из редактора карты) отвергалось.
+ *
+ * Тесты бьют по собранным маршрутам: предмет проверки — что схема стоит на
+ * пути и что она частичная.
+ */
+
+jest.mock('../../../src/middleware/auth', () => ({
+    isAdmin: (req, res, next) => next(),
+    authenticateJWT: (req, res, next) => next(),
+}));
+jest.mock('../../../src/utils/logger', () => ({
+    info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(),
+}));
+
+// Любой обработчик — заглушка 200: если валидация пропустит тело, тест увидит 200.
+const stubController = () => new Proxy({}, {
+    get: (_t, name) => (typeof name === 'string' ? (req, res) => res.json({ success: true }) : undefined),
+});
+jest.mock('../../../src/controllers/transformerController', () => stubController());
+jest.mock('../../../src/controllers/waterLineController', () => stubController());
+jest.mock('../../../src/controllers/waterSupplierController', () => stubController());
+jest.mock('../../../src/controllers/coldWaterSourceController', () => stubController());
+jest.mock('../../../src/controllers/heatSourceController', () => stubController());
+jest.mock('../../../src/controllers/buildingController', () => stubController());
+jest.mock('../../../src/controllers/controllerController', () => stubController());
+jest.mock('../../../src/controllers/admin', () => stubController());
+
+const request = require('supertest');
+const express = require('express');
+
+const buildApp = (mountPath, routesPath) => {
+    const app = express();
+    app.use(express.json());
+    app.use(mountPath, require(routesPath));
+    app.use(require('../../../src/middleware/errorHandler'));
+    return app;
+};
+
+const fields = (res) => (res.body.error?.details || []).map(d => d.field);
+
+// [маршрут, файл роутов, частичное тело, которое должно пройти]
+const ENTITY_PUTS = [
+    ['/api/transformers', '../../../src/routes/transformerRoutes', { name: 'ТП-2' }],
+    ['/api/water-lines', '../../../src/routes/waterLineRoutes', { name: 'ВЛ-2' }],
+    ['/api/water-suppliers', '../../../src/routes/waterSupplierRoutes', { phone: '+998 71 000-00-00' }],
+    ['/api/cold-water-sources', '../../../src/routes/waterSourceRoutes', { notes: 'осмотр' }],
+    ['/api/heat-sources', '../../../src/routes/heatSourceRoutes', { notes: 'осмотр' }],
+    ['/api/buildings', '../../../src/routes/buildingRoutes', { latitude: 41.31, longitude: 69.24 }],
+];
+
+describe.each(ENTITY_PUTS)('[S-INJ-4] PUT %s/:id', (base, routes, partial) => {
+    const put = (body) => request(buildApp(base, routes)).put(`${base}/1`).send(body);
+
+    test('частичное обновление проходит', async () => {
+        const res = await put(partial);
+        expect(res.status).toBe(200);
+    });
+
+    test.each([
+        [['<script>alert(1)</script>']],
+        [{ a: 1 }],
+        [['ok']],
+    ])('name = %j → 400 по полю name', async (value) => {
+        const res = await put({ name: value });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('name');
+    });
+
+    test('пустое имя → 400: колонка NOT NULL', async () => {
+        const res = await put({ name: '   ' });
+        expect(res.status).toBe(400);
+    });
+
+    test('XSS в имени → 400', async () => {
+        const res = await put({ name: '<script>alert(1)</script>' });
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('[S-INJ-4] числа и перечисления не принимают списки', () => {
+    const app = () => buildApp('/api/transformers', '../../../src/routes/transformerRoutes');
+
+    test.each([
+        ['latitude', [41.3]],
+        ['power_kva', [100]],
+        ['status', ['active']],
+        ['installation_date', ['2020-01-01']],
+    ])('PUT %s = %j → 400', async (field, value) => {
+        const res = await request(app()).put('/api/transformers/1').send({ [field]: value });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain(field);
+    });
+
+    test('POST: name-список отвергается и в схеме создания', async () => {
+        const res = await request(app()).post('/api/transformers')
+            .send({ name: ['<script>x</script>'], power_kva: 100, voltage_kv: 10 });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('name');
+    });
+
+    test('POST /api/water-lines: число в текстовом поле → 400', async () => {
+        const res = await request(buildApp('/api/water-lines', '../../../src/routes/waterLineRoutes'))
+            .post('/api/water-lines').send({ name: 'ВЛ', material: { a: 1 } });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('material');
+    });
+});
+
+describe('[S-INJ-4] NOT NULL-колонки нельзя обнулить через PUT', () => {
+    test.each([
+        ['/api/transformers', '../../../src/routes/transformerRoutes', 'power_kva'],
+        ['/api/cold-water-sources', '../../../src/routes/waterSourceRoutes', 'latitude'],
+        ['/api/heat-sources', '../../../src/routes/heatSourceRoutes', 'address'],
+        ['/api/buildings', '../../../src/routes/buildingRoutes', 'town'],
+    ])('%s: %s = null → 400', async (base, routes, field) => {
+        const res = await request(buildApp(base, routes)).put(`${base}/1`).send({ [field]: null });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain(field);
+    });
+});
+
+describe('[N-36] PUT /api/buildings/:id — частичная схема', () => {
+    const put = (body) => request(buildApp('/api/buildings', '../../../src/routes/buildingRoutes'))
+        .put('/api/buildings/1').send(body);
+
+    test('только поля-связи (A-06) проходят без name/address/town', async () => {
+        const res = await put({ primary_transformer_id: null, cold_water_line_id: 3 });
+        expect(res.status).toBe(200);
+    });
+
+    test('широта строкой-не-числом → 400', async () => {
+        const res = await put({ latitude: 'abc' });
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('[S-INJ-4] PUT /api/controllers/:id — полная замена, строки строго строками', () => {
+    const put = (body) => request(buildApp('/api/controllers', '../../../src/routes/controllerRoutes'))
+        .put('/api/controllers/1').send(body);
+    const valid = { serial_number: 'SN-1', vendor: null, model: '', building_id: 1, status: 'online' };
+
+    test('тело формы админки проходит (vendor = null допустим)', async () => {
+        const res = await put(valid);
+        expect(res.status).toBe(200);
+    });
+
+    test.each(['serial_number', 'vendor', 'model'])('%s-список → 400', async (field) => {
+        const res = await put({ ...valid, [field]: ['<script>x</script>'] });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain(field);
+    });
+
+    test('building_id-список → 400', async () => {
+        const res = await put({ ...valid, building_id: [1] });
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('[S-INJ-4] двойники в /api/admin/* под той же схемой', () => {
+    const app = () => buildApp('/api/admin', '../../../src/routes/adminRoutes');
+
+    test.each([
+        ['/api/admin/buildings/1'],
+        ['/api/admin/transformers/1'],
+        ['/api/admin/water-lines/1'],
+        ['/api/admin/cold-water-sources/CWS-1'],
+        ['/api/admin/heat-sources/HS-1'],
+    ])('PUT %s: name-список → 400', async (url) => {
+        const res = await request(app()).put(url).send({ name: ['<script>x</script>'] });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('name');
+    });
+
+    test('PUT /api/admin/controllers/1: serial_number-список → 400', async () => {
+        const res = await request(app()).put('/api/admin/controllers/1')
+            .send({ serial_number: ['x'], building_id: 1, status: 'online' });
+        expect(res.status).toBe(400);
+    });
+});

@@ -3,7 +3,7 @@ const router = express.Router();
 const transformerController = require('../controllers/transformerController');
 const { applyCrudRateLimit } = require('../middleware/rateLimiter');
 const { isAdmin } = require('../middleware/auth');
-const { validateIntParam, validateTransformerCreate } = require('../middleware/validators');
+const { validateIntParam, validateTransformerCreate, validateTransformerUpdate } = require('../middleware/validators');
 
 // Маршруты для трансформаторов
 router.get('/', transformerController.getAllTransformers);
@@ -14,7 +14,7 @@ router.get('/:id', validateIntParam('id'), transformerController.getTransformerB
 // админка создаёт эти сущности именно через этот маршрут — проверено в браузере,
 // где трансформатор с именем `<script>…` создавался с кодом 201.
 router.post('/', applyCrudRateLimit, isAdmin, validateTransformerCreate, transformerController.createTransformer);
-router.put('/:id', applyCrudRateLimit, isAdmin, validateIntParam('id'), transformerController.updateTransformer);
+router.put('/:id', applyCrudRateLimit, isAdmin, validateIntParam('id'), validateTransformerUpdate, transformerController.updateTransformer);
 router.delete('/:id', applyCrudRateLimit, isAdmin, validateIntParam('id'), transformerController.deleteTransformer);
 
 // Дополнительные маршруты

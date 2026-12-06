@@ -137,17 +137,17 @@ describe('waterSupplierRoutes', () => {
     // -------------------------------------------------------------------------
     describe('POST /api/water-suppliers', () => {
         it('creates a new water supplier and returns 201', async () => {
-            const newSupplier = { supplier_id: 3, name: 'Supplier C', type: 'private' };
+            const newSupplier = { supplier_id: 3, name: 'Supplier C', supplier_type: 'cold_water' };
             WaterSupplier.create.mockResolvedValue(newSupplier);
 
             const res = await request(app)
                 .post('/api/water-suppliers')
-                .send({ name: 'Supplier C', type: 'private' });
+                .send({ name: 'Supplier C', supplier_type: 'cold_water' });
 
             expect(res.status).toBe(201);
             expect(res.body).toEqual(newSupplier);
             expect(WaterSupplier.create).toHaveBeenCalledWith(
-                expect.objectContaining({ name: 'Supplier C', type: 'private' })
+                expect.objectContaining({ name: 'Supplier C', supplier_type: 'cold_water' })
             );
         });
 
@@ -156,7 +156,7 @@ describe('waterSupplierRoutes', () => {
 
             const res = await request(app)
                 .post('/api/water-suppliers')
-                .send({ name: 'Bad Supplier' });
+                .send({ name: 'Bad Supplier', supplier_type: 'cold_water' });
 
             expect(res.status).toBe(500);
             expect(res.body.success).toBe(false);
@@ -167,6 +167,13 @@ describe('waterSupplierRoutes', () => {
     // -------------------------------------------------------------------------
     // PUT /:id
     // -------------------------------------------------------------------------
+    // [S-INJ-4] supplier_type — NOT NULL: без него POST теперь 400, а не 500 из БД.
+    it('POST без supplier_type → 400', async () => {
+        const res = await request(app).post('/api/water-suppliers').send({ name: 'X' });
+        expect(res.status).toBe(400);
+        expect(WaterSupplier.create).not.toHaveBeenCalled();
+    });
+
     describe('PUT /api/water-suppliers/:id', () => {
         it('updates an existing water supplier', async () => {
             const updated = { supplier_id: 1, name: 'Updated Supplier' };

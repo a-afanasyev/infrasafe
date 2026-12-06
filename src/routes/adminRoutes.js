@@ -18,6 +18,13 @@ const {
     validateWaterLineCreate,
     validateColdWaterSourceCreate,
     validateHeatSourceCreate,
+    // [S-INJ-4] PUT-двойники entity-маршрутов — под теми же схемами
+    validateBuildingUpdate,
+    validateControllerCreate,
+    validateTransformerUpdate,
+    validateWaterLineUpdate,
+    validateColdWaterSourceUpdate,
+    validateHeatSourceUpdate,
     // [C-3] один валидатор `ids` на все шесть batch-маршрутов
     validateBatchIds,
 } = require('../middleware/validators');
@@ -136,7 +143,7 @@ router.get('/buildings', adminController.getOptimizedBuildings);
 // CRUD операции для зданий
 router.post('/buildings', rateLimitStrict, adminController.createBuilding);
 router.get('/buildings/:id', validateIdParam, adminController.getBuildingById);
-router.put('/buildings/:id', rateLimitStrict, validateIdParam, adminController.updateBuilding);
+router.put('/buildings/:id', rateLimitStrict, validateIdParam, validateBuildingUpdate, adminController.updateBuilding);
 router.delete('/buildings/:id', rateLimitStrict, validateIdParam, adminController.deleteBuilding);
 
 /**
@@ -240,7 +247,7 @@ router.get('/controllers', adminController.getOptimizedControllers);
 // CRUD операции для контроллеров
 router.post('/controllers', rateLimitStrict, adminController.createController);
 router.get('/controllers/:id', validateIdParam, adminController.getControllerById);
-router.put('/controllers/:id', rateLimitStrict, validateIdParam, adminController.updateController);
+router.put('/controllers/:id', rateLimitStrict, validateIdParam, validateControllerCreate, adminController.updateController);
 router.delete('/controllers/:id', rateLimitStrict, validateIdParam, adminController.deleteController);
 
 /**
@@ -550,7 +557,7 @@ router.post('/transformers', rateLimitStrict, validateTransformerCreate, adminCo
  *         description: Трансформатор удален
  */
 router.get('/transformers/:id', validateIdParam, adminController.getTransformerById);
-router.put('/transformers/:id', rateLimitStrict, validateIdParam, adminController.updateTransformer);
+router.put('/transformers/:id', rateLimitStrict, validateIdParam, validateTransformerUpdate, adminController.updateTransformer);
 router.delete('/transformers/:id', rateLimitStrict, validateIdParam, adminController.deleteTransformer);
 
 /**
@@ -931,7 +938,7 @@ router.post('/water-lines', rateLimitStrict, validateWaterLineCreate, adminContr
  *         description: Линия водоснабжения удалена
  */
 router.get('/water-lines/:id', validateIdParam, adminController.getWaterLineById);
-router.put('/water-lines/:id', rateLimitStrict, validateIdParam, adminController.updateWaterLine);
+router.put('/water-lines/:id', rateLimitStrict, validateIdParam, validateWaterLineUpdate, adminController.updateWaterLine);
 router.delete('/water-lines/:id', rateLimitStrict, validateIdParam, adminController.deleteWaterLine);
 
 /**
@@ -969,7 +976,7 @@ router.post('/water-lines/batch', rateLimitStrict, validateBatchIds, adminContro
 router.get('/cold-water-sources', adminController.getOptimizedColdWaterSources);
 router.post('/cold-water-sources', rateLimitStrict, validateColdWaterSourceCreate, adminController.createColdWaterSource);
 router.get('/cold-water-sources/:id', validateStringIdParam(), adminController.getColdWaterSourceById);
-router.put('/cold-water-sources/:id', rateLimitStrict, validateStringIdParam(), adminController.updateColdWaterSource);
+router.put('/cold-water-sources/:id', rateLimitStrict, validateStringIdParam(), validateColdWaterSourceUpdate, adminController.updateColdWaterSource);
 router.delete('/cold-water-sources/:id', rateLimitStrict, validateStringIdParam(), adminController.deleteColdWaterSource);
 
 // ===============================================
@@ -979,7 +986,7 @@ router.delete('/cold-water-sources/:id', rateLimitStrict, validateStringIdParam(
 router.get('/heat-sources', adminController.getOptimizedHeatSources);
 router.post('/heat-sources', rateLimitStrict, validateHeatSourceCreate, adminController.createHeatSource);
 router.get('/heat-sources/:id', validateStringIdParam(), adminController.getHeatSourceById);
-router.put('/heat-sources/:id', rateLimitStrict, validateStringIdParam(), adminController.updateHeatSource);
+router.put('/heat-sources/:id', rateLimitStrict, validateStringIdParam(), validateHeatSourceUpdate, adminController.updateHeatSource);
 router.delete('/heat-sources/:id', rateLimitStrict, validateStringIdParam(), adminController.deleteHeatSource);
 
 module.exports = router;
