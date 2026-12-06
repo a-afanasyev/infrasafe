@@ -33,6 +33,7 @@
  * (строка уже чистая, вреда нет). Ничего чувствительного в argv не передаётся.
  */
 
+require('./cliStdio'); // [S-AUTH-6] первым: stdout — только результат
 const db = require('../config/database');
 const User = require('../models/User');
 const { issueAndUnlock, formatEnrollment } = require('./issue-2fa-enrollment');

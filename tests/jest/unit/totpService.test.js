@@ -502,7 +502,9 @@ describe('totpService — verifyCode', () => {
 
     test('throws "2FA is not enabled" when user has no secret', async () => {
         db.query.mockResolvedValue({ rows: [{ totp_enabled: false, totp_secret: null }] });
-        await expect(totpService.verifyCode(14, '111111')).rejects.toThrow('2FA is not enabled');
+        // Клиентская ошибка (вход админа без 2FA шлёт verify-2fa), а не 500.
+        await expect(totpService.verifyCode(14, '111111'))
+            .rejects.toMatchObject({ message: expect.stringContaining('2FA is not enabled'), statusCode: 400 });
     });
 });
 

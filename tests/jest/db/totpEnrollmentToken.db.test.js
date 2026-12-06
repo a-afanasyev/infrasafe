@@ -53,6 +53,7 @@ app.use(express.json());
 app.use((req, _res, next) => { req.tempUser = user; next(); });
 app.post('/setup', authController.setup2FA);
 app.post('/confirm', authController.confirm2FA);
+app.post('/verify', authController.verify2FA);
 app.use(errorHandler);
 
 const A = '203.0.113.10';
@@ -235,6 +236,8 @@ describe('[S-AUTH-6] выдача ключа сбрасывает начатую
         const issued = await issueAndUnlock('owner');
 
         expect(issued.user.was_locked_until).not.toBeNull();
+        // Отчёт CLI: сколько счётчиков снято (2FA учётной записи + ключ с A).
+        expect(issued.cleared).toEqual({ twoFaCounter: 1, enrollmentSources: 1 });
         expect((await row()).account_locked_until).toBeNull();
         expect(await twoFaMisses()).toBe(0);
         expect(await enrollMisses(A)).toBe(0);
@@ -248,6 +251,7 @@ describe('[S-AUTH-6] выдача ключа сбрасывает начатую
     test('незаблокированная учётная запись → was_locked_until = null', async () => {
         const issued = await issueAndUnlock('owner');
         expect(issued.user.was_locked_until).toBeNull();
+        expect(issued.cleared).toEqual({ twoFaCounter: 0, enrollmentSources: 0 });
     });
 });
 
@@ -269,5 +273,15 @@ describe('[S-AUTH-6] двойной confirm не стоит владельцу �
         await setup({ enrollmentToken: token });
         expect((await confirm({ code: '000000', enrollmentToken: token })).status).toBe(400);
         expect(await enrollMisses(A)).toBe(0);
+    });
+});
+
+describe('verify-2fa для учётной записи без включённой 2FA', () => {
+    test('→ 400 в каноническом конверте, не 500; промахов не прибавляет', async () => {
+        const res = await request(app).post('/verify').send({ code: '123456' });
+        expect(res.status).toBe(400);
+        expect(res.body).toMatchObject({ success: false, error: { status: 400 } });
+        expect(res.body.error.message).toMatch(/2FA is not enabled/);
+        expect(await twoFaMisses()).toBe(0);
     });
 });

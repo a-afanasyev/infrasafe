@@ -16,7 +16,9 @@
  * Ключ печатается в stdout один раз; в базе лежит только его SHA-256.
  */
 
+require('./cliStdio'); // [S-AUTH-6] первым: stdout — только ключ
 const db = require('../config/database');
+const User = require('../models/User');
 const totpService = require('../services/totpService');
 const authService = require('../services/authService');
 
@@ -29,14 +31,22 @@ const authService = require('../services/authService');
  */
 async function issueAndUnlock(username) {
     const issued = await totpService.issueEnrollmentToken(username);
-    if (issued) await authService.clearEnrollmentLocks(issued.user.user_id);
+    if (issued) issued.cleared = await authService.clearEnrollmentLocks(issued.user.user_id);
     return issued;
 }
 
+/**
+ * @returns {Promise<{issued:object|null, reason?:'not-found'|'2fa-enabled'}>}
+ *          reason — почему ключ не выдан (сравнение по username, как в выдаче)
+ */
 async function issueEnrollment(username) {
     await db.init();
     try {
-        return await issueAndUnlock(username);
+        const issued = await issueAndUnlock(username);
+        if (issued) return { issued };
+        const existing = await User.findByLogin(username);
+        const enabled = existing && existing.username === username && existing.totp_enabled;
+        return { issued: null, reason: enabled ? '2fa-enabled' : 'not-found' };
     } finally {
         await db.close();
     }
@@ -47,9 +57,13 @@ function formatEnrollment(issued) {
     const lock = issued.user.was_locked_until
         ? `Блокировка входа снята (действовала до ${new Date(issued.user.was_locked_until).toISOString()}).\n`
         : 'Учётная запись не была заблокирована.\n';
+    const { twoFaCounter = 0, enrollmentSources = 0 } = issued.cleared || {};
+    const counters = (twoFaCounter ? 'Счётчик промахов 2FA учётной записи снят.\n' : 'Промахов 2FA на учётной записи не было.\n') +
+        (enrollmentSources ? `Сняты счётчики промахов ключа с источников: ${enrollmentSources}.\n`
+            : 'Промахов ключа подключения ни с одного источника не было.\n');
     return `Ключ подключения 2FA для ${issued.user.username} (одноразовый, действует до ` +
         `${new Date(issued.expiresAt).toISOString()}):\n  ${issued.token}\n` +
-        lock +
+        lock + counters +
         'Начатая ранее настройка 2FA сброшена. Передайте ключ владельцу учётной записи: ' +
         'он вводит его на шаге настройки 2FA после входа по паролю.\n';
 }
@@ -62,12 +76,12 @@ async function main() {
         return;
     }
     try {
-        const issued = await issueEnrollment(username);
+        const { issued, reason } = await issueEnrollment(username);
         if (!issued) {
-            process.stderr.write(
-                `issue-2fa-enrollment: "${username}" не найден или 2FA уже включена ` +
-                '(сброс — node src/cli/reset-2fa.js). Ничего не изменено.\n'
-            );
+            process.stderr.write(reason === '2fa-enabled'
+                ? `issue-2fa-enrollment: у "${username}" 2FA уже включена — ключ не нужен. ` +
+                  `Потерян аутентификатор — сначала node src/cli/reset-2fa.js ${username} (он выдаст ключ сам). Ничего не изменено.\n`
+                : `issue-2fa-enrollment: пользователь "${username}" не найден (ищется по логину, не e-mail). Ничего не изменено.\n`);
             process.exit(1);
             return;
         }

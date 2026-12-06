@@ -925,10 +925,13 @@ class AuthService {
      * [S-AUTH-6] Выдача ключа оператором — она же разблокировка: снимает
      * счётчик промахов 2FA учётной записи и счётчики ключа со всех источников.
      * (`users.account_locked_until` снимает сам User.setEnrollmentToken.)
+     * @returns {Promise<{twoFaCounter:number, enrollmentSources:number}>} сколько
+     *          строк снято — для отчёта CLI
      */
     async clearEnrollmentLocks(userId) {
-        await AccountLockout.clearAttempts(twoFaLockoutKey(userId));
-        await AccountLockout.clearSourceAttempts(enrollmentSubject(userId));
+        const twoFaCounter = await AccountLockout.clearAttempts(twoFaLockoutKey(userId));
+        const enrollmentSources = await AccountLockout.clearSourceAttempts(enrollmentSubject(userId));
+        return { twoFaCounter: twoFaCounter || 0, enrollmentSources: enrollmentSources || 0 };
     }
 
     /** [N-03] Второй фактор пройден — счётчик промахов 2FA снимается. */

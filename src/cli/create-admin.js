@@ -32,6 +32,7 @@
  * from argv (argv is visible in `ps`/process listings).
  */
 
+require('./cliStdio'); // [S-AUTH-6] первым: stdout — только результат
 const readline = require('readline');
 
 const db = require('../config/database');

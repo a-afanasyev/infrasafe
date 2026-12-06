@@ -229,7 +229,8 @@ describe('[R2-24] clearAttempts', () => {
     });
 
     test('вызов на чистом состоянии безвреден', async () => {
-        await expect(AccountLockout.clearAttempts('never-seen')).resolves.toBeUndefined();
+        // Возвращает число снятых строк (S-AUTH-6: отчёт CLI выдачи ключа).
+        await expect(AccountLockout.clearAttempts('never-seen')).resolves.toBe(0);
     });
 });
 

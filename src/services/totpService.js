@@ -379,7 +379,9 @@ async function verifyCode(userId, code) {
 
     const user = state;
     if (!user.totp_enabled || !user.totp_secret) {
-        throw new Error('2FA is not enabled for this user');
+        // 400, не 500: так приходит verify-2fa от админа, которому положена
+        // настройка (requires2FASetup), — ошибка клиента, а не сервера.
+        throw createError('2FA is not enabled for this user', 400);
     }
 
     // [A-11] Ветка выбирается ПО ФОРМАТУ, до обращения к otplib. Прежний код

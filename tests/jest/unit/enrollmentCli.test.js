@@ -5,7 +5,7 @@
 // tests/jest/db/totpEnrollmentToken.db.test.js; здесь только проводка.
 
 jest.mock('../../../src/config/database', () => ({ init: jest.fn(), close: jest.fn() }));
-jest.mock('../../../src/models/User', () => ({ resetTotpByUsername: jest.fn() }));
+jest.mock('../../../src/models/User', () => ({ resetTotpByUsername: jest.fn(), findByLogin: jest.fn() }));
 jest.mock('../../../src/services/totpService', () => ({ issueEnrollmentToken: jest.fn() }));
 jest.mock('../../../src/services/authService', () => ({ clearEnrollmentLocks: jest.fn() }));
 
@@ -48,9 +48,33 @@ test('reset-2fa: сбой выдачи ключа — сброс всё равн
 
 test('issue-2fa-enrollment: выдаёт ключ, снимает блокировки и закрывает пул', async () => {
     totpService.issueEnrollmentToken.mockResolvedValue(ISSUED);
-    await expect(issueEnrollment('owner')).resolves.toBe(ISSUED);
+    authService.clearEnrollmentLocks.mockResolvedValue({ twoFaCounter: 1, enrollmentSources: 2 });
+    const { issued } = await issueEnrollment('owner');
+    expect(issued).toBe(ISSUED);
+    expect(issued.cleared).toEqual({ twoFaCounter: 1, enrollmentSources: 2 });
     expect(authService.clearEnrollmentLocks).toHaveBeenCalledWith(3);
     expect(db.close).toHaveBeenCalled();
+});
+
+test.each([
+    [null, 'not-found'],
+    [{ username: 'owner', totp_enabled: true }, '2fa-enabled'],
+    [{ username: 'owner', totp_enabled: false }, 'not-found'],
+    // найден по e-mail — выдача ищет по логину, значит «не найден»
+    [{ username: 'other', totp_enabled: true }, 'not-found'],
+])('issue-2fa-enrollment: не выдан → причина (%j → %s)', async (row, reason) => {
+    totpService.issueEnrollmentToken.mockResolvedValue(null);
+    User.findByLogin.mockResolvedValue(row);
+    await expect(issueEnrollment('owner')).resolves.toEqual({ issued: null, reason });
+});
+
+test('текст оператору: снятые счётчики 2FA и ключа', () => {
+    const text = formatEnrollment({ ...ISSUED, cleared: { twoFaCounter: 1, enrollmentSources: 3 } });
+    expect(text).toContain('Счётчик промахов 2FA учётной записи снят');
+    expect(text).toContain('с источников: 3');
+    const clean = formatEnrollment({ ...ISSUED, cleared: { twoFaCounter: 0, enrollmentSources: 0 } });
+    expect(clean).toContain('Промахов 2FA на учётной записи не было');
+    expect(clean).toContain('ни с одного источника не было');
 });
 
 test('текст оператору содержит ключ, срок и состояние блокировки', () => {
