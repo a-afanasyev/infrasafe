@@ -80,6 +80,13 @@ describe('totpService — encryption primitives', () => {
         expect(() => totpService.decrypt(flipped)).toThrow();
     });
 
+    // [S-INJ-7] Без authTagLength GCM принимает префикс настоящего тега (4–15
+    // байт) — подделка становится в 2^96 раз дешевле.
+    test.each([4, 8, 12, 15])('decrypt отвергает тег, усечённый до %i байт', (bytes) => {
+        const [iv, tag, ct] = totpService.encrypt('secret').split(':');
+        expect(() => totpService.decrypt(`${iv}:${tag.slice(0, bytes * 2)}:${ct}`)).toThrow();
+    });
+
     test('different encrypt() calls produce different IVs (non-deterministic)', () => {
         const a = totpService.encrypt('x');
         const b = totpService.encrypt('x');
