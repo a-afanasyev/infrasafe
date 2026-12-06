@@ -301,6 +301,16 @@ describe('Default-deny JWT middleware (src/routes/index.js)', () => {
             expect(res.body).toHaveProperty('message', 'Access token is missing');
         });
 
+        // [S-AUTH-9] /integration/* — не в allowlist; роль проверяет isAdmin
+        // (tests/jest/unit/integrationRoutesAdminOnly.test.js).
+        test.each([
+            '/api/integration/request-counts',
+            '/api/integration/building-requests/11111111-1111-4111-8111-111111111111',
+        ])('GET %s returns 401 when no Authorization header', async (path) => {
+            const res = await request(denyApp).get(path);
+            expect(res.status).toBe(401);
+        });
+
         test('POST /api/auth/logout returns 401 when no Authorization header (not in allowlist)', async () => {
             const res = await request(denyApp).post('/api/auth/logout').send({});
             expect(res.status).toBe(401);
