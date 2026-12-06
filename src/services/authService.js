@@ -119,7 +119,10 @@ class AuthService {
         this.maxLoginAttempts = 5;
         this.lockoutDuration = 15 * 60 * 1000; // 15 минут
 
-        // ARCH-102: circuit breaker for blacklist DB lookups — fail-open on DB outage
+        // ARCH-102: circuit breaker for blacklist DB lookups. [N-24] Ни сбой БД,
+        // ни открытый предохранитель (CIRCUIT_OPEN, fallback не задан) не дают
+        // «не в списке»: в production — отказ (fail-closed, 503), в dev/test и
+        // при AUTH_BLACKLIST_FAIL_OPEN=true — пропуск с warn. См. isTokenBlacklisted.
         this.blacklistBreaker = CircuitBreakerFactory.createDatabaseBreaker('BlacklistDB');
 
         // Periodic cleanup of expired blacklisted tokens (every hour)

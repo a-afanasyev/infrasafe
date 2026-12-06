@@ -1343,6 +1343,37 @@ describe('AuthService', () => {
             await expect(authService.isTokenBlacklisted('some-token')).resolves.toBe(false);
         });
 
+        // [N-24] Открытый предохранитель БД не подменяет ответ «не в списке»:
+        // fallback у него не передан, он бросает CIRCUIT_OPEN, и в production
+        // это такой же отказ проверки, как сбой самой БД. В dev — пропуск.
+        describe('[N-24] open BlacklistDB breaker', () => {
+            const breaker = authService.blacklistBreaker;
+            beforeEach(() => {
+                breaker.state = 'OPEN';
+                breaker.nextAttempt = Date.now() + 60_000;
+            });
+            afterEach(() => { breaker.reset(); });
+
+            test('fails CLOSED in production without touching the DB', async () => {
+                process.env.NODE_ENV = 'production';
+                delete process.env.AUTH_BLACKLIST_FAIL_OPEN;
+                cacheService.get.mockResolvedValue(null);
+
+                await expect(authService.isTokenBlacklisted('some-token')).rejects.toMatchObject({
+                    code: 'BLACKLIST_UNAVAILABLE'
+                });
+                expect(db.query).not.toHaveBeenCalled();
+            });
+
+            test('fails open outside production', async () => {
+                process.env.NODE_ENV = 'development';
+                cacheService.get.mockResolvedValue(null);
+
+                await expect(authService.isTokenBlacklisted('some-token')).resolves.toBe(false);
+                expect(db.query).not.toHaveBeenCalled();
+            });
+        });
+
         test('a real blacklist hit still returns true in production (not masked by the outage path)', async () => {
             process.env.NODE_ENV = 'production';
             delete process.env.AUTH_BLACKLIST_FAIL_OPEN;
