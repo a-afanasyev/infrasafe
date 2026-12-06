@@ -19,7 +19,11 @@ below for the one-time cutover (host-build remains the break-glass path).
     `schema_migrations`; the demo seed `02_seed_data.sql` is NOT mounted); `migrate up` then
     applies 018+. Until N-02 this overlay swapped the legacy `database.sql` for a hand-made
     concatenation `.deploy/profk-initdb.sql` — same resulting schema (checked with
-    `scripts/schema-fingerprint.sh`), plus the demo data.
+    `scripts/schema-fingerprint.sh`), plus the demo data. **One-time at the N-02 rollout:**
+    the running postgres container still mounts `.deploy/profk-initdb.sql` — do NOT delete that
+    file until postgres is recreated (`up -d --no-deps postgres`, after a backup, in the same
+    window as the update; Check D flags postgres config drift until then). See
+    `docs/PRODUCTION-DEPLOYMENT.md`, «Разовый шаг выкатки N-02».
   - `nginx`: points `command` + `healthcheck` at `nginx.profk.conf` and mounts the host
     `/etc/letsencrypt/{live,archive}/profk.uz` lineage **directories** at the same paths; `nginx.profk.conf` reads
     `/etc/letsencrypt/live/profk.uz/*.pem` (Q-12 — see "Certificate renewal" below).

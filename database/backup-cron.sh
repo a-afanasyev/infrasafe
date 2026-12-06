@@ -48,8 +48,10 @@
 #
 # Exit codes:
 #   0  success
-#   1  config error (missing required env)
-#   2  pg_dump / pg_dumpall failure, or an incomplete dump
+#   1  config error (missing required env, invalid DB_NAME, no flock)
+#   2  pg_dump failure or incomplete dump (nothing written); or pg_dumpall
+#      failure — then the database dump is still kept, uploaded and retained,
+#      and the run exits 2 at the very end
 #   3  gzip failure
 #   4  off-host upload failure (local dump is preserved)
 #   5  retention sweep failure (non-fatal — logged, exit 0 still)
@@ -89,6 +91,12 @@ fi
 : "${SCP_TARGET:=}"
 : "${POSTGRES_CONTAINER:=}"
 
+# Имя базы уходит в argv pg_dump; тот же шаблон, что у backup-database.sh.
+if ! [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]]; then
+    echo "backup-cron: invalid DB_NAME (want ^[A-Za-z0-9_]+\$)" >&2
+    exit 1
+fi
+
 if [[ -z "$POSTGRES_CONTAINER" ]]; then
     : "${DB_USER:?DB_USER is required — refusing to fall back to a hardcoded value}"
     : "${PGPASSWORD:?PGPASSWORD is required — pass via env, not on the command line}"
@@ -126,29 +134,37 @@ else
 fi
 
 # dump_to <final-path> <completion-marker> <tool> <args...> — dump through gzip
-# into <final>.partial and rename only a complete dump. Fails loudly (exit 2):
-# a backup job that "succeeds" with an empty or truncated file is worse than one
-# that fails.
+# into <final>.partial and rename only a complete dump. Returns 1 (and leaves no
+# file) on any failure; the caller turns that into exit 2 — a backup job that
+# "succeeds" with an empty or truncated file is worse than one that fails.
 dump_to() {
     local final="$1" marker="$2" tmp="$1.partial"; shift 2
     if ! pg_client "$@" | gzip -9 > "$tmp"; then
         log "ERROR: $1 failed (role ${PG_ROLE}) — no file written"
-        rm -f "$tmp"; exit 2
+        rm -f "$tmp"; return 1
     fi
     if [[ "$(gzip -dc "$tmp" | tail -n 5)" != *"$marker"* ]]; then
         log "ERROR: $1 output is incomplete (no '${marker}' marker) — refusing to finalize"
-        rm -f "$tmp"; exit 2
+        rm -f "$tmp"; return 1
     fi
     mv "$tmp" "$final"
 }
 
 log "Starting pg_dump as ${PG_ROLE} → ${out}"
 dump_to "$out" 'PostgreSQL database dump complete' \
-    pg_dump --dbname="$DB_NAME" --clean --if-exists --no-owner
-# After the database dump: if only this step fails, the run still exits 2, but
-# the (usable) database dump stays.
-dump_to "$globals_out" 'PostgreSQL database cluster dump complete' pg_dumpall --globals-only
-log "Local dump finalized: $(du -h "$out" | cut -f1) (+ globals $(du -h "$globals_out" | cut -f1))"
+    pg_dump --dbname="$DB_NAME" --clean --if-exists --no-owner || exit 2
+upload_files=("$out")
+# Роли — после дампа базы и НЕ смертельно до конца прогона: дамп базы годен и
+# без них (роли создаёт init), поэтому он всё равно уезжает off-host и
+# retention отрабатывает; провал отражается итоговым кодом 2.
+final_rc=0
+if dump_to "$globals_out" 'PostgreSQL database cluster dump complete' pg_dumpall --globals-only; then
+    upload_files=("$globals_out" "$out")
+    log "Local dump finalized: $(du -h "$out" | cut -f1) (+ globals $(du -h "$globals_out" | cut -f1))"
+else
+    final_rc=2
+    log "Local dump finalized: $(du -h "$out" | cut -f1) — WITHOUT globals, run will exit 2"
+fi
 
 # ---- Off-host upload -------------------------------------------------------
 
@@ -156,8 +172,11 @@ uploaded=false
 
 if [[ -n "$S3_BUCKET" ]]; then
     log "Uploading to ${S3_BUCKET}"
-    if aws s3 cp "$globals_out" "${S3_BUCKET}/" --only-show-errors \
-       && aws s3 cp "$out" "${S3_BUCKET}/" --only-show-errors; then
+    s3_ok=true
+    for f in "${upload_files[@]}"; do
+        aws s3 cp "$f" "${S3_BUCKET}/" --only-show-errors || { s3_ok=false; break; }
+    done
+    if $s3_ok; then
         uploaded=true
         log "S3 upload OK"
     else
@@ -168,7 +187,7 @@ fi
 
 if [[ -n "$SCP_TARGET" ]]; then
     log "Uploading via scp to ${SCP_TARGET}"
-    if scp -q -o BatchMode=yes "$globals_out" "$out" "${SCP_TARGET}/"; then
+    if scp -q -o BatchMode=yes "${upload_files[@]}" "${SCP_TARGET}/"; then
         uploaded=true
         log "scp upload OK"
     else
@@ -185,12 +204,18 @@ fi
 
 if [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] && [[ "$RETENTION_DAYS" -gt 0 ]]; then
     log "Pruning local backups older than ${RETENTION_DAYS} days"
-    if ! find "$BACKUP_LOCAL_DIR" -maxdepth 1 \( -name 'infrasafe_*.sql.gz' -o -name 'infrasafe-globals_*.sql.gz' \) \
+    # *.partial — остатки прогона, убитого посреди дампа (SIGKILL/OOM, trap не сработал).
+    if ! find "$BACKUP_LOCAL_DIR" -maxdepth 1 \( -name 'infrasafe_*.sql.gz' -o -name 'infrasafe-globals_*.sql.gz' \
+            -o -name 'infrasafe_*.sql.gz.partial' -o -name 'infrasafe-globals_*.sql.gz.partial' \) \
             -type f -mtime "+${RETENTION_DAYS}" -delete; then
         log "WARNING: retention sweep returned non-zero — review manually"
         # Don't fail the run on retention errors; the backup itself is fine.
     fi
 fi
 
+if [[ "$final_rc" -ne 0 ]]; then
+    log "ERROR: backup finished WITHOUT the globals file (database dump kept, uploaded and retained) — exit ${final_rc}"
+    exit "$final_rc"
+fi
 log "Backup complete"
 exit 0

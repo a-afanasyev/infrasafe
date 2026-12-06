@@ -430,8 +430,8 @@ constraint	water_lines	water_lines_status_check	CHECK (((status IS NULL) OR ((st
 constraint	water_measurement_points	water_measurement_points_building_id_fkey	FOREIGN KEY (building_id) REFERENCES buildings(building_id) ON DELETE CASCADE
 constraint	water_measurement_points	water_measurement_points_pkey	PRIMARY KEY (point_id)
 constraint	water_suppliers	water_suppliers_pkey	PRIMARY KEY (supplier_id)
-default-grant	infrasafe_app	S	SELECT,USAGE
-default-grant	infrasafe_app	r	DELETE,INSERT,SELECT,UPDATE
+default-grant	infrasafe_app	S	infrasafe_runtime	SELECT,USAGE
+default-grant	infrasafe_app	r	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 extension	plpgsql	1.0
 extension	postgis	3.7.0
 extension	postgis_topology	3.7.0
@@ -446,68 +446,79 @@ function	update_line_geom_from_path()	f7cea115178e47c99ef038a2fcde4ab4
 function	update_transformers_geom()	b1230dd09b5da79ba8eac59ba475b282
 function	update_updated_at_column()	810c9eabc28970c509327abd4496fc67
 function	update_water_lines_geom_from_coordinates()	d7f9fa188ef01d3bc22e114c5c68e636
-grant	account_lockout	DELETE,INSERT,SELECT,UPDATE
-grant	alert_request_map	DELETE,INSERT,SELECT,UPDATE
-grant	alert_request_map_id_seq	SELECT,USAGE
-grant	alert_rule_changes	INSERT,SELECT
-grant	alert_rule_changes_id_seq	SELECT,USAGE
-grant	alert_rules	DELETE,INSERT,SELECT,UPDATE
-grant	alert_rules_id_seq	SELECT,USAGE
-grant	alert_suppressions	DELETE,INSERT,SELECT,UPDATE
-grant	alert_suppressions_id_seq	SELECT,USAGE
-grant	alert_verifications	DELETE,INSERT,SELECT,UPDATE
-grant	alert_verifications_id_seq	SELECT,USAGE
-grant	analytics_history	DELETE,INSERT,SELECT,UPDATE
-grant	analytics_history_current	DELETE,INSERT,SELECT,UPDATE
-grant	analytics_history_id_seq	SELECT,USAGE
-grant	analytics_history_prev	DELETE,INSERT,SELECT,UPDATE
-grant	archive_daily_analytics()	EXECUTE
-grant	buildings	DELETE,INSERT,SELECT,UPDATE
-grant	buildings_building_id_seq	SELECT,USAGE
-grant	cold_water_sources	DELETE,INSERT,SELECT,UPDATE
-grant	controllers	DELETE,INSERT,SELECT,UPDATE
-grant	controllers_controller_id_seq	SELECT,USAGE
-grant	convert_line_endpoints_to_path()	EXECUTE
-grant	heat_sources	DELETE,INSERT,SELECT,UPDATE
-grant	infrastructure_alerts	DELETE,INSERT,SELECT,UPDATE
-grant	infrastructure_alerts_alert_id_seq	SELECT,USAGE
-grant	integration_config	DELETE,INSERT,SELECT,UPDATE
-grant	integration_log	DELETE,INSERT,SELECT,UPDATE
-grant	integration_log_id_seq	SELECT,USAGE
-grant	lines	DELETE,INSERT,SELECT,UPDATE
-grant	lines_line_id_seq	SELECT,USAGE
-grant	logs	DELETE,INSERT,SELECT,UPDATE
-grant	logs_log_id_seq	SELECT,USAGE
-grant	metrics	DELETE,INSERT,SELECT,UPDATE
-grant	metrics_metric_id_seq	SELECT,USAGE
-grant	mv_transformer_load_realtime	DELETE,INSERT,SELECT,UPDATE
-grant	refresh_mv_transformer_load()	EXECUTE
-grant	refresh_tokens	DELETE,INSERT,SELECT,UPDATE
-grant	refresh_tokens_token_id_seq	SELECT,USAGE
-grant	refresh_transformer_analytics()	EXECUTE
-grant	schema public	USAGE
-grant	token_blacklist	DELETE,INSERT,SELECT,UPDATE
-grant	token_blacklist_id_seq	SELECT,USAGE
-grant	transformers	DELETE,INSERT,SELECT,UPDATE
-grant	transformers_transformer_id_seq	SELECT,USAGE
-grant	uk_outbox	DELETE,INSERT,SELECT,UPDATE
-grant	uk_outbox_id_seq	SELECT,USAGE
-grant	uk_requests	DELETE,INSERT,SELECT,UPDATE
-grant	uk_requests_id_seq	SELECT,USAGE
-grant	update_controller_heartbeat()	EXECUTE
-grant	update_geom_on_coordinates_change()	EXECUTE
-grant	update_line_geom_from_path()	EXECUTE
-grant	update_transformers_geom()	EXECUTE
-grant	update_updated_at_column()	EXECUTE
-grant	update_water_lines_geom_from_coordinates()	EXECUTE
-grant	users	DELETE,INSERT,SELECT,UPDATE
-grant	users_user_id_seq	SELECT,USAGE
-grant	water_lines	DELETE,INSERT,SELECT,UPDATE
-grant	water_lines_line_id_seq	SELECT,USAGE
-grant	water_measurement_points	DELETE,INSERT,SELECT,UPDATE
-grant	water_measurement_points_point_id_seq	SELECT,USAGE
-grant	water_suppliers	DELETE,INSERT,SELECT,UPDATE
-grant	water_suppliers_supplier_id_seq	SELECT,USAGE
+grant	account_lockout	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_request_map	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_request_map_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_rule_changes	infrasafe_runtime	INSERT,SELECT
+grant	alert_rule_changes_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_rules	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_rules_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_suppressions	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_suppressions_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_verifications	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_verifications_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	analytics_history	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	analytics_history_current	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	analytics_history_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	analytics_history_prev	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	archive_daily_analytics()	PUBLIC	EXECUTE
+grant	archive_daily_analytics()	infrasafe_runtime	EXECUTE
+grant	buildings	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	buildings_building_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	cold_water_sources	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	controllers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	controllers_controller_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	convert_line_endpoints_to_path()	PUBLIC	EXECUTE
+grant	convert_line_endpoints_to_path()	infrasafe_runtime	EXECUTE
+grant	find_nearest_buildings_to_transformer(transformer_id_param integer, radius_meters integer, limit_count integer)	PUBLIC	EXECUTE
+grant	heat_sources	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	infrastructure_alerts	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	infrastructure_alerts_alert_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	integration_config	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	integration_log	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	integration_log_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	lines	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	lines_line_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	logs	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	logs_log_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	metrics	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	metrics_metric_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	mv_transformer_load_realtime	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	refresh_mv_transformer_load()	infrasafe_runtime	EXECUTE
+grant	refresh_tokens	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	refresh_tokens_token_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	refresh_transformer_analytics()	PUBLIC	EXECUTE
+grant	refresh_transformer_analytics()	infrasafe_runtime	EXECUTE
+grant	schema public	PUBLIC	USAGE
+grant	schema public	infrasafe_runtime	USAGE
+grant	token_blacklist	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	token_blacklist_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	transformers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	transformers_transformer_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	uk_outbox	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	uk_outbox_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	uk_requests	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	uk_requests_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	update_controller_heartbeat()	PUBLIC	EXECUTE
+grant	update_controller_heartbeat()	infrasafe_runtime	EXECUTE
+grant	update_geom_on_coordinates_change()	PUBLIC	EXECUTE
+grant	update_geom_on_coordinates_change()	infrasafe_runtime	EXECUTE
+grant	update_line_geom_from_path()	PUBLIC	EXECUTE
+grant	update_line_geom_from_path()	infrasafe_runtime	EXECUTE
+grant	update_transformers_geom()	PUBLIC	EXECUTE
+grant	update_transformers_geom()	infrasafe_runtime	EXECUTE
+grant	update_updated_at_column()	PUBLIC	EXECUTE
+grant	update_updated_at_column()	infrasafe_runtime	EXECUTE
+grant	update_water_lines_geom_from_coordinates()	PUBLIC	EXECUTE
+grant	update_water_lines_geom_from_coordinates()	infrasafe_runtime	EXECUTE
+grant	users	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	users_user_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_lines	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_lines_line_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_measurement_points	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_measurement_points_point_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_suppliers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_suppliers_supplier_id_seq	infrasafe_runtime	SELECT,USAGE
 index	CREATE INDEX analytics_history_current_analysis_date_idx ON public.analytics_history_current USING btree (analysis_date)
 index	CREATE INDEX analytics_history_current_analysis_type_idx ON public.analytics_history_current USING btree (analysis_type)
 index	CREATE INDEX analytics_history_current_infrastructure_id_infrastructure__idx ON public.analytics_history_current USING btree (infrastructure_id, infrastructure_type)

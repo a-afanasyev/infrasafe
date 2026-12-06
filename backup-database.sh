@@ -42,7 +42,11 @@ echo "================================================="
 if [ -z "${DB_NAME:-}" ]; then
     for ENV_FILE in ".env.prod" ".env"; do
         [ -f "$ENV_FILE" ] || continue
-        DB_NAME="$(sed -n 's/^DB_NAME=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'\r")"
+        # `DB_NAME=x`, `  DB_NAME=x`, `export DB_NAME="x"` — последнее
+        # присваивание; всё прочее (комментарий в строке, пробел в значении)
+        # не пройдёт проверку ниже и остановит скрипт, а не подменится на умолчание.
+        DB_NAME="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DB_NAME=//p' "$ENV_FILE" \
+                   | tail -n 1 | tr -d "\"'\r" | sed 's/[[:space:]]*$//')"
         echo "  DB_NAME из $ENV_FILE"
         break
     done

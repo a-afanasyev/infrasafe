@@ -31,7 +31,7 @@ describe('SEC-16 — backup-database.sh credential hygiene', () => {
     test('[Q-30] env-файл не исполняется как shell', () => {
         const code = content.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
         expect(code).not.toMatch(/(^|;)\s*(set -a|\.|source)\s/m);
-        expect(code).toMatch(/s\/\^DB_NAME=\/\/p/);
+        expect(code).toMatch(/DB_NAME=\/\/p/);
     });
 
     test('[Q-30] пароль базы скрипт не читает и никуда не передаёт', () => {

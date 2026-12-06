@@ -68,6 +68,16 @@ describe('[Q-13] compose-drift-check.sh — Check D (config drift)', () => {
         expect(d).toMatch(/d_drift=1/);
         expect(d).toMatch(/\n\s*drift=1/);
     });
+
+    // [N-02] database.sql удалён, а запущенный postgres его монтирует: до
+    // пересоздания контейнер работает, следующий старт падает («not a
+    // directory»), dockerd создаёт на месте файла каталог. Воспроизведено вживую.
+    test('исчезнувший источник bind-mount запущенного контейнера — дрейф', () => {
+        const d = drift.slice(drift.indexOf('Check D: config drift'));
+        expect(d).toMatch(/\{\{if eq \.Type "bind"\}\}\{\{println \.Source\}\}/);
+        expect(d).toMatch(/\[ ! -e "\$src" \]/);
+        expect(d).toMatch(/BIND SOURCE MISSING[\s\S]*?d_drift=1/);
+    });
 });
 
 describe('[Q-31] поставка', () => {

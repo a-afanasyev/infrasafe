@@ -263,6 +263,19 @@ while read -r svc declared_hash; do
       "$svc" "$cname" "${COMPOSE_F[*]}" "$svc"
     d_drift=1
   fi
+  # [N-02] Bind-mount, чей источник исчез с хоста (файл удалён git pull'ом):
+  # контейнер работает, но следующий старт — ребут, обновление docker, падение
+  # с restart: unless-stopped — отказывает («not a directory»), а dockerd
+  # создаёт на месте файла пустой каталог. Чинится тем же пересозданием.
+  missing=""
+  while IFS= read -r src; do
+    if [ -n "$src" ] && [ ! -e "$src" ]; then missing="$missing $src"; fi
+  done < <(docker inspect "$cname" --format '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' 2>/dev/null || true)
+  if [ -n "$missing" ]; then
+    printf '  ✗ %s (%s): BIND SOURCE MISSING:%s — the NEXT restart of this container will fail; recreate it now (after a backup) → docker compose %s up -d --no-deps %s\n' \
+      "$svc" "$cname" "$missing" "${COMPOSE_F[*]}" "$svc"
+    d_drift=1
+  fi
 done <<< "$hashes"
 
 if [ "$d_drift" -eq 0 ]; then

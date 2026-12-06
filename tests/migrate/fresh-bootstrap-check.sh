@@ -20,6 +20,9 @@
 # дерево) — закоммитьте миграцию, потом `--update`.
 #
 # Проекты compose одноразовые и уникальные (-p), том удаляется в конце.
+# Нужны docker (compose v2), node, git и GNU-утилиты, которыми пользуется
+# database/backup-cron.sh: flock (util-linux) и GNU date. На CI (ubuntu) они
+# есть; на macOS — поставить util-linux/coreutils или гонять в Linux-контейнере.
 
 set -Eeuo pipefail
 
@@ -147,6 +150,23 @@ rc=0; backup "$WORK/bad1" POSTGRES_CONTAINER="$TAG-no-such-container" || rc=$?
 [ "$rc" -eq 2 ] && [ -z "$(ls -A "$WORK/bad1" 2>/dev/null)" ] && pass "missing container → exit 2, no file" || fail "missing container: exit $rc, files: $(ls -A "$WORK/bad1" 2>/dev/null)"
 rc=0; backup "$WORK/bad2" POSTGRES_CONTAINER="$CA" DB_NAME=no_such_db || rc=$?
 [ "$rc" -eq 2 ] && [ -z "$(ls -A "$WORK/bad2" 2>/dev/null)" ] && pass "missing database → exit 2, no file" || fail "missing database: exit $rc, files: $(ls -A "$WORK/bad2" 2>/dev/null)"
+rc=0; backup "$WORK/bad3" POSTGRES_CONTAINER="$CA" 'DB_NAME=x;y' || rc=$?
+[ "$rc" -eq 1 ] && [ -z "$(ls -A "$WORK/bad3" 2>/dev/null)" ] && pass "invalid DB_NAME → exit 1, no file" || fail "invalid DB_NAME: exit $rc"
+
+# pg_dumpall отказывает (так бывает с несуперпользователем в TCP-режиме): дамп
+# базы обязан всё равно уехать off-host и пройти retention, а прогон — выйти 2.
+# Отказ имитирует обёртка над docker; off-host — локальный каталог через scp.
+mkdir -p "$WORK/shim" "$WORK/offhost" "$WORK/gfail"
+real_docker="$(command -v docker)"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = pg_dumpall ] && { echo "shim: pg_dumpall refused" >&2; exit 1; }; done\nexec %q "$@"\n' "$real_docker" > "$WORK/shim/docker"
+chmod +x "$WORK/shim/docker"
+touch -t 202001010000 "$WORK/gfail/infrasafe_20200101T000000Z.sql.gz" "$WORK/gfail/infrasafe_20200101T000000Z.sql.gz.partial"
+rc=0; backup "$WORK/gfail" PATH="$WORK/shim:$PATH" POSTGRES_CONTAINER="$CA" SCP_TARGET="$WORK/offhost" || rc=$?
+[ "$rc" -eq 2 ] && pass "globals failure → exit 2 at the end" || fail "globals failure: exit $rc (want 2)"
+ls "$WORK"/offhost/infrasafe_2*.sql.gz >/dev/null 2>&1 && [ -z "$(ls "$WORK"/offhost/infrasafe-globals_* 2>/dev/null)" ] \
+    && pass "database dump still uploaded off-host (without globals)" || fail "off-host after globals failure: $(ls -A "$WORK/offhost")"
+[ ! -e "$WORK/gfail/infrasafe_20200101T000000Z.sql.gz" ] && [ ! -e "$WORK/gfail/infrasafe_20200101T000000Z.sql.gz.partial" ] \
+    && pass "retention ran: old dump and stale .partial removed" || fail "retention skipped: $(ls -A "$WORK/gfail")"
 
 # backup-database.sh — the manual wrapper: finds the container through its own compose.
 rc=0; COMPOSE_PROJECT_NAME="$PA" BACKUP_LOCAL_DIR="$WORK/manual" BACKUP_LOCKFILE="$WORK/lock" \
@@ -158,6 +178,9 @@ rc=0; COMPOSE_PROJECT_NAME="$PA" BACKUP_LOCAL_DIR="$WORK/manual" BACKUP_LOCKFILE
 info "4) restore into a second fresh database B"
 CB="$(bootstrap "$PB")"
 [ -n "$CB" ] && pass "postgres B up (fresh, migrated)" || { fail "postgres B not up"; exit 1; }
+# Тот же предохранитель, что в docs/backup-setup: в чистой базе нет пользователей.
+n="$(psql_in "$CB" infrasafe -tA -c 'SELECT count(*) FROM users')"
+[ "$n" = 0 ] && pass "restore target is a fresh database (0 users)" || { fail "restore target has $n users — refusing to drop"; exit 1; }
 psql_in "$CB" postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE infrasafe WITH (FORCE)' -c 'CREATE DATABASE infrasafe'
 # Роли, созданные bootstrap'ом B, уже есть: «role already exists» на CREATE ROLE
 # ожидаемы, ALTER ROLE после них применяет атрибуты и пароли из бэкапа.

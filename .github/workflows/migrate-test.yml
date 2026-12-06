@@ -24,6 +24,7 @@ on:
       - '.github/workflows/migrate-test.yml'
       # [N-02] fresh-bootstrap check: prod compose initdb, schema reference, backup scripts
       - 'docker-compose.unified.yml'
+      - 'docker-compose.profk.yml'
       - 'database/schema-reference.txt'
       - 'scripts/schema-fingerprint.sh'
       - 'database/backup-cron.sh'
@@ -39,6 +40,7 @@ on:
       - '.github/workflows/migrate-test.yml'
       # [N-02] fresh-bootstrap check: prod compose initdb, schema reference, backup scripts
       - 'docker-compose.unified.yml'
+      - 'docker-compose.profk.yml'
       - 'database/schema-reference.txt'
       - 'scripts/schema-fingerprint.sh'
       - 'database/backup-cron.sh'
