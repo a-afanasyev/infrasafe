@@ -27,7 +27,6 @@ describe('XSS Protection Tests', () => {
             );
             
             expect(content).toContain('setSecureText');
-            expect(content).toContain('setSecureHTML');
             expect(content).toContain('escapeHTML');
         });
         
@@ -138,9 +137,9 @@ describe('XSS Protection Tests', () => {
             expect(content).toContain('X-XSS-Protection');
         });
         
-        test('nginx.conf should have CSP headers', () => {
+        test('nginx.production.conf should have CSP headers', () => {
             const content = fs.readFileSync(
-                path.join(__dirname, '../../../nginx.conf'),
+                path.join(__dirname, '../../../nginx-config/nginx.production.conf'), // [Q-32] корневой nginx.conf удалён
                 'utf8'
             );
             
@@ -152,7 +151,7 @@ describe('XSS Protection Tests', () => {
         
         test('CSP should restrict script sources', () => {
             const content = fs.readFileSync(
-                path.join(__dirname, '../../../nginx.conf'),
+                path.join(__dirname, '../../../nginx-config/nginx.production.conf'), // [Q-32] корневой nginx.conf удалён
                 'utf8'
             );
             
@@ -162,7 +161,7 @@ describe('XSS Protection Tests', () => {
         
         test('CSP should prevent framing attacks', () => {
             const content = fs.readFileSync(
-                path.join(__dirname, '../../../nginx.conf'),
+                path.join(__dirname, '../../../nginx-config/nginx.production.conf'), // [Q-32] корневой nginx.conf удалён
                 'utf8'
             );
             

@@ -80,7 +80,7 @@ incoming InfraSafe signatures during the rotation window.
 
 ```bash
 # On operator workstation:
-age -d -i ~/.infrasafe-secrets/uk-secret-exchange.key uk-webhook-secret.age
+age -d -i <secrets dir>/uk-secret-exchange.key uk-webhook-secret.age
 # → prints decrypted value to stdout
 ```
 

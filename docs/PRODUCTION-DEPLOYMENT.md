@@ -96,7 +96,7 @@ cat docker-compose.unified.yml
 docker-compose -f docker-compose.prod.yml stop frontend app
 
 # Или если используете unified:
-docker-compose -f docker-compose.unified.yml stop frontend app nginx
+docker-compose -f docker-compose.unified.yml stop app nginx
 ```
 
 ### 5. Пересборка образов
@@ -106,7 +106,7 @@ docker-compose -f docker-compose.unified.yml stop frontend app nginx
 docker-compose -f docker-compose.prod.yml build --no-cache frontend app
 
 # Или для unified:
-docker-compose -f docker-compose.unified.yml build --no-cache frontend app
+docker-compose -f docker-compose.unified.yml build --no-cache app
 ```
 
 ### 6. Запуск обновленных контейнеров
@@ -116,7 +116,7 @@ docker-compose -f docker-compose.unified.yml build --no-cache frontend app
 docker-compose -f docker-compose.prod.yml up -d frontend app
 
 # Или для unified:
-docker-compose -f docker-compose.unified.yml up -d frontend app nginx
+docker-compose -f docker-compose.unified.yml up -d app nginx
 ```
 
 #### REQUIRED для unified-деплоя (B-027): пересборка + проверка frontend-бандлов

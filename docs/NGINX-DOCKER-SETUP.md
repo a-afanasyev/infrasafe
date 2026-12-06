@@ -2,11 +2,11 @@
 
 ## 📁 Расположение конфигурации
 
-Конфигурация Nginx должна находиться в директории `~/nginx-docker/` на хосте.
+Конфигурация Nginx должна находиться в директории `<каталог конфига nginx>/` на хосте.
 
 ### Структура:
 ```
-~/nginx-docker/
+<каталог конфига nginx>/
 ├── nginx.production.conf  # Основная конфигурация
 └── README.md              # Документация
 ```
@@ -15,7 +15,7 @@
 
 Если возникает ошибка:
 ```
-error mounting "/home/infrasafe/nginx-docker/nginx.production.conf" to rootfs
+error mounting "<каталог конфига nginx>/nginx.production.conf" to rootfs
 ```
 
 ### Причины:
@@ -32,19 +32,19 @@ error mounting "/home/infrasafe/nginx-docker/nginx.production.conf" to rootfs
 Если `${HOME}` не работает, замените в `docker-compose.unified.yml`:
 ```yaml
 volumes:
-  - /home/infrasafe/nginx-docker/nginx.production.conf:/etc/nginx/nginx.conf:ro
+  - <каталог конфига nginx>/nginx.production.conf:/etc/nginx/nginx.conf:ro
 ```
 
 #### Вариант 3: Проверить существование файла
 ```bash
 # Проверка существования файла
-ls -la ~/nginx-docker/nginx.production.conf
+ls -la <каталог конфига nginx>/nginx.production.conf
 
 # Если файл не существует, скопируйте его
-cp nginx.production.conf ~/nginx-docker/nginx.production.conf
+cp nginx.production.conf <каталог конфига nginx>/nginx.production.conf
 
 # Проверка прав доступа
-chmod 644 ~/nginx-docker/nginx.production.conf
+chmod 644 <каталог конфига nginx>/nginx.production.conf
 ```
 
 ## 🔍 Диагностика
@@ -52,13 +52,13 @@ chmod 644 ~/nginx-docker/nginx.production.conf
 ### Проверка перед запуском:
 ```bash
 # 1. Проверить существование файла
-test -f ~/nginx-docker/nginx.production.conf && echo "OK" || echo "Файл не найден"
+test -f <каталог конфига nginx>/nginx.production.conf && echo "OK" || echo "Файл не найден"
 
 # 2. Проверить права доступа
-ls -l ~/nginx-docker/nginx.production.conf
+ls -l <каталог конфига nginx>/nginx.production.conf
 
 # 3. Проверить синтаксис конфигурации
-docker run --rm -v ~/nginx-docker/nginx.production.conf:/etc/nginx/nginx.conf:ro nginx:alpine nginx -t
+docker run --rm -v <каталог конфига nginx>/nginx.production.conf:/etc/nginx/nginx.conf:ro nginx:alpine nginx -t
 ```
 
 ## 🚀 Запуск

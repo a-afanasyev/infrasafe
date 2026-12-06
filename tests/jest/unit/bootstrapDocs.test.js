@@ -90,3 +90,21 @@ describe('[A-15] инструкция подъёма с нуля не теряе
         expect(README).not.toMatch(/docker compose -f docker-compose\.unified\.yml up/);
     });
 });
+
+describe('[N-48] database/migrations/README.md', () => {
+    const MIGRATIONS_README = fs.readFileSync(path.join(ROOT, 'database/migrations/README.md'), 'utf8');
+
+    test('таблица «Список миграций» — сплошная и называет каждую миграцию каталога', () => {
+        const section = MIGRATIONS_README.split('## Список миграций')[1].split('\n## ')[0];
+        // Пустая строка внутри таблицы рвёт её: строки ниже markdown не рисует.
+        const table = section.trim().split('\n');
+        table.forEach((line) => expect(line).toMatch(/^\|/));
+        const files = fs.readdirSync(path.join(ROOT, 'database/migrations'))
+            .filter((f) => /^\d{3}_.*\.sql$/.test(f));
+        files.forEach((f) => expect([f, table.some((l) => l.includes(`\`${f}\``))]).toEqual([f, true]));
+    });
+
+    test('init не называется «полной схемой»', () => {
+        expect(MIGRATIONS_README).not.toMatch(/Полная схема/i);
+    });
+});

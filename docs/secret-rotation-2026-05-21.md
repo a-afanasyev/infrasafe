@@ -53,9 +53,9 @@ history (`history -c` after).
 1. **Coordinate** with the UK bot operator. Hand them the new secret
    via a confidential channel (1Password share, Signal disappearing
    message, etc — not Slack).
-2. On prod (`95.46.96.105:32323`):
+2. On prod (`infrasafe.uz`):
    ```bash
-   cd ~/infrasafe
+   cd <checkout>
    cp .env.prod .env.prod.bak.$(date +%Y%m%d%H%M%S)
    # edit .env.prod — replace UK_WEBHOOK_SECRET value
    $EDITOR .env.prod

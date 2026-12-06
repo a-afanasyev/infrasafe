@@ -83,7 +83,7 @@ Delete:
 
 - [ ] **Step 3: Удалить все закомментированные сервисы (строки 67-157)**
 
-Удалить блоки: Mosquitto, InfluxDB, Grafana, Node-RED, WireGuard (строки 67-157 целиком). Эти сервисы содержат реальный IP-адрес сервера `95.46.96.105` и загрязняют файл.
+Удалить блоки: Mosquitto, InfluxDB, Grafana, Node-RED, WireGuard (строки 67-157 целиком). Эти сервисы содержат реальный IP-адрес сервера и загрязняют файл.
 
 После удаления файл должен содержать только: `frontend`, `app`, `postgres`, `nginx`, `volumes`, `networks`.
 
@@ -104,7 +104,7 @@ git commit -m "fix(security): remove hardcoded secrets and dead config from unif
 - Replace DB_PASSWORD=<REDACTED> with env variable reference
 - Replace POSTGRES_PASSWORD with env variable reference
 - Remove 90 lines of commented-out services (Mosquitto, InfluxDB, Grafana, Node-RED, WireGuard)
-- Remove leaked server IP address 95.46.96.105 from WireGuard comment"
+- Remove leaked server IP address from WireGuard comment"
 ```
 
 ---

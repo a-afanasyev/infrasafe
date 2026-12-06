@@ -186,7 +186,7 @@ content-hash бандлов — отдельным PR.
 
 ## P0 — Production infra drift (нашли при deploy 2026-05-28)
 
-> Во время раскатки PR #59 / #60 / #61 / #62 / #63 на прод (`95.46.96.105`) вскрылись пять явных drift'ов между декларированным compose-стеком и реальным состоянием контейнеров. Каждый из них стоил debug-петли (auth-fail → migration replay → network диагностика). Чинить пакетно до следующего серьёзного деплоя.
+> Во время раскатки PR #59 / #60 / #61 / #62 / #63 на прод (`infrasafe.uz`) вскрылись пять явных drift'ов между декларированным compose-стеком и реальным состоянием контейнеров. Каждый из них стоил debug-петли (auth-fail → migration replay → network диагностика). Чинить пакетно до следующего серьёзного деплоя.
 
 ### B-027 — фронт-бандлы `public/dist/` не доезжают до прода (rebuild в образ, раздача с хост-mount) — CLOSED (2026-06-01, P0)
 
@@ -199,7 +199,7 @@ content-hash бандлов — отдельным PR.
   (на `docker build`).
 - nginx раздаёт `public/dist/` из **bind-mount хоста** (`./public:/usr/share/nginx/html/public`,
   `docker-compose.unified.yml:335`).
-- `infrasafe-app-1` тоже монтирует весь проект `/home/infrasafe/infrasafe → /app (rw)`, **перекрывая**
+- `infrasafe-app-1` тоже монтирует весь проект `<checkout> → /app (rw)`, **перекрывая**
   baked-in `dist` образа хостовым.
 → Пересборка образа app **никогда не обновляет** хостовый `dist/`. Все фронт-изменения с конца мая
 (B-001 #60, B-024 #74) **не доезжали** до прода, хотя бэкенд деплоился.
@@ -304,8 +304,8 @@ build-time HTML-rewrite + manifest, поэтому отдельным perf-PR.
 
 **Re-verified 2026-05-28**. ✅ Подтверждена. `docker inspect infrasafe-nginx-1` показал:
 ```
-bind /home/infrasafe/infrasafe/nginx.production.conf -> /etc/nginx/nginx.conf
-bind /home/infrasafe/infrasafe/frontend-html -> /srv/frontend-html
+bind <checkout>/nginx.production.conf -> /etc/nginx/nginx.conf
+bind <checkout>/frontend-html -> /srv/frontend-html
 ```
 Frontend-html уже directory (B-002 закрыт), nginx.production.conf — single file (latent B-012).
 
@@ -328,7 +328,7 @@ Frontend-html уже directory (B-002 закрыт), nginx.production.conf — s
 
 > **⚠️ ПЕРЕОСМЫСЛЕНО 2026-05-30 (severity ↓).** Инвентарь `pg_roles` на проде: `infrasafe_app` = **superuser**+login, `infrasafe_runtime` = login non-super, `postgres` = **не существует**. App корректно работает под non-super `infrasafe_runtime` (least-privilege). **Рекомендация ниже «перейти на `infrasafe_app`» НЕВЕРНА** — это superuser, переключение ухудшит безопасность. Реальный остаток: убрать мёртвый `POSTGRES_USER=postgres` из `.env.prod` + поправить role-заметку в CLAUDE.md. Из P0-bug → cosmetic cleanup.
 
-**Re-verified 2026-05-28**. ✅ Подтверждена. `grep DB_USER ~/infrasafe/.env.prod` показал `DB_USER=infrasafe_runtime`. App при этом сейчас healthy → значит роль `infrasafe_runtime` всё ещё существует в `infrasafe-postgres-1` (миграция 017 НЕ дропнула старую при создании новой, либо seed создаёт обе).
+**Re-verified 2026-05-28**. ✅ Подтверждена. `grep DB_USER <checkout>/.env.prod` показал `DB_USER=infrasafe_runtime`. App при этом сейчас healthy → значит роль `infrasafe_runtime` всё ещё существует в `infrasafe-postgres-1` (миграция 017 НЕ дропнула старую при создании новой, либо seed создаёт обе).
 
 **Что**. `.env.prod` имеет `DB_USER=infrasafe_runtime`, миграция 017 переименовала runtime role в `infrasafe_app`. На проде оба роли существуют (`infrasafe_app` для migrations/admin, `infrasafe_runtime` для app), но рассинхрон паролей вылез сегодня — app не мог auth.
 
@@ -727,7 +727,7 @@ event'а — строка остаётся `pending`, что корректно)
   БД снаружи закрыта — port-scan 80/443/SSH). Активного вектора нет. Превентив от будущих утечек стоит:
   **`gitleaks` в CI** (`.github/workflows/ci.yml:80`, скан полной истории) + `.gitignore` покрывает все
   `.env*`. **Переписывание истории решено НЕ делать**: ценность косметическая (секреты мертвы), а
-  `git filter-repo` + force-push сломал бы прод-деплой (`git merge --ff-only` в `~/infrasafe`), 10 открытых
+  `git filter-repo` + force-push сломал бы прод-деплой (`git merge --ff-only` в `<checkout>`), 10 открытых
   dependabot-PR и потребовал бы ребейза `feature/frontend-redesign` — цена/риск >> выгоды. Требование
   scrub'а снято.
 - **SEC-18 · ✅ CLOSED (PR #96 / `59ae6a6`, deployed+verified live 2026-06-02) · MEDIUM · split-brain CSP — helmet всё ещё несёт CDN** — `src/server.js:54-56`
@@ -820,7 +820,7 @@ event'а — строка остаётся `pending`, что корректно)
   | g | ✅ CLOSED + DEPLOYED (PR-E2 #101, прод 2026-06-07) — `location = /api-docs` + `^~ /api-docs/` → `return 404` (обе формы); live `/api-docs`+`/api-docs/` → 404 | `nginx-config/nginx.production.conf` |
   | h | отдельный `JWT_2FA_SECRET` для temp-токенов (сейчас общий, спасает scope-guard) | `src/services/authService.js` |
   | i | прод IP/SSH/username в git-tracked `connect.sh` | `connect.sh` |
-  | j | **SSH 32323 открыт снаружи** (подтв. port-scan) → key-only (`PasswordAuthentication no`) + fail2ban + allowlist | host sshd |
+  | j | **SSH открыт снаружи** (подтв. port-scan) → key-only (`PasswordAuthentication no`) + fail2ban + allowlist | host sshd |
   | k | `npm audit`: 3× moderate (qs/body-parser/express DoS, GHSA-q8mj-m7cp-5q26) → `npm audit fix` | `package.json` |
 
   *Trigger:* cleanup-проходы. *Est:* суммарно ~1 день.
@@ -1048,7 +1048,7 @@ event'а — строка остаётся `pending`, что корректно)
 | SEC-34e **L-5 ✅ DEPLOYED / L-6 deferred** | **L-5 DONE + DEPLOYED + browser-verified 2026-06-15 (`9c57d93`)**: `img-src` сужен с blanket `https:` до `'self' data: https://*.tile.openstreetmap.org https://*.tile.opentopomap.org` в helmet (`server.js`) + edge `:230`/`:416` (наш surface; `/uk/` `:329` не тронут — surface УК). Оба tile-хоста (OSM base + OpenTopoMap relief) сохранены. Деплой: update-production.sh (image rebuild → helmet live + попутно залит отложенный domSecurity dead-code бандл 3757→2450б) + `nginx -t`+reload. Verify: прод CSP-header суженный, browser — десятки OSM-тайлов 200, нет CSP-violation (единств. error = 401 boot-проба анонима). **L-6 (убрать `style` из DOMPurify ALLOWED_ATTR) — DEFERRED**: попапы карты несут 62 inline `style=`; удаление сломает вёрстку, нужен tracked CSS-рефактор (`server.js:49-50`); ценность low (CSP несёт `style-src 'unsafe-inline'`). | L-6 → с CSS-рефактором |
 | ~~**SEC-34h** JWT_2FA_SECRET~~ | **✅ CLOSED — DEPLOYED + prod-verified 2026-06-16** (PR #112 `1e79b87`, образ `ce5be068`) — `authService` подписывает/верифицирует 2FA temp-token отдельным `JWT_2FA_SECRET` (dev/test → fallback на `JWT_SECRET`); prod-валидация в `env.js` (`PRODUCTION_REQUIRED_VARS` + проверка неравенства ≠ `JWT_SECRET`). Rollout был env-first (`JWT_2FA_SECRET` сгенерён на хосте в `.env.prod` до switch); реальный admin-MFA-логин на проде подтвердил round-trip. Деплой словил disk-full на Step 3 (см. OPS-001) — восстановлен. | Done |
 | **SEC-34i** connect.sh «git-tracked» | **УСТАРЕЛ/НЕВЕРЕН**: `git ls-files connect.sh` — пусто, файл untracked (в git его нет). Остаточный риск — только локальная гигиена (прод-IP/порт на диске) → поглощается уборкой AUD-019 | Закрыть как mis-scoped, остаток → AUD-019 |
-| **SEC-34j** SSH key-only | **RUNBOOK READY / AWAITING OPERATOR** — `docs/audit/2026-06-16-SEC-34j-ssh-hardening-runbook.md` (sshd_config key-only + fail2ban на 32323 + safe-apply: `sshd -t`/`-T`, reload не restart, проверка во 2-й сессии, анти-self-lockout). CLOSED только после применения оператором на хосте | Host-op, вне кода |
+| **SEC-34j** SSH key-only | **RUNBOOK READY / AWAITING OPERATOR** — `docs/audit/2026-06-16-SEC-34j-ssh-hardening-runbook.md` (sshd_config key-only + fail2ban + safe-apply: `sshd -t`/`-T`, reload не restart, проверка во 2-й сессии, анти-self-lockout). CLOSED только после применения оператором на хосте | Host-op, вне кода |
 | **OPS-001** прод disk headroom / build-cache prune | **NEW (2026-06-16)** — прод root-диск всего 20G и идёт впритык; `docker` build cache копится (~3.2GB), `update-production.sh` НИЧЕГО не прунит → деплой SEC-34h 2026-06-16 упёрся в **100% на Step 3** (extract dist `No space left on device`), ERR-trap rollback тоже упал (`.git/index.lock` write error), app ушёл в crash-loop — чисто disk-induced. Recovery: `docker builder prune -f` (+3.2GB) → recreate app (поднялся на уже-собранном новом образе) → доделал dist prepare/publish/verify. **Fix:** добавить `docker builder prune -f` (и/или `image prune -f`) в `update-production.sh` ПЕРЕД build, либо вырастить диск; 3.6G свободного сейчас всё ещё негусто. См. memory `prod-disk-tight-deploy-builder-cache`. | S, infra |
 | **B-027 Future** (content-hash бандлов, dist-из-образа, tracked deploy-entrypoint) | Актуальны как perf/infra-беклог; «dist из образа» частично перекрыт C-extract (SEC-14/15) — пересмотреть формулировку (a) при взятии | — |
 | **UK-URGENCY остаток** (admin-UI reopen-meta passthrough, похоронен в Closed-секции) | Актуален, но **зависит от AUD-001**: пока авто-reopen мёртв, reopen-meta в UI показывать нечего (кроме ручных синтетиков). Делать ПОСЛЕ AUD-001 | Перенести в активный список, sequence после AUD-001 |

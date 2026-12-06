@@ -36,7 +36,7 @@ dormant — no behavior change yet.
 
 ```bash
 # On prod
-cd /opt/infrasafe
+cd <checkout>
 git pull origin main
 docker compose -f docker-compose.unified.yml build app
 docker compose -f docker-compose.unified.yml up -d --force-recreate app
@@ -71,7 +71,7 @@ first.
 ```bash
 # On prod
 # 1. Open .env
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 
 # 2. ADD a new line (do not delete UK_WEBHOOK_SECRET yet):
 INFRASAFE_WEBHOOK_SECRET=<exact same value as current UK_WEBHOOK_SECRET>
@@ -99,12 +99,12 @@ brew install age            # macOS
 apt install age             # Debian/Ubuntu
 
 # Generate keypair
-mkdir -p /opt/infrasafe/secrets
-chmod 700 /opt/infrasafe/secrets
-age-keygen -o /opt/infrasafe/secrets/.age-key
+mkdir -p <secrets dir>
+chmod 700 <secrets dir>
+age-keygen -o <secrets dir>/.age-key
 
 # Extract public key — send THIS to UK operator
-grep '^# public key:' /opt/infrasafe/secrets/.age-key
+grep '^# public key:' <secrets dir>/.age-key
 # Example output:
 # # public key: age1xy7uwpqvfap5kpglq...
 ```
@@ -121,11 +121,11 @@ encrypted).
 
 ```bash
 # On operator machine — decrypt
-age -d -i /opt/infrasafe/secrets/.age-key uk_webhook_secret.age
+age -d -i <secrets dir>/.age-key uk_webhook_secret.age
 # → prints the new outbound UK_WEBHOOK_SECRET value to stdout
 
 # Copy the value, then update prod .env:
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 
 # Change:
 #   UK_WEBHOOK_SECRET=<old legacy value, same as INFRASAFE_WEBHOOK_SECRET>
@@ -146,7 +146,7 @@ UK side configures the same two values symmetrically.
 
 ```bash
 # Enable sender for a single tick smoke
-sudoedit /opt/infrasafe/.env
+sudoedit <checkout>/.env
 # Add:
 UK_USE_WEBHOOK_SENDER=true
 

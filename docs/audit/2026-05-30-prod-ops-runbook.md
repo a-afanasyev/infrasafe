@@ -11,15 +11,15 @@
 >
 > Companion to `docs/audit/2026-05-29-security-audit.md` and PR #69.
 > Execute ONLY during the authorized deploy window, **one step at a time with operator confirmation**.
-> Host: `infrasafe@95.46.96.105:32323`, `~/infrasafe`, compose `docker-compose.unified.yml`.
+> Host: `<хост infrasafe.uz>`, `<checkout>`, compose `docker-compose.unified.yml`.
 
 ---
 
 ## 0. Pre-flight (read-only, safe)
 
 ```bash
-ssh -p 32323 infrasafe@95.46.96.105
-cd ~/infrasafe
+ssh <хост infrasafe.uz>
+cd <checkout>
 git fetch origin && git log --oneline -1 origin/main           # confirm PR #69 merged
 docker compose -f docker-compose.unified.yml ps                # all healthy
 docker inspect infrasafe-app-1 --format '{{json .State.Health}}' | python3 -m json.tool
@@ -31,7 +31,7 @@ test -f .env.prod && echo ".env.prod present"                  # secrets source
 ## 1. Deploy code/compose fixes  (SEC-1,4,5,6,7,10,11,12 / P-PENTEST-2,3 / compose SEC-2,9 / P-PENTEST-1)
 
 ```bash
-cd ~/infrasafe
+cd <checkout>
 git pull --ff-only origin main
 # App + frontend recreate picks up: loopback port binds, env_file password, all code fixes.
 docker compose -f docker-compose.unified.yml up -d --force-recreate --no-deps app frontend
@@ -60,7 +60,7 @@ step the served bundle stays stale (B-027: B-001/B-024 frontend changes silently
 ~5 weeks).
 
 ```bash
-cd ~/infrasafe
+cd <checkout>
 bash scripts/rebuild-frontend.sh
 # exit 0 = every bundle built + verified live; 1 = a bundle did NOT reach prod (STOP, do not smoke);
 # 2 = precondition (container not up / not unified layout)
@@ -102,12 +102,12 @@ sudo ufw deny 3000/tcp
 sudo ufw deny 8080/tcp
 sudo ufw status numbered
 # Verify from OUTSIDE the host (not via SSH):
-nc -z -w3 95.46.96.105 3000 && echo OPEN || echo BLOCKED     # expect BLOCKED
-nc -z -w3 95.46.96.105 8080 && echo OPEN || echo BLOCKED     # expect BLOCKED
+nc -z -w3 infrasafe.uz 3000 && echo OPEN || echo BLOCKED     # expect BLOCKED
+nc -z -w3 infrasafe.uz 8080 && echo OPEN || echo BLOCKED     # expect BLOCKED
 ```
 
-> If `ufw` is inactive, do NOT blanket-`enable` it mid-session without first allowing SSH `32323/tcp`
-> (`sudo ufw allow 32323/tcp`) — otherwise you lock yourself out.
+> If `ufw` is inactive, do NOT blanket-`enable` it mid-session without first allowing the SSH port
+> (`sudo ufw allow <SSH_PORT>/tcp`) — otherwise you lock yourself out.
 
 ---
 
@@ -161,8 +161,8 @@ Run from the workstation (non-destructive — no brute-force, no DoS, no data mu
 **Security re-checks (expect closed):**
 ```bash
 # P-PENTEST-1: ports closed to internet
-nc -z -w3 95.46.96.105 3000 && echo "FAIL: 3000 open" || echo "ok: 3000 blocked"
-nc -z -w3 95.46.96.105 8080 && echo "FAIL: 8080 open" || echo "ok: 8080 blocked"
+nc -z -w3 infrasafe.uz 3000 && echo "FAIL: 3000 open" || echo "ok: 3000 blocked"
+nc -z -w3 infrasafe.uz 8080 && echo "FAIL: 8080 open" || echo "ok: 8080 blocked"
 # Edge headers intact (HSTS, strict CSP, no x-powered-by)
 curl -sSI https://infrasafe.uz/ | grep -iE 'strict-transport|content-security|x-powered-by'
 # SEC-1: a 2FA temp-token must NOT work as an access token (capture tempToken from an admin login, replay it)
@@ -222,7 +222,7 @@ What it catches:
 Expected clean prod output: app/frontend/postgres/redis on their declared real networks; only
 `nginx 80/443` and `wireguard 51820` published publicly; everything else on `127.0.0.1`.
 
-### Recorded baseline — prod host `95.46.96.105`, 2026-05-31 00:07 (UTC+5)
+### Recorded baseline — prod host `infrasafe.uz`, 2026-05-31 00:07 (UTC+5)
 
 First run on the live host (working tree still at PR #69 `3c23225`; script + post-merge unified.yml
 pulled read-only from `origin/main`, no working-tree change). Five core services + the optional stack
@@ -259,7 +259,7 @@ for HTML).
 
 **One-time recreate required** (the mount target changed from a file to a directory):
 ```bash
-cd ~/infrasafe && git pull --ff-only origin main
+cd <checkout> && git pull --ff-only origin main
 docker compose -f docker-compose.unified.yml up -d --force-recreate --no-deps nginx
 # verify the new config path is what nginx loaded:
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.production.conf   # syntax ok + test successful

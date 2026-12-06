@@ -85,11 +85,11 @@ the operator runbook.
 ## Recommendation
 
 Before this round of work merges to `main`, audit the working tree of
-the prod host (95.46.96.105:32323) one more time:
+the prod host (`infrasafe.uz`) one more time:
 
 ```bash
-ssh infrasafe@95.46.96.105 -p 32323 \
-  'cd ~/infrasafe && grep -nE "git add\s+(-A|--all|\.|\*)" *.sh'
+ssh <хост infrasafe.uz> \
+  'cd <checkout> && grep -nE "git add\s+(-A|--all|\.|\*)" *.sh'
 ```
 
 If the prod host has additional scripts not in this repo (likely,

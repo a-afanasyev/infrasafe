@@ -255,8 +255,7 @@ describe('[P1-3] helmet CSP no longer carries unsafe-eval anywhere', () => {
 describe('[AUD-027] X-XSS-Protection disabled per OWASP (value "0")', () => {
     const confs = [
         'nginx-config/nginx.production.conf',
-        'nginx-config/nginx.dev.conf',
-        'nginx.conf'
+        'nginx-config/nginx.dev.conf'
     ];
     test.each(confs)('%s sets X-XSS-Protection "0", never the legacy "1; mode=block"', (file) => {
         const conf = read(file);

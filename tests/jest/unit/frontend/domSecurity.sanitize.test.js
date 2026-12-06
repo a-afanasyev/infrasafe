@@ -8,7 +8,8 @@
  * что действительно трогает DOM, — нет. Порог покрытия при этом не
  * распространялся на `public/` вовсе, так что и сигнала об этом не было.
  *
- * Самое важное здесь — ветка «DOMPurify не загружен». Она сегодня fail-SAFE:
+ * Самое важное здесь — ветка «DOMPurify не загружен» (у sanitizePopupContent;
+ * setSecureHTML без вызывающих удалён). Она сегодня fail-SAFE:
  * модуль кладёт текст, а не разметку. Но это решение НИЧЕМ не удерживалось:
  * замена `element.textContent` на `element.innerHTML` в запасном пути выглядит
  * как безобидное упрощение и открывает ровно ту дыру, ради которой модуль
@@ -36,55 +37,6 @@ function loadPurify() {
 beforeEach(() => {
     document.body.innerHTML = '';
     delete global.DOMPurify;
-});
-
-describe('[CO-4] setSecureHTML при живом DOMPurify', () => {
-    beforeEach(loadPurify);
-
-    test('исполняемое вырезается, разрешённая разметка остаётся', () => {
-        const el = document.createElement('div');
-        DOMSecurity.setSecureHTML(el, `<p class="x">Подстанция №3</p>${XSS}`);
-        expect(el.querySelector('p')).not.toBeNull();
-        expect(el.querySelector('script')).toBeNull();
-        expect(el.innerHTML).not.toMatch(/onerror/i);
-    });
-
-    test('опции вызывающего сужают набор, а не расширяют молча', () => {
-        const el = document.createElement('div');
-        DOMSecurity.setSecureHTML(el, '<p>текст</p>', { ALLOWED_TAGS: ['span'] });
-        expect(el.querySelector('p')).toBeNull();
-        expect(el.textContent).toBe('текст');
-    });
-
-    test('null/undefined не трогают элемент', () => {
-        const el = document.createElement('div');
-        el.textContent = 'прежнее';
-        DOMSecurity.setSecureHTML(el, null);
-        DOMSecurity.setSecureHTML(el, undefined);
-        expect(el.textContent).toBe('прежнее');
-    });
-});
-
-describe('[CO-4] setSecureHTML БЕЗ DOMPurify — запасной путь обязан класть текст', () => {
-    test('разметка не становится DOM', () => {
-        // Тот самый инвариант: замена textContent на innerHTML здесь выглядит
-        // безобидным упрощением и открывает XSS.
-        const el = document.createElement('div');
-        jest.spyOn(console, 'error').mockImplementation(() => {});
-        DOMSecurity.setSecureHTML(el, XSS);
-        expect(el.querySelector('img')).toBeNull();
-        expect(el.querySelector('script')).toBeNull();
-        expect(el.textContent).toBe(XSS);
-        console.error.mockRestore();
-    });
-
-    test('о подмене сообщается в консоль — тихая деградация защиты недопустима', () => {
-        const el = document.createElement('div');
-        const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
-        DOMSecurity.setSecureHTML(el, '<b>x</b>');
-        expect(spy).toHaveBeenCalledWith(expect.stringMatching(/DOMPurify/));
-        spy.mockRestore();
-    });
 });
 
 describe('[CO-4] sanitizePopupContent', () => {

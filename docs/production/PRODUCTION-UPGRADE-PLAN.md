@@ -44,7 +44,7 @@ JWT_SECRET=$(openssl rand -base64 64)
 JWT_REFRESH_SECRET=$(openssl rand -base64 64)
 
 # CORS — указать домен production
-CORS_ORIGINS=https://infrasafe.aisolutions.uz
+CORS_ORIGINS=https://infrasafe.uz
 
 # UK Integration
 UK_WEBHOOK_SECRET=$(openssl rand -hex 32)
@@ -330,11 +330,8 @@ find "$BACKUP_DIR" -name "*.dump" -mtime +14 -delete
 echo "Backup completed: infrasafe_${TIMESTAMP}.dump"
 ```
 
-Добавить в crontab сервера:
-
-```
-0 2 * * * /opt/infrasafe/backup-db.sh >> /var/log/infrasafe-backup.log 2>&1
-```
+Запускать ежесуточно планировщиком хоста (cron или systemd-timer) с записью
+вывода в лог.
 
 **Проверка восстановления:**
 

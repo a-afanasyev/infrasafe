@@ -8,13 +8,12 @@ description: Устройство рантайма InfraSafe — состав do
 Перенесено из корневого `CLAUDE.md` (2026-08-13). Сама процедура выкатки — в
 `update-production.sh`; здесь то, что из скрипта не читается.
 
-Профиль площадки задаётся `DEPLOY_ENV` или файлом `.deploy-env` на хосте
-(`/opt/infrasafe/.deploy-env` = `prod`, `/home/infrasafe/infrasafe/.deploy-env` =
-`infrasafe`). Умолчания нет намеренно — см. «Enforced rules» в корневом `CLAUDE.md`.
+Профиль площадки задаётся `DEPLOY_ENV` или файлом `.deploy-env` в корне
+checkout'а на хосте (`prod` — на profk, `infrasafe` — на infrasafe.uz). Умолчания нет намеренно — см. «Enforced rules» в корневом `CLAUDE.md`.
 
 ## Сервисы docker
 
-- **frontend**: nginx на порту 8088 (статика + проксирование API)
+- **frontend** (только `docker-compose.dev.yml`): nginx на порту 8088 (статика + проксирование API); в unified его нет с Q-32 — статику и прокси отдаёт edge-nginx
 - **app**: Node.js Express на порту 3000
 - **postgres**: PostGIS на порту 5435 (проброшен с 5432 контейнера)
 - **redis**: есть в обоих compose (`docker-compose.dev.yml:136`,
@@ -61,7 +60,7 @@ AUD-022 (2026-06-13): устаревшая связка `docker-compose.prod.yml
 Боевой `app` — **неизменяемый образ**. `docker-compose.unified.yml` больше не
 монтирует `- .:/app` (это открывало `.env.prod`, `.git` и `scripts/` любому RCE
 в Node) и не держит анонимный `- /app/node_modules`. Рантайм-стадия запускает
-`npm start` (НЕ nodemon), ставит `npm ci --omit=dev` (в образе нет ни esbuild, ни
+`node src/server.js` как PID 1 (Q-32: не `npm start` и не nodemon), ставит `npm ci --omit=dev` (в образе нет ни esbuild, ни
 nodemon), копирует только `src/` и `public/` (многостадийный `app-builder`
 запекает `public/dist`).
 

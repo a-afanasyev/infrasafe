@@ -95,6 +95,6 @@ describe('[M-22] compose port publications are loopback-only', () => {
     test('commented-out ports blocks are not counted (parser, not grep)', () => {
         const unified = collectPublications().filter((p) => p.file === 'docker-compose.unified.yml');
         // В файле есть закомментированные ports: у mqtt/influxdb/node-red/wireguard.
-        expect([...new Set(unified.map((p) => p.service))].sort()).toEqual(['app', 'frontend', 'nginx']);
+        expect([...new Set(unified.map((p) => p.service))].sort()).toEqual(['app', 'nginx']);
     });
 });

@@ -22,8 +22,8 @@ const composeRaw = fs.readFileSync(path.join(root, 'docker-compose.unified.yml')
 const compose = composeRaw.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 
 describe('SEC-14 — Dockerfile.unified app stage is a production runtime', () => {
-    test('starts with `npm start`, not the nodemon dev-watcher', () => {
-        expect(dockerfile).toMatch(/CMD\s*\[\s*"npm"\s*,\s*"start"\s*\]/);
+    test('starts node directly (Q-32: PID 1 = node), not the nodemon dev-watcher', () => {
+        expect(dockerfile).toMatch(/CMD\s*\[\s*"node"\s*,\s*"src\/server\.js"\s*\]/);
         expect(dockerfile).not.toMatch(/CMD\s*\[\s*"npm"\s*,\s*"run"\s*,\s*"dev"\s*\]/);
     });
 

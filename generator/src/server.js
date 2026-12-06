@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { getAllRanges, setBuildingRange, deleteBuildingRange, loadConfig } from './store.js';
 import { startScheduler, runOnce } from './scheduler.js';
+import { parseOrigins, requireToken, resolveApiToken } from './access.cjs';
 
 // Инициализация переменных окружения
 dotenv.config();
@@ -13,9 +14,19 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// [S-PERIM-13] Без GENERATOR_API_TOKEN — отказ старта (кроме явного
+// GENERATOR_ALLOW_NO_AUTH=true для локальных опытов).
+const API_TOKEN = resolveApiToken(process.env);
+const auth = requireToken(API_TOKEN);
+if (!API_TOKEN) {
+  console.warn('[generator] !!! GENERATOR_ALLOW_NO_AUTH=true: ВХОДА НЕТ — изменяющие эндпоинты открыты любому, кто достучится до порта. Только для локальных опытов !!!');
+}
+
 const app = express();
 app.use(express.json());
-app.use(cors());
+// [S-PERIM-13] CORS только для явного списка; по умолчанию выключен (UI same-origin).
+const corsOrigins = parseOrigins(process.env.GENERATOR_CORS_ORIGINS);
+if (corsOrigins.length) app.use(cors({ origin: corsOrigins }));
 
 // Папка со статикой UI
 app.use('/', express.static(path.join(__dirname, '../public')));
@@ -33,7 +44,7 @@ app.get('/api/ranges', (_req, res) => {
 // Импорт конфигураций из JSON (массовая загрузка)
 // ВАЖНО: Этот маршрут должен быть ПЕРЕД /api/ranges/:buildingId, 
 // иначе Express будет интерпретировать "import" как buildingId
-app.post('/api/ranges/import', (req, res) => {
+app.post('/api/ranges/import', auth, (req, res) => {
   try {
     console.log('[Импорт API] Получен запрос на импорт');
     console.log('[Импорт API] Тело запроса:', {
@@ -197,7 +208,7 @@ app.get('/api/ranges/:buildingId', (req, res) => {
 });
 
 // Установить диапазоны генерации для здания
-app.post('/api/ranges/:buildingId', (req, res) => {
+app.post('/api/ranges/:buildingId', auth, (req, res) => {
   const buildingId = String(req.params.buildingId);
   const { electricity, amperage, waterPressure, waterTemp, environment, leakProbability } = req.body || {};
 
@@ -223,7 +234,7 @@ app.post('/api/ranges/:buildingId', (req, res) => {
 });
 
 // Удалить диапазоны для здания
-app.delete('/api/ranges/:buildingId', (req, res) => {
+app.delete('/api/ranges/:buildingId', auth, (req, res) => {
   const buildingId = String(req.params.buildingId);
   
   // Проверяем, существует ли конфигурация
@@ -246,7 +257,7 @@ app.delete('/api/ranges/:buildingId', (req, res) => {
 });
 
 // Одноразовый запуск генерации и отправки данных
-app.post('/api/generate/run-once', async (_req, res) => {
+app.post('/api/generate/run-once', auth, async (_req, res) => {
   try {
     const result = await runOnce();
     // [A-23] `success` теперь означает «прогон состоялся», а предупреждение из

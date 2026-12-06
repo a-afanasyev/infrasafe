@@ -81,8 +81,8 @@ InfraSafe перевёл свой прод-деплой с «сборки обр
 ### 2.1 Разовые пререквизиты
 - GHCR-пакеты `ghcr.io/<uk-org>/uk-management-api` (+ `-access-api`, `-frontend`) создаются
   на первом push, наследуют видимость репо. Держите **private**.
-- На **прод-хосте UK** — токен с правом `read:packages`, вне дерева репо (`~/.uk/ghcr-token`,
-  chmod 600), разово: `docker login ghcr.io -u <uk-org> --password-stdin < ~/.uk/ghcr-token`.
+- На **прод-хосте UK** — токен с правом `read:packages`, вне дерева репо (`<файл с токеном>`,
+  chmod 600), разово: `docker login ghcr.io -u <uk-org> --password-stdin < <файл с токеном>`.
 - В CI push идёт встроенным `GITHUB_TOKEN` — нужен job-scope `permissions: packages: write`.
 
 ### 2.2 CI — пушить именно проверенный образ (не пересобирать)

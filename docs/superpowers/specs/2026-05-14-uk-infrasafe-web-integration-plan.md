@@ -14,10 +14,10 @@ worklist (§ 6–9) и исполняет до DoD; согласование —
 
 ### Что уже есть
 
-- **InfraSafe** на 95.46.96.105: `infrasafe-nginx-1` (80/443),
+- **InfraSafe** на infrasafe.uz: `infrasafe-nginx-1` (80/443),
   `infrasafe-app-1` (Express), `infrasafe-postgres-1` (PostGIS),
   `infrasafe-frontend-1` (legacy HTML). См. `CLAUDE.md`.
-- **UK Management Bot** в `/Users/andreyafanasyev/Code/UK` — FastAPI бот
+- **UK Management Bot** в `<репозиторий УК>` — FastAPI бот
   + React/Vite frontend, `docker-compose.production.yml` (6 контейнеров).
   На сервер ещё не задеплоен.
 - **Backend-интеграция (HMAC webhooks)** — реализована, спека:
@@ -126,7 +126,7 @@ allow_credentials = True
 # wildcard "*" запрещён при allow_credentials=True
 ```
 
-В `~/uk/.env`: `FRONTEND_URL=https://infrasafe.uz` (без `/uk/`).
+В `<каталог стека УК>/.env`: `FRONTEND_URL=https://infrasafe.uz` (без `/uk/`).
 
 ### 4.2 Cookies UK
 
@@ -271,7 +271,7 @@ UK открывается в **новой вкладке** (`target="_blank" rel
 
 ## 6. Worklist: UK-frontend
 
-**Репо:** `/Users/andreyafanasyev/Code/UK/frontend`
+**Репо:** `<репозиторий УК>/frontend`
 
 **Файлы:** `vite.config.ts`, `src/App.tsx`, `src/twa/App.tsx`,
 `index.html`, `public/manifest.json`, `src/stores/authStore.ts`,
@@ -451,7 +451,7 @@ Multi-arch: `docker buildx build --platform linux/amd64,linux/arm64 -t uk-fronte
 
 ## 7. Worklist: UK-backend
 
-**Репо:** `/Users/andreyafanasyev/Code/UK`
+**Репо:** `<репозиторий УК>`
 
 **Файлы:** `uk_management_bot/api/main.py`, `api/auth/*`, `config.py`,
 `requirements.txt`, `docker-compose.production.yml`, `Caddyfile`,
@@ -686,10 +686,10 @@ CMD ["uvicorn", "uk_management_bot.api.main:app", "--host", "0.0.0.0", "--port",
 
 ## 8. Worklist: InfraSafe-deploy
 
-**Репо:** `/Users/andreyafanasyev/Code/Infrasafe`, сервер 95.46.96.105.
+**Репо:** `<корень репозитория>`, сервер infrasafe.uz.
 
 **Файлы:** `nginx.production.conf`, `docker-compose.unified.yml`, на
-сервере `~/uk/`, `~/uk/.env`, `~/infrasafe/.env.prod`.
+сервере `<каталог стека УК>/`, `<каталог стека УК>/.env`, `<checkout>/.env.prod`.
 
 ### 8.1 nginx /uk/* блоки
 
@@ -733,12 +733,12 @@ location ^~ /uk/ws/ {
 location = /uk-unavailable.html { root /usr/share/nginx/html; internal; }
 ```
 
-`~/infrasafe/uk-unavailable.html` — статика «УК-сервис временно
+`<checkout>/uk-unavailable.html` — статика «УК-сервис временно
 недоступен. Мониторинг работает». Bind-mount в nginx-контейнер.
 
 ### 8.2 Compose правки
 
-**A. UK production compose** (`~/uk/docker-compose.production.yml`):
+**A. UK production compose** (`<каталог стека УК>/docker-compose.production.yml`):
 
 ```yaml
 services:
@@ -816,7 +816,7 @@ networks:
 
 ### 8.3 Env-файлы
 
-`~/uk/.env`:
+`<каталог стека УК>/.env`:
 
 ```
 # Postgres credentials (используются также init-скриптом контейнера)
@@ -840,7 +840,7 @@ REDIS_URL=redis://:<random>@uk-redis:6379/0
 TELEGRAM_BOT_TOKEN=<from BotFather>
 
 FRONTEND_URL=https://infrasafe.uz
-CORS_ORIGINS=https://infrasafe.uz,https://infrasafe.aisolutions.uz,https://web.telegram.org
+CORS_ORIGINS=https://infrasafe.uz,https://web.telegram.org
 
 INFRASAFE_WEBHOOK_ENABLED=true
 INFRASAFE_WEBHOOK_URL=http://infrasafe-app:3000/api/webhooks/uk
@@ -858,11 +858,11 @@ DEBUG=false
 Применить **сразу при создании**:
 
 ```bash
-chmod 600 ~/uk/.env
-chown $(id -u):$(id -g) ~/uk/.env       # как user infrasafe, не root
+chmod 600 <каталог стека УК>/.env
+chown $(id -u):$(id -g) <каталог стека УК>/.env       # от пользователя деплоя, не root
 ```
 
-`~/infrasafe/.env.prod` (добавить, БЕЗ trailing slash):
+`<checkout>/.env.prod` (добавить, БЕЗ trailing slash):
 
 ```
 UK_API_URL=http://uk-management-api:8080
@@ -872,7 +872,7 @@ UK_WEBHOOK_SECRET=<тот же что в UK>
 # UK_WEBHOOK_SECRET_NEXT=                # для ротации (§ 4.4)
 ```
 
-После правки: `chmod 600 ~/infrasafe/.env.prod`.
+После правки: `chmod 600 <checkout>/.env.prod`.
 
 В БД: `UPDATE integration_config SET value='true' WHERE key='uk_integration_enabled';`
 
@@ -908,21 +908,21 @@ UK_WEBHOOK_SECRET=<тот же что в UK>
          root /var/www/certbot;
      }
      ```
-     Создать `~/infrasafe/certbot-webroot/` и bind-mount в nginx-контейнер
+     Создать `<checkout>/certbot-webroot/` и bind-mount в nginx-контейнер
      на `/var/www/certbot`. После выписки cert этот блок можно оставить
      для будущих renewals.
    После: `sudo certbot renew --dry-run`. Cron `/etc/cron.d/certbot` —
    проверить что он есть и не вызывает downtime (через `--deploy-hook
    "docker exec infrasafe-nginx-1 nginx -s reload"`).
 1. Бенчмарк ресурсов (§ 11). Если >1.0 GB — план B.
-2. Backup в `~/uk-deploy-backups/<ts>/`:
+2. Backup в `<каталог бэкапов>/uk-deploy/<ts>/`:
    ```bash
    TS=$(date +%Y%m%d-%H%M%S)
-   BACKUP=~/uk-deploy-backups/$TS
+   BACKUP=<каталог бэкапов>/uk-deploy/$TS
    mkdir -p $BACKUP && chmod 700 $BACKUP
-   cp ~/infrasafe/nginx.production.conf       $BACKUP/
-   cp ~/infrasafe/docker-compose.unified.yml  $BACKUP/
-   cp ~/infrasafe/.env.prod                   $BACKUP/env.prod.bak
+   cp <checkout>/nginx.production.conf       $BACKUP/
+   cp <checkout>/docker-compose.unified.yml  $BACKUP/
+   cp <checkout>/.env.prod                   $BACKUP/env.prod.bak
    # Записываем точку отката alembic UK для § 8.5
    if docker ps --format '{{.Names}}' | grep -q '^uk-management-api$'; then
        docker exec uk-management-api alembic current --verbose 2>/dev/null \
@@ -932,7 +932,7 @@ UK_WEBHOOK_SECRET=<тот же что в UK>
    fi
    ```
 3. `cd ~ && git clone <UK repo> uk && cd uk`.
-4. `~/uk/.env` положить (`chmod 600`, см. § 8.3).
+4. `<каталог стека УК>/.env` положить (`chmod 600`, см. § 8.3).
 5. Удалить `caddy:` блок из UK compose **и** `caddy_data` / `caddy_config`
    из top-level volumes (см. § 8.2).
 6. Доставка образа `uk-frontend:<sha>` — выбрать один из:
@@ -944,7 +944,7 @@ UK_WEBHOOK_SECRET=<тот же что в UK>
    - **c) `docker save | docker load`** (медленно, только для одноразового
      bootstrap): `docker save uk-frontend:<sha> | ssh server 'docker load'`.
      Образы 200–400 MB → 5–30 мин через средний канал.
-7. `docker compose -f ~/uk/docker-compose.production.yml up -d`.
+7. `docker compose -f <каталог стека УК>/docker-compose.production.yml up -d`.
 7a. **Проверка миграций UK** (alembic запускается в entrypoint api/app):
 
 ```bash
@@ -955,10 +955,10 @@ docker exec uk-management-api alembic upgrade head
 ```
 
 8. `docker network inspect uk-network` — 5 UK-контейнеров.
-9. Обновить `~/infrasafe/docker-compose.unified.yml` (§ 8.2 B).
-10. Обновить `~/infrasafe/nginx.production.conf` (§ 8.1).
+9. Обновить `<checkout>/docker-compose.unified.yml` (§ 8.2 B).
+10. Обновить `<checkout>/nginx.production.conf` (§ 8.1).
 11. `docker exec infrasafe-nginx-1 nginx -t` (обязательно ДО reload).
-12. `docker compose -f ~/infrasafe/docker-compose.unified.yml up -d nginx app`.
+12. `docker compose -f <checkout>/docker-compose.unified.yml up -d nginx app`.
 13. SQL `integration_config`.
 14. Smoke (§ 9).
 
@@ -968,7 +968,7 @@ docker exec uk-management-api alembic upgrade head
 
 ```bash
 TS=<timestamp бэкапа>
-BACKUP=~/uk-deploy-backups/$TS
+BACKUP=<каталог бэкапов>/uk-deploy/$TS
 
 # 1. Откатить UK alembic, если миграции успели накатиться.
 #    Получить точку отката (запомненную до деплоя в $BACKUP/uk-alembic-head.txt).
@@ -977,19 +977,19 @@ docker exec uk-management-api alembic downgrade $PREV_HEAD || \
     echo "alembic downgrade failed — БД остаётся forward-migrated; см. § 8.5.1"
 
 # 2. Останавливаем UK
-docker compose -f ~/uk/docker-compose.production.yml down
+docker compose -f <каталог стека УК>/docker-compose.production.yml down
 
 # 3. Восстанавливаем InfraSafe-конфиги и env
-cp $BACKUP/nginx.production.conf ~/infrasafe/nginx.production.conf
-cp $BACKUP/docker-compose.unified.yml ~/infrasafe/
-cp $BACKUP/env.prod.bak ~/infrasafe/.env.prod
+cp $BACKUP/nginx.production.conf <checkout>/nginx.production.conf
+cp $BACKUP/docker-compose.unified.yml <checkout>/
+cp $BACKUP/env.prod.bak <checkout>/.env.prod
 
 # 4. Отключаем integration flag
 docker exec infrasafe-postgres-1 psql -U postgres -d infrasafe -c \
     "UPDATE integration_config SET value='false' WHERE key='uk_integration_enabled';"
 
 # 5. Возвращаем InfraSafe nginx + app в pre-deploy состояние
-docker compose -f ~/infrasafe/docker-compose.unified.yml up -d --force-recreate nginx app
+docker compose -f <checkout>/docker-compose.unified.yml up -d --force-recreate nginx app
 docker exec infrasafe-nginx-1 nginx -t && docker exec infrasafe-nginx-1 nginx -s reload
 curl -sk https://infrasafe.uz/health | grep -q healthy
 ```
@@ -1013,17 +1013,17 @@ DATA-MIGRATION). Если `alembic downgrade` падает:
 `base`, и rollback `alembic downgrade base` корректно очистит свежие
 миграции.
 
-Скрипт в `~/rollback-uk-integration.sh` (0700), тестируется на dev.
+Скрипт отката лежит на хосте (0700), тестируется на dev.
 
 ### 8.6 Backup strategy
 
-`/etc/cron.daily/infrasafe-backups`:
+суточное задание бэкапа оператора:
 
 ```sh
 #!/bin/sh
 set -eu
 
-BACKUP_ROOT=/home/infrasafe/backups        # явная переменная — защита от опечатки
+BACKUP_ROOT=<каталог бэкапов>        # явная переменная — защита от опечатки
 TS=$(date +%Y%m%d)
 DIR="$BACKUP_ROOT/$TS"
 
@@ -1040,9 +1040,9 @@ docker cp infrasafe-postgres-1:/tmp/i.dump "$DIR/"
 docker exec uk-postgres            pg_dump -U uk_app        -d uk        -Fc -f /tmp/uk.dump
 docker cp uk-postgres:/tmp/uk.dump "$DIR/"
 tar -czf "$DIR/configs.tgz" \
-    /home/infrasafe/uk/docker-compose.production.yml \
-    /home/infrasafe/infrasafe/docker-compose.unified.yml \
-    /home/infrasafe/infrasafe/nginx.production.conf
+    <каталог стека УК>/docker-compose.production.yml \
+    <checkout>/docker-compose.unified.yml \
+    <checkout>/nginx.production.conf
 
 # Retention 7d — только числовые subdirs, никаких rm -rf произвольных путей
 find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' -mtime +7 \
@@ -1068,7 +1068,7 @@ Demo-grade (без offsite). Production требует S3/rclone.
       `/uk/assets/...`.
 - [ ] `docker exec infrasafe-nginx-1 nginx -t` → OK.
 - [ ] `UK_API_URL` без trailing slash.
-- [ ] `~/infrasafe/uk-unavailable.html` отдаётся при `docker stop uk-frontend`.
+- [ ] `<checkout>/uk-unavailable.html` отдаётся при `docker stop uk-frontend`.
 - [ ] Rollback-скрипт протестирован на dev.
 - [ ] **Webhook без HMAC отбивается**: из uk-network контейнера
       `curl http://infrasafe-app:3000/api/webhooks/uk/request -d '{}' \
@@ -1085,7 +1085,7 @@ Demo-grade (без offsite). Production требует S3/rclone.
 
 ## 9. Worklist: InfraSafe-frontend
 
-**Репо:** `/Users/andreyafanasyev/Code/Infrasafe`.
+**Репо:** `<корень репозитория>`.
 
 ### 9.1 target="_blank" на UK-ссылках
 
@@ -1233,7 +1233,7 @@ api/frontend срезаны). Прямой `curl localhost/uk/...` не сраб
 сети — он видит `uk-management-api` и `uk-frontend` по их именам.
 
 ```bash
-cd ~/uk
+cd <каталог стека УК>
 docker compose -f docker-compose.production.yml up -d
 sleep 90        # warmup uvicorn + Sentry + первый outbox tick
 
@@ -1363,4 +1363,4 @@ nginx-конфига до production-деплоя.
 ## Приложение B: Связанные документы
 
 - Backend интеграция: `docs/superpowers/specs/2026-03-24-infrasafe-uk-integration-v2-design.md`.
-- UI-ссылки (выполнено): `~/.claude/plans/hidden-prancing-babbage.md`.
+- UI-ссылки (выполнено): локальный план владельца.

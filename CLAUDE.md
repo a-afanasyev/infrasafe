@@ -154,7 +154,7 @@ Step 5b деплоя (`scripts/compose-drift-check.sh`, Check C) — аудит 
   стартовать до первого изменения. Молчаливое `prod` на .105 давало не ошибку,
   а худшее: деплой доходил до конца и откатывался на byte-verify, оставляя
   расползшееся состояние (git смержен, образ откачен).
-- На хостах: `/opt/infrasafe/.deploy-env` = `prod`,
-  `/home/infrasafe/infrasafe/.deploy-env` = `infrasafe`.
+- Значения `.deploy-env` в checkout'е на хосте: `prod` — на profk,
+  `infrasafe` — на infrasafe.uz.
 
 NEVER delete the project directory or run rm -rf in the project root.

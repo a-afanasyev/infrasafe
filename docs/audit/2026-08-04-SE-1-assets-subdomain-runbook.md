@@ -24,14 +24,14 @@ authenticated fetch к `/api/*` от имени администратора.
 Шаги 1–2 обязаны предшествовать деплою конфига. Основной домен не страдает ни
 на одном шаге: новый `server`-блок обслуживает только `assets.profk.uz`.
 
-1. **DNS.** A-запись `assets.profk.uz` → тот же адрес, что `profk.uz`
-   (95.46.96.224). Дождаться распространения:
+1. **DNS.** A-запись `assets.profk.uz` → тот же адрес, что `profk.uz`.
+   Дождаться распространения:
    `dig +short assets.profk.uz`.
 
 2. **Сертификат.** Сертификат один файл с SAN, отдельный путь не нужен:
 
    ```bash
-   certbot certonly --webroot -w ~/infrasafe/certbot-webroot \
+   certbot certonly --webroot -w <checkout>/certbot-webroot \
        --expand -d profk.uz -d assets.profk.uz
    ```
 
@@ -43,7 +43,7 @@ authenticated fetch к `/api/*` от имени администратора.
    не нужен:
 
    ```bash
-   cd /opt/infrasafe && git pull
+   cd <checkout> && git pull
    docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
    docker exec infrasafe-nginx-1 nginx -s reload
    ```
