@@ -135,3 +135,42 @@ describe('[AR-7] кэш /buildings-metrics', () => {
         expect(result.data).toHaveLength(1);
     });
 });
+
+// [Q-21] Ключ кэша строился из сырых bbox и limit: аноним, сдвигая bbox на
+// 1e-9 или перебирая limit, обходил кэш и вытеснял чужие записи. Ключ — из
+// нормализованных значений, и в БД уходят ОНИ ЖЕ: иначе один ключ отдавал бы
+// выдачу, посчитанную по другому окну.
+describe('[Q-21] нормализация bbox и limit', () => {
+    const BOX = { latMin: 41.2001, latMax: 41.3009, lngMin: 69.1002, lngMax: 69.2008 };
+    const NEAR = { latMin: 41.20012345, latMax: 41.30081, lngMin: 69.10029, lngMax: 69.20071 };
+
+    test('bbox, отличающиеся в 4-м знаке и дальше, дают один ключ', async () => {
+        await service.getBuildingsWithMetrics(false, { bbox: BOX });
+        await service.getBuildingsWithMetrics(false, { bbox: NEAR });
+
+        expect(cacheService.set.mock.calls[0][0]).toBe(cacheService.set.mock.calls[1][0]);
+    });
+
+    test('в БД уходит округлённый НАРУЖУ bbox — запрошенное окно целиком внутри', async () => {
+        await service.getBuildingsWithMetrics(false, { bbox: BOX });
+
+        const [latMin, latMax, lngMin, lngMax] = db.query.mock.calls[0][1];
+        expect([latMin, latMax, lngMin, lngMax]).toEqual([41.2, 41.301, 69.1, 69.201]);
+    });
+
+    test('limit сводится к небольшому набору значений; БД получает тот же', async () => {
+        const keys = new Set();
+        for (const limit of [101, 150, 333, 499]) {
+            await service.getBuildingsWithMetrics(false, { limit });
+        }
+        cacheService.set.mock.calls.forEach(([key]) => keys.add(key));
+        expect(keys.size).toBe(1);
+        expect(db.query.mock.calls.map(c => c[1][4])).toEqual([500, 500, 500, 500]);
+        expect(cacheService.set.mock.calls[0][1].pagination.limit).toBe(500);
+    });
+
+    test('limit не уменьшается: выбирается ближайшее значение сверху', async () => {
+        await service.getBuildingsWithMetrics(false, { limit: 4999 });
+        expect(db.query.mock.calls[0][1][4]).toBe(5000);
+    });
+});

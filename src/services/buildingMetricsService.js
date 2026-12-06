@@ -11,6 +11,24 @@ const MAX_LIMIT = 5000;
 // звеном в цепочке: интервал обновления MV аналитики — 60 с.
 const CACHE_TTL_SECONDS = 15;
 
+// [Q-21] Ключ кэша строился из сырых bbox и limit, которые задаёт аноним:
+// сдвиг bbox на 1e-9 или перебор limit обходили кэш и вытесняли чужие записи
+// из общего пула. bbox округляется до 3 знаков (~110 м) НАРУЖУ — запрошенное
+// окно остаётся целиком внутри, — а limit поднимается до ближайшего значения
+// из короткого списка. Те же значения уходят в БД, чтобы ключ и выдача
+// совпадали.
+const BBOX_SCALE = 1000;
+const LIMIT_BUCKETS = [100, 500, 1000, MAX_LIMIT];
+
+const roundBbox = (bbox) => bbox && {
+    latMin: Math.floor(bbox.latMin * BBOX_SCALE) / BBOX_SCALE,
+    latMax: Math.ceil(bbox.latMax * BBOX_SCALE) / BBOX_SCALE,
+    lngMin: Math.floor(bbox.lngMin * BBOX_SCALE) / BBOX_SCALE,
+    lngMax: Math.ceil(bbox.lngMax * BBOX_SCALE) / BBOX_SCALE,
+};
+
+const bucketLimit = (limit) => LIMIT_BUCKETS.find((b) => b >= limit) || MAX_LIMIT;
+
 // Кэшируется ТОЛЬКО анонимная выдача, и на то две причины.
 //
 // 1. Свежесть там, где она нужна. Авторизованный вызов — это операторская
@@ -176,7 +194,8 @@ const parseLimit = (raw) => {
 };
 
 const getBuildingsWithMetrics = async (isAuthenticated, options = {}) => {
-    const { bbox = null, limit = DEFAULT_LIMIT } = options;
+    const bbox = roundBbox(options.bbox || null);
+    const limit = bucketLimit(options.limit || DEFAULT_LIMIT);
     const cacheKey = isAuthenticated ? null : buildCacheKey(bbox, limit);
 
     // Кэш — ускоритель, а не зависимость: его отказ переводит запрос в БД,
