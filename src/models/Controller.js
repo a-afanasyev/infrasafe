@@ -1,5 +1,5 @@
 const db = require('../config/database');
-const { createError } = require('../utils/helpers');
+const { createError, isDbClientError } = require('../utils/helpers');
 const logger = require('../utils/logger');
 
 // [L-7] Домен статуса контроллера. В БД CHECK'а на `controllers.status` НЕТ
@@ -132,7 +132,7 @@ class Controller {
             logger.error(`Error in Controller.create: ${error.message}`);
             // [L-7] Собственная 400 не должна схлопнуться в 500 — тот же приём,
             // что в Line/WaterLine/createCrudModel.
-            if (error.statusCode) throw error;
+            if (error.statusCode || isDbClientError(error)) throw error;   // [QA #369] building_id без здания → 409
             throw createError(`Failed to create controller: ${error.message}`, 500);
         }
     }
@@ -165,7 +165,7 @@ class Controller {
             return rows[0];
         } catch (error) {
             logger.error(`Error in Controller.update: ${error.message}`);
-            if (error.statusCode) throw error;   // [L-7]
+            if (error.statusCode || isDbClientError(error)) throw error;   // [L-7], [QA #369]
             throw createError(`Failed to update controller: ${error.message}`, 500);
         }
     }

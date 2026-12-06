@@ -218,3 +218,30 @@ describe('[QA #369] поставщики воды: поля таблицы и р
         expect(fields(res)).toContain('contract_date');
     });
 });
+
+describe('[QA #369] поля-связи здания — целое > 0 или null', () => {
+    const LINKS = ['primary_transformer_id', 'backup_transformer_id', 'primary_line_id', 'backup_line_id',
+        'cold_water_line_id', 'hot_water_line_id', 'cold_water_supplier_id', 'hot_water_supplier_id'];
+    const put = (body) => request(buildApp('/api/buildings', '../../../src/routes/buildingRoutes'))
+        .put('/api/buildings/1').send(body);
+
+    test.each(LINKS)('%s: список, строка, ноль и вне int4 → 400', async (field) => {
+        for (const value of [[2], 'abc', 0, 2147483648]) {
+            const res = await put({ [field]: value });
+            expect([field, value, res.status]).toEqual([field, value, 400]);
+            expect(fields(res)).toContain(field);
+        }
+    });
+
+    test.each(LINKS)('%s: null (сброс) и целое проходят', async (field) => {
+        expect((await put({ [field]: null })).status).toBe(200);
+        expect((await put({ [field]: 3 })).status).toBe(200);
+    });
+
+    test('POST проверяет поля-связи так же', async () => {
+        const res = await request(buildApp('/api/buildings', '../../../src/routes/buildingRoutes')).post('/api/buildings')
+            .send({ name: 'Дом', address: 'ул. 1', town: 'Ташкент', latitude: 41.3, longitude: 69.2, hot_water_line_id: [1] });
+        expect(res.status).toBe(400);
+        expect(fields(res)).toContain('hot_water_line_id');
+    });
+});

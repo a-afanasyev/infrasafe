@@ -198,6 +198,16 @@ describe('Error Handler Middleware', () => {
             }
         );
 
+        // [QA #369] ссылка на несуществующую запись (building_id: 999999, чужой
+        // id трансформатора у здания) давала 500.
+        test('ошибка Postgres 23503 → 409 без имени ограничения', () => {
+            const pgMessage = 'insert or update on table "controllers" violates foreign key constraint "controllers_building_id_fkey"';
+            errorHandler(Object.assign(new Error(pgMessage), { code: '23503', constraint: 'controllers_building_id_fkey' }), req, res, next);
+
+            expect(res.status).toHaveBeenCalledWith(409);
+            expect(JSON.stringify(res.json.mock.calls[0][0])).not.toMatch(/constraint|controllers|fkey/);
+        });
+
         test('текст СУБД остаётся в серверном логе', () => {
             errorHandler(Object.assign(new Error('invalid input syntax for type integer: "x"'), { code: '22P02' }), req, res, next);
             expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('invalid input syntax'));

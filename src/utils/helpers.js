@@ -54,8 +54,17 @@ const PG_BAD_PARAM_CODES = new Set(['22P02', '22003', '22007', '22008']);
 // [Q-20] Ошибка Postgres из PG_BAD_PARAM_CODES проходит как есть (без
 // statusCode): errorHandler сам ставит ей 400 и подменяет текст СУБД
 // нейтральной фразой. Раньше она превращалась здесь в глухую 500.
+// [QA #369] foreign_key_violation: ссылка на несуществующую запись (или
+// удаление записи, на которую ссылаются) — тоже ошибка запроса. errorHandler
+// отдаёт 409 с нейтральным текстом; имя ограничения клиенту не уходит.
+const PG_FK_VIOLATION = '23503';
+
+/** Ошибка Postgres, причина которой — значения из запроса клиента. */
+const isDbClientError = (error) =>
+    PG_BAD_PARAM_CODES.has(error?.code) || error?.code === PG_FK_VIOLATION;
+
 const toClientError = (error) =>
-    (isClientError(error) || PG_BAD_PARAM_CODES.has(error?.code)
+    (isClientError(error) || isDbClientError(error)
         ? error
         : createError('Internal server error', 500));
 
@@ -68,5 +77,7 @@ module.exports = {
     createError,
     isClientError,
     toClientError,
+    isDbClientError,
     PG_BAD_PARAM_CODES,
+    PG_FK_VIOLATION,
 };

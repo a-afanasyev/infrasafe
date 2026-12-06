@@ -1,5 +1,5 @@
 const db = require('../config/database');
-const { createError } = require('../utils/helpers');
+const { createError, isDbClientError } = require('../utils/helpers');
 const { buildUpdateQuery } = require('../utils/dynamicUpdateBuilder');
 const logger = require('../utils/logger');
 
@@ -199,6 +199,8 @@ class Building {
             return rows[0];
         } catch (error) {
             logger.error(`Error in Building.create: ${error.message}`);
+            // [QA #369] 23503/22P02 — ошибка запроса; errorHandler отдаст 4xx.
+            if (isDbClientError(error)) throw error;
             throw createError(`Failed to create building: ${error.message}`, 500);
         }
     }
@@ -250,6 +252,7 @@ class Building {
             return rows[0];
         } catch (error) {
             logger.error(`Error in Building.update: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [QA #369]
             throw createError(`Failed to update building: ${error.message}`, 500);
         }
     }

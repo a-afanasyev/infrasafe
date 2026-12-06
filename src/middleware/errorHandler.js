@@ -1,5 +1,5 @@
 const logger = require('../utils/logger');
-const { PG_BAD_PARAM_CODES } = require('../utils/helpers');
+const { PG_BAD_PARAM_CODES, PG_FK_VIOLATION } = require('../utils/helpers');
 
 // [Sprint 5 / P2-4] Case-insensitive dev check — the previous
 // `process.env.NODE_ENV === 'development'` would miss `Development`,
@@ -31,9 +31,12 @@ const errorHandler = (err, req, res, next) => {
     // Явный statusCode ошибки главнее; текст СУБД клиенту не отдаётся.
     const isNotFoundCode = typeof err.code === 'string' && /_NOT_FOUND$/.test(err.code);
     const isBadParamValue = PG_BAD_PARAM_CODES.has(err.code);
+    // [QA #369] 23503 — ссылка на несуществующую запись: 409, а не 500.
+    const isFkViolation = err.code === PG_FK_VIOLATION;
     let statusCode = err.statusCode || 500;
     if (!err.statusCode && isNotFoundCode) statusCode = 404;
     if (!err.statusCode && isBadParamValue) statusCode = 400;
+    if (!err.statusCode && isFkViolation) statusCode = 409;
 
     // Формируем ответ — для 500 ошибок никогда не раскрываем внутренние детали клиенту.
     // [N-52] Исключение — ошибка, явно помеченная `expose` (так делает отказ
@@ -47,6 +50,8 @@ const errorHandler = (err, req, res, next) => {
         clientMessage = 'Некорректный JSON в теле запроса';
     } else if (!err.statusCode && isBadParamValue) {
         clientMessage = 'Некорректное значение параметра запроса';
+    } else if (!err.statusCode && isFkViolation) {
+        clientMessage = 'Связанная запись не найдена или на эту запись ссылаются другие';
     } else if (statusCode >= 500 && err.expose !== true) {
         clientMessage = 'Внутренняя ошибка сервера';
     }

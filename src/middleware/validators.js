@@ -12,6 +12,26 @@ const {
     scalar, requiredText, optionalNonEmptyText, optionalText, requiredCoordinates, optionalCoordinates,
 } = require('./validatorFields');
 
+// Предел int4 — общий для id в пути, в batch и в полях-связях.
+const PG_INT4_MAX = 2147483647;
+
+// [QA #369] Поля-связи здания не проверялись: список, строка или чужой id
+// доезжали до БД и давали 500. Целое > 0 либо null (явный сброс связи, A-06).
+// Существование записи проверяет внешний ключ — errorHandler переводит его
+// отказ (23503) в 409.
+const BUILDING_LINK_FIELDS = [
+    ['primary_transformer_id', 'Основной трансформатор'],
+    ['backup_transformer_id', 'Резервный трансформатор'],
+    ['primary_line_id', 'Основная линия'],
+    ['backup_line_id', 'Резервная линия'],
+    ['cold_water_line_id', 'Линия ХВС'],
+    ['hot_water_line_id', 'Линия ГВС'],
+    ['cold_water_supplier_id', 'Поставщик ХВС'],
+    ['hot_water_supplier_id', 'Поставщик ГВС'],
+].map(([field, label]) => scalar(body(field).optional({ nullable: true }))
+    .isInt({ min: 1, max: PG_INT4_MAX })
+    .withMessage(`Поле «${label}»: ожидается идентификатор записи или пусто`));
+
 // Валидация для создания здания.
 // [S-INJ-4] Текст — строго строкой: `notEmpty` пропускал `["x"]` и объекты.
 const validateBuildingCreate = [
@@ -21,6 +41,7 @@ const validateBuildingCreate = [
     ...requiredCoordinates(),
     ...optionalText('management_company', 'Управляющая компания'),
     ...optionalText('region', 'Район'),
+    ...BUILDING_LINK_FIELDS,
     handleValidationErrors
 ];
 
@@ -35,6 +56,7 @@ const validateBuildingUpdate = [
     ...optionalCoordinates({ nullable: false }),
     ...optionalText('management_company', 'Управляющая компания'),
     ...optionalText('region', 'Район'),
+    ...BUILDING_LINK_FIELDS,
     handleValidationErrors
 ];
 
@@ -45,7 +67,7 @@ const validateControllerCreate = [
     ...requiredText('serial_number', 'Серийный номер'),
     ...optionalText('vendor', 'Производитель'),
     ...optionalText('model', 'Модель'),
-    scalar(body('building_id')).isInt().withMessage('ID здания должен быть целым числом'),
+    scalar(body('building_id')).isInt({ min: 1, max: PG_INT4_MAX }).withMessage('ID здания должен быть целым числом'),
     scalar(body('status')).isIn(['online', 'offline', 'maintenance'])
         .withMessage('Статус должен быть одним из: online, offline, maintenance'),
     handleValidationErrors
@@ -61,8 +83,7 @@ const { isXSSFree } = require('./xssGuard');
 // ANY numeric route param — validateIdParam below only matches the literal `:id`,
 // so routes with `:alertId` / `:transformerId` need validateIntParam('alertId').
 // [S-INJ-5] max — предел int4: /buildings/99999999999 раньше доходил до pg и
-// давал 22003 → 500.
-const PG_INT4_MAX = 2147483647;
+// давал 22003 → 500. (PG_INT4_MAX объявлен выше.)
 const validateIntParam = (name = 'id') => [
     param(name).isInt({ min: 1, max: PG_INT4_MAX }).withMessage(`Параметр ${name} должен быть целым числом`),
     handleValidationErrors
