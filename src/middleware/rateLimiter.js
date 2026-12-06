@@ -1,7 +1,6 @@
 const logger = require('../utils/logger');
 const redisClient = require('../utils/redisClient');
 const { sendError } = require('../utils/apiResponse');
-const { isValidSerialNumber } = require('../config/telemetryContract');
 
 // [Sprint 4] Hybrid rate-limiter: Redis-backed when REDIS_URL is set
 // (multi-replica safe), in-memory Map when not (single-replica only).
@@ -36,6 +35,20 @@ function noteRedisDegraded(err) {
 // Map reaches the cap, expired entries are swept first, then the oldest
 // surviving entry is evicted FIFO. Redis-backed deployments are unaffected.
 const DEFAULT_MAX_STORE_ENTRIES = 10000;
+
+// [Q-23] Упёршееся в предел хранилище вытесняет запись на КАЖДОЙ новой вставке,
+// и предупреждение на каждую из них превращало флуд уникальными ключами в флуд
+// лога. Раз в интервал на экземпляр лимитера — достаточно, чтобы увидеть.
+const STORE_CAP_WARN_INTERVAL_MS = 60 * 1000;
+function warnStoreCap(limiter, what) {
+    const now = Date.now();
+    if (now - (limiter._lastStoreCapWarnAt || 0) < STORE_CAP_WARN_INTERVAL_MS) return;
+    limiter._lastStoreCapWarnAt = now;
+    logger.warn(
+        `${what}: in-memory store reached its size cap; evicted oldest entries. ` +
+        'Configure REDIS_URL for multi-replica-safe rate limiting.'
+    );
+}
 
 class SimpleRateLimiter {
     constructor(options = {}) {
@@ -103,10 +116,7 @@ class SimpleRateLimiter {
             this.store.delete(oldestKey);
         }
 
-        logger.warn(
-            'Rate limiter: in-memory store reached its size cap; evicted oldest entries. ' +
-            'Configure REDIS_URL for multi-replica-safe rate limiting.'
-        );
+        warnStoreCap(this, 'Rate limiter');
     }
 
     async _redisIncrement(key, now) {
@@ -310,10 +320,7 @@ class SimpleSlowDown {
             this.store.delete(oldestKey);
         }
 
-        logger.warn(
-            'Slow down: in-memory store reached its size cap; evicted oldest entries. ' +
-            'Configure REDIS_URL for multi-replica-safe rate limiting.'
-        );
+        warnStoreCap(this, 'Slow down');
     }
 
     async _redisIncrement(key, now) {
@@ -516,8 +523,9 @@ const passwordChangeLimiter = new SimpleRateLimiter({
 // зациклившаяся прошивка не выела общий бюджет моста. 60/мин — штатный
 // замер раз в минуту плюс досылка суток истории (1440 замеров) за ~24 минуты.
 // Пока ключ подписи общий (N-20 не решён), серийный номер в теле удостоверен
-// лишь общим секретом; с ключом на устройство ключ лимитера станет
-// удостоверенным без изменений здесь.
+// лишь общим секретом: держатель ключа может выжечь бюджет чужого устройства
+// (оно получит 429 и повторит позже). С ключом на устройство ключ лимитера
+// станет удостоверенным без изменений здесь.
 const TELEMETRY_WINDOW_MS = 60 * 1000;
 const TELEMETRY_MAX_PER_IP = 1200;
 const TELEMETRY_MAX_PER_SERIAL = 60;
@@ -532,14 +540,16 @@ const telemetryLimiter = new SimpleRateLimiter({
     namespace: 'telemetry'
 });
 
-// Невалидный серийный номер ключом не становится (в Redis-ключ попадает только
-// проверенный набор символов): такой запрос дальше получит 422.
+// Бюджет заводится только для СУЩЕСТВУЮЩЕГО контроллера: перед лимитером стоит
+// metricController.resolveTelemetryController. Неизвестный или невалидный
+// серийный номер бюджета не получает (дальше 404/422) — иначе произвольные
+// серийники раздували бы хранилище лимитера. Ключ — controller_id.
 const telemetrySerialLimiter = new SimpleRateLimiter({
     windowMs: TELEMETRY_WINDOW_MS,
     max: TELEMETRY_MAX_PER_SERIAL,
     message: 'Слишком много телеметрии от одного контроллера. Попробуйте позже.',
-    keyGenerator: (req) => `telemetry-serial:${req.body.serial_number}`,
-    skip: (req) => !(req.body && isValidSerialNumber(req.body.serial_number)),
+    keyGenerator: (req) => `telemetry-controller:${req.telemetryController.controller_id}`,
+    skip: (req) => !req.telemetryController,
     standardHeaders: true,
     legacyHeaders: false,
     namespace: 'telemetry-serial'

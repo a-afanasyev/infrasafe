@@ -10,6 +10,10 @@ jest.mock('../../../src/services/metricService', () => ({
     cleanupOldMetrics: jest.fn()
 }));
 
+jest.mock('../../../src/models/Controller', () => ({
+    findBySerialNumber: jest.fn()
+}));
+
 jest.mock('../../../src/utils/logger', () => ({
     info: jest.fn(),
     error: jest.fn(),
@@ -27,8 +31,10 @@ const {
     receiveTelemetry,
     deleteMetric,
     getAggregatedMetrics,
-    cleanupOldMetrics
+    cleanupOldMetrics,
+    resolveTelemetryController
 } = require('../../../src/controllers/metricController');
+const Controller = require('../../../src/models/Controller');
 
 describe('MetricController', () => {
     let req, res, next;
@@ -235,7 +241,61 @@ describe('MetricController', () => {
         });
     });
 
+    // [Q-23] Серийный номер сводится к существующему контроллеру ДО лимита по
+    // серийному номеру: бюджет только у настоящего устройства.
+    describe('resolveTelemetryController', () => {
+        test('валидный известный серийный номер → req.telemetryController', async () => {
+            const controller = { controller_id: 7, serial_number: 'SN-007' };
+            Controller.findBySerialNumber.mockResolvedValue(controller);
+            req.body = { serial_number: 'SN-007' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(req.telemetryController).toBe(controller);
+            expect(next).toHaveBeenCalledWith();
+        });
+
+        test('неизвестный серийный номер → null (дальше 404 без второго поиска)', async () => {
+            Controller.findBySerialNumber.mockResolvedValue(null);
+            req.body = { serial_number: 'SN-NOPE' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(req.telemetryController).toBeNull();
+        });
+
+        test.each([[{ serial_number: 'x'.repeat(51) }], [{}], [undefined], [[]]])(
+            'невалидный серийный номер или тело %p в БД не идёт', async (body) => {
+                req.body = body;
+
+                await resolveTelemetryController(req, res, next);
+
+                expect(Controller.findBySerialNumber).not.toHaveBeenCalled();
+                expect(req).not.toHaveProperty('telemetryController');
+                expect(next).toHaveBeenCalledWith();
+            });
+
+        test('ошибка БД уходит в next(err)', async () => {
+            Controller.findBySerialNumber.mockRejectedValue(new Error('db down'));
+            req.body = { serial_number: 'SN-007' };
+
+            await resolveTelemetryController(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.any(Error));
+        });
+    });
+
     describe('receiveTelemetry', () => {
+        test('передаёт найденный контроллер в сервис', async () => {
+            req.body = { serial_number: 'SN-007' };
+            req.telemetryController = null;
+            metricService.processTelemetry.mockResolvedValue({});
+
+            await receiveTelemetry(req, res, next);
+
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, { controller: null });
+        });
+
         test('processes telemetry and returns 201', async () => {
             req.body = { serial_number: 'SN-001', metrics: { temperature: 22.5 } };
             const mockResult = { success: true, metric_id: 1 };
@@ -243,7 +303,7 @@ describe('MetricController', () => {
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body);
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, {});
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith(mockResult);
         });
@@ -294,7 +354,7 @@ describe('MetricController', () => {
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).toHaveBeenCalledWith({});
+            expect(metricService.processTelemetry).toHaveBeenCalledWith({}, {});
         });
 
         test('returns 400 when the body is an array', async () => {
@@ -322,7 +382,7 @@ describe('MetricController', () => {
 
             await receiveTelemetry(req, res, next);
 
-            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body);
+            expect(metricService.processTelemetry).toHaveBeenCalledWith(req.body, {});
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith(mockResult);
         });

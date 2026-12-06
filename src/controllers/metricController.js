@@ -3,6 +3,8 @@ const logger = require('../utils/logger');
 const { sendNotFound, sendError } = require('../utils/apiResponse');
 const { validatePagination, validateSortOrder } = require('../utils/queryValidation');
 const { metricsQuery } = require('../config/thresholds');
+const { isValidSerialNumber } = require('../config/telemetryContract');
+const Controller = require('../models/Controller');
 
 // [S-INJ-2] Диапазон — из validateMetricsRange (канонические ISO-границы);
 // без middleware (прямой вызов в тестах) — как раньше, из query.
@@ -106,6 +108,23 @@ const createMetric = async (req, res, next) => {
     }
 };
 
+// [Q-23] Свести serial_number к существующему контроллеру ДО лимита по
+// серийному номеру: бюджет заводится только у настоящего устройства, а
+// неизвестный серийник получает 404 без бюджета. Невалидный в БД не идёт —
+// его отвергнет контракт (422). Найденный контроллер receiveTelemetry передаёт
+// в сервис, второго поиска нет.
+const resolveTelemetryController = async (req, res, next) => {
+    try {
+        const body = req.body;
+        if (body && typeof body === 'object' && isValidSerialNumber(body.serial_number)) {
+            req.telemetryController = await Controller.findBySerialNumber(body.serial_number);
+        }
+        next();
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Получение телеметрии от контроллеров
 const receiveTelemetry = async (req, res, next) => {
     try {
@@ -116,7 +135,10 @@ const receiveTelemetry = async (req, res, next) => {
             return sendError(res, 400, 'Тело запроса телеметрии обязательно');
         }
 
-        const result = await metricService.processTelemetry(body);
+        const result = await metricService.processTelemetry(
+            body,
+            'telemetryController' in req ? { controller: req.telemetryController } : {}
+        );
         return res.status(201).json(result);
     } catch (error) {
         if (error.code === 'CONTROLLER_NOT_FOUND') {
@@ -188,6 +210,7 @@ module.exports = {
     getLastMetricsForAllControllers,
     getMetricsByControllerId,
     createMetric,
+    resolveTelemetryController,
     receiveTelemetry,
     deleteMetric,
     getAggregatedMetrics,

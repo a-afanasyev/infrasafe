@@ -18,18 +18,22 @@ const {
 } = require('../../../src/middleware/rateLimiter');
 
 const BRIDGE_IP = '10.8.0.2';
-const run = ([middleware], body, ip = BRIDGE_IP) => new Promise((resolve) => {
+// req.telemetryController выставляет resolveTelemetryController: лимит по
+// серийному номеру считается только для контроллера, который существует.
+const run = ([middleware], controller, ip = BRIDGE_IP) => new Promise((resolve) => {
     const res = {
         status: jest.fn().mockReturnThis(),
         json: jest.fn().mockImplementation(() => resolve(429)),
         set: jest.fn(),
     };
-    middleware({ ip, connection: { remoteAddress: ip }, body }, res, () => resolve('next'));
+    const req = { ip, connection: { remoteAddress: ip }, body: {} };
+    if (controller !== undefined) req.telemetryController = controller;
+    middleware(req, res, () => resolve('next'));
 });
 
-async function burn(limiter, body, n) {
+async function burn(limiter, controller, n) {
     let last;
-    for (let i = 0; i < n; i++) last = await run(limiter, body);
+    for (let i = 0; i < n; i++) last = await run(limiter, controller);
     return last;
 }
 
@@ -40,21 +44,38 @@ describe('[Q-23] лимит по серийному номеру', () => {
     test('одно устройство упирается в свой бюджет, соседнее за тем же мостом — нет', async () => {
         let first;
         for (let i = 0; i < 200 && first === undefined; i++) {
-            if (await run(applyTelemetrySerialRateLimit, { serial_number: 'CTRL-A' }) === 429) first = i;
+            if (await run(applyTelemetrySerialRateLimit, { controller_id: 1 }) === 429) first = i;
         }
         expect(first).toBe(60);
-        expect(await run(applyTelemetrySerialRateLimit, { serial_number: 'CTRL-B' })).toBe('next');
+        expect(await run(applyTelemetrySerialRateLimit, { controller_id: 2 })).toBe('next');
     });
 
-    test('невалидный серийный номер ключом не становится — запрос идёт дальше, к 422', async () => {
-        const bad = { serial_number: 'x'.repeat(500) };
-        expect(await burn(applyTelemetrySerialRateLimit, bad, 100)).toBe('next');
-        expect(await run(applyTelemetrySerialRateLimit, {})).toBe('next');
+    // Неизвестный (null) или невалидный (не искался — undefined) серийный номер
+    // бюджета не заводит: иначе чужие запросы выжигали бы лимит настоящего
+    // устройства и раздували хранилище лимитера.
+    test.each([null, undefined])('контроллер %p — лимит не считается, запрос идёт к 404/422', async (controller) => {
+        expect(await burn(applyTelemetrySerialRateLimit, controller, 100)).toBe('next');
     });
 });
 
 describe('[Q-23] лимит по IP — внешний рубеж с потолком под мост', () => {
     test('парк из 200 контроллеров за одним IP помещается в минутный бюджет', async () => {
-        expect(await burn(applyTelemetryRateLimit, {}, 200)).toBe('next');
+        expect(await burn(applyTelemetryRateLimit, undefined, 200)).toBe('next');
+    });
+});
+
+describe('[Q-23] переполнение хранилища лимитера в памяти', () => {
+    test('предупреждение о переполнении — не чаще раза в интервал, а не на каждую вставку', () => {
+        const logger = require('../../../src/utils/logger');
+        const { SimpleRateLimiter } = require('../../../src/middleware/rateLimiter');
+        const limiter = new SimpleRateLimiter({ max: 5, maxStoreEntries: 2, namespace: 'cap-test' });
+        logger.warn.mockClear();
+        for (let i = 0; i < 50; i++) {
+            limiter._enforceStoreCap();
+            limiter.store.set(`k${i}`, { hits: 1, resetTime: Date.now() + 60000 });
+        }
+        const capWarns = logger.warn.mock.calls.filter((c) => String(c[0]).includes('size cap'));
+        expect(capWarns).toHaveLength(1);
+        limiter.destroy();
     });
 });

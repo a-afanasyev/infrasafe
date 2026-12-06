@@ -86,9 +86,11 @@ const router = express.Router();
 // Маршрут телеметрии должен быть доступен без аутентификации
 // [H-3] verifyTelemetryHmac is dormant until TELEMETRY_HMAC_SECRET is set —
 // see src/middleware/telemetryHmac.js for the rollout contract.
-// [Q-23] Лимит по IP — до подписи, по серийному номеру — после неё.
+// [Q-23] Лимит по IP — до подписи; по серийному номеру — после подписи и
+// только для существующего контроллера.
 router.post('/metrics/telemetry', applyTelemetryRateLimit, verifyTelemetryHmac,
-    applyTelemetrySerialRateLimit, metricController.receiveTelemetry);
+    metricController.resolveTelemetryController, applyTelemetrySerialRateLimit,
+    metricController.receiveTelemetry);
 
 // [1A-FU-S-M2] CSP violation sink. MUST be mounted BEFORE the
 // default-deny authenticateJWT middleware below — the browser cannot
