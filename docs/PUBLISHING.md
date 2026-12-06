@@ -12,9 +12,8 @@
 
 | | infrasafe.uz | profk.uz |
 |---|---|---|
-| Хост | 95.46.96.105 | 95.46.96.224 |
-| ssh | `ssh infrasafe105` (ключ `~/.ssh/uk105`) | `ssh profk` |
-| Каталог репозитория | `/home/infrasafe/infrasafe` | `/opt/infrasafe` |
+| Хост | infrasafe.uz | profk.uz |
+| Каталог репозитория | checkout на хосте (`<checkout>` ниже) | checkout на хосте (`<checkout>` ниже) |
 | Профиль выкатки (`.deploy-env`) | `infrasafe` | `prod` |
 | Конфиг nginx | `nginx-config/nginx.production.conf` | `nginx-config/nginx.profk.conf` |
 | Бренд (`/brand/`) | `public/brand-default/` | `public/brand-profk/` |
@@ -132,8 +131,8 @@ frontend-html/solutions/
 ## Выкатка на .105
 
 ```bash
-ssh infrasafe105
-cd /home/infrasafe/infrasafe
+ssh <хост infrasafe.uz>
+cd <checkout>
 git status --short nginx-config/ frontend-html/ css/ public/   # должно быть пусто (кроме ?? бэкапов)
 git pull --ff-only
 # только если менялся nginx-config:
@@ -160,8 +159,8 @@ done
 выкатка такая же — без пересборки образа:
 
 ```bash
-ssh profk
-cd /opt/infrasafe
+ssh <хост profk.uz>
+cd <checkout>
 git status --short | grep -v '^??'   # должно быть пусто
 git pull --ff-only
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
@@ -196,7 +195,7 @@ docker exec infrasafe-nginx-1 nginx -s reload -c /etc/nginx/custom/nginx.profk.c
 `extmon-edge`):
 
 ```bash
-cd /home/infrasafe/infrasafe/nginx-config/extra
+cd <checkout>/nginx-config/extra
 cp extmon.conf.grafana-20261011.bak extmon.conf
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.production.conf
 docker exec infrasafe-nginx-1 nginx -s reload -c /etc/nginx/custom/nginx.production.conf
@@ -204,10 +203,8 @@ docker exec infrasafe-nginx-1 nginx -s reload -c /etc/nginx/custom/nginx.product
 
 Повторный `nginx-publish.sh` стека extmon перезапишет заглушку сам.
 
-Бэкапы конфигов в `/home/infrasafe/` от 11.10: `nginx.production.conf.pre-landing-20261011`,
-`…pre-root-20261011`, `…pre-include-commit-20261011`, `extmon.conf.grafana-20261011`,
-`extmon-stub-20261011.conf`, патчи `nginx-host-edit-20261011{,b,c}.patch`.
-После PR #300 патчи не нужны.
+Бэкапы конфигов и патчи правки на хосте от 11.10 оператор хранит вне
+репозитория. После PR #300 патчи не нужны.
 
 ## Превью вне сайта
 

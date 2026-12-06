@@ -2,7 +2,7 @@
 
 > Authorized audit of own infrastructure. Method: 9-dimension multi-agent OWASP code
 > review (49 agents, 40 raw → 20 adversarially-confirmed findings) + non-destructive
-> production pentest of `infrasafe.uz` / `95.46.96.105`.
+> production pentest of `infrasafe.uz`.
 >
 > **NOT performed** (would risk prod): brute-force (real account lockout exists), DoS/load
 > tests, data-mutating payloads, synthetic alerts/UK tickets.
@@ -31,7 +31,7 @@
 ### P-PENTEST-1 — [HIGH] App (:3000) and frontend (:8080) directly internet-exposed over plaintext HTTP
 `nc` scan: ports **3000 (Express) and 8080 (frontend nginx) OPEN** to the internet, bypassing
 the TLS-terminating, hardened prod-nginx edge.
-- `http://95.46.96.105:3000/api/auth/login` accepts POST over **plaintext** → JWT/credentials
+- `http://infrasafe.uz:3000/api/auth/login` accepts POST over **plaintext** → JWT/credentials
   can transit unencrypted (the 80→443 redirect only protects the edge hostname).
 - The app-level Helmet CSP served on :3000 is **weaker + stale**: `script-src 'self'
   https://cdn.jsdelivr.net https://unpkg.com` — the OLD external-CDN policy the edge removed
@@ -52,7 +52,7 @@ By-design for the public map, but the UK `external_id` (UUID) is the cross-syste
 the UK integration. Consider omitting `external_id` from the anonymous projection.
 
 ### P-PENTEST-4 — [HIGH] UK-stack containers published to `0.0.0.0` over plaintext (shared host) — RESOLVED 2026-05-30
-While verifying P-PENTEST-1 we found **three UK-stack containers** (same host `95.46.96.105`)
+While verifying P-PENTEST-1 we found **three UK-stack containers** (same host `infrasafe.uz`)
 publishing ports on all interfaces over plaintext HTTP, bypassing both TLS and the host nftables
 firewall:
 - `8085` `uk-management-api` → :8080 (UK API directly internet-exposed), `8000` `uk-web-registration`,
@@ -205,7 +205,7 @@ FILTER (display under-report only, array stays bounded); `isXSSFree` remains a d
 behind edge CSP); `authService` nonexistent-user path has no bcrypt (separate user-enumeration timing
 oracle, pre-existing, out of SEC-11 scope).
 
-## Deploy outcome (2026-05-30, prod `infrasafe.uz` / 95.46.96.105)
+## Deploy outcome (2026-05-30, prod `infrasafe.uz`)
 
 PR #69 squash-merged to `main` (`3c23225`), CI fully green (incl. CodeQL after resolving a
 false-positive clear-text-logging alert). Deployed via `git pull` (repo is bind-mounted to the

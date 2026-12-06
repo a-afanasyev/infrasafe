@@ -8,9 +8,8 @@ description: Устройство рантайма InfraSafe — состав do
 Перенесено из корневого `CLAUDE.md` (2026-08-13). Сама процедура выкатки — в
 `update-production.sh`; здесь то, что из скрипта не читается.
 
-Профиль площадки задаётся `DEPLOY_ENV` или файлом `.deploy-env` на хосте
-(`/opt/infrasafe/.deploy-env` = `prod`, `/home/infrasafe/infrasafe/.deploy-env` =
-`infrasafe`). Умолчания нет намеренно — см. «Enforced rules» в корневом `CLAUDE.md`.
+Профиль площадки задаётся `DEPLOY_ENV` или файлом `.deploy-env` в корне
+checkout'а на хосте (`prod` — на profk, `infrasafe` — на infrasafe.uz). Умолчания нет намеренно — см. «Enforced rules» в корневом `CLAUDE.md`.
 
 ## Сервисы docker
 

@@ -9,7 +9,7 @@
 
 ## 0. Pre-flight (do this BEFORE the CR window)
 
-Run on the prod box (`infrasafe@95.46.96.105:32323`).
+Run on the prod box (`<хост infrasafe.uz>`).
 
 ```bash
 # 1. Verify code is on a9b3f2e (Sprint 10 PR-5) or later.
@@ -29,7 +29,7 @@ docker exec infrasafe-app-1 sh -c 'env | grep -E "ALERT_VERIFICATION_ENABLED|UK_
 # expect: ALERT_VERIFICATION_ENABLED=false (or unset)
 
 # 5. Verify .env.prod has the secrets the new code needs.
-ssh -p 32323 infrasafe@95.46.96.105 'grep -cE "^(UK_WEBHOOK_SECRET|INFRASAFE_WEBHOOK_SECRET)" ~/infrasafe/.env.prod'
+ssh <хост infrasafe.uz> 'grep -cE "^(UK_WEBHOOK_SECRET|INFRASAFE_WEBHOOK_SECRET)" ~/infrasafe/.env.prod'
 # expect: 2
 
 # 6. Confirm Sprint 9 outbox is still draining cleanly.
@@ -56,7 +56,7 @@ Post in the on-call Slack channel: "Sprint 10 verification flip starting at HH:M
 ### 1.2 Flip the flag
 
 ```bash
-ssh -p 32323 infrasafe@95.46.96.105
+ssh <хост infrasafe.uz>
 cd ~/infrasafe
 
 # Edit .env.prod — set ALERT_VERIFICATION_ENABLED=true.
@@ -209,7 +209,7 @@ Symptoms that mean **rollback now**:
 ### 3.1 Disable the verification worker (fastest)
 
 ```bash
-ssh -p 32323 infrasafe@95.46.96.105
+ssh <хост infrasafe.uz>
 cd ~/infrasafe
 sed -i 's/^ALERT_VERIFICATION_ENABLED=.*/ALERT_VERIFICATION_ENABLED=false/' .env.prod
 docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps app
@@ -236,7 +236,7 @@ If only one rule is misbehaving (e.g. VOLTAGE_ANOMALY WARNING firing too aggress
 ### 3.3 Full revert — restore the pre-flip env
 
 ```bash
-ssh -p 32323 infrasafe@95.46.96.105
+ssh <хост infrasafe.uz>
 cd ~/infrasafe
 ls .env.prod.bak-sprint-10-flip-*  # find the backup from §1.2
 cp .env.prod.bak-sprint-10-flip-YYYYMMDD-HHMM .env.prod

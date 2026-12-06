@@ -333,7 +333,7 @@ echo "Backup completed: infrasafe_${TIMESTAMP}.dump"
 Добавить в crontab сервера:
 
 ```
-0 2 * * * /opt/infrasafe/backup-db.sh >> /var/log/infrasafe-backup.log 2>&1
+0 2 * * * <checkout>/backup-db.sh >> /var/log/infrasafe-backup.log 2>&1
 ```
 
 **Проверка восстановления:**

@@ -1,6 +1,6 @@
 # profk.uz — deploy runbook (dedicated prod, first client)
 
-`profk.uz` (`95.46.96.224`) is a **from-scratch dedicated prod** for the first client, with the
+`profk.uz` is a **from-scratch dedicated prod** for the first client, with the
 **UK stack co-located** on the same host (their containers in `uk-network`, "variant A"). This doc
 captures the profk-specific config committed here plus the operator steps that are NOT in git
 (secrets stay on the host).
@@ -34,10 +34,10 @@ below for the one-time cutover (host-build remains the break-glass path).
   to `root /srv/frontend-html; try_files /index.html =404;` + `nginx -s reload`.
 
 ## Operator steps (NOT in git — secrets / host-only)
-1. **VM**: Debian 12, Docker CE + Compose v2, SSH hardened (key-only, port 32323, root/password off,
-   ufw 32323/80/443, fail2ban with the office IP in `ignoreip`).
-2. **DNS**: `A profk.uz → 95.46.96.224`.
-3. **Repo**: cloned to `/opt/infrasafe` (owned by `infrasafe`).
+1. **VM**: Debian 12, Docker CE + Compose v2, SSH hardened (key-only, root/password off),
+   firewall open only for SSH/80/443, fail2ban.
+2. **DNS**: `A profk.uz` → the host address.
+3. **Repo**: cloned to a checkout directory on the host (`<checkout>` below), owned by the deploy user.
 4. **`.env.prod`** (gitignored): copied from the current prod, then domain fields retargeted —
    `CORS_ORIGINS=https://profk.uz`, `UK_API_URL=https://profk.uz/uk`, `UK_API_ALLOWED_HOSTS=profk.uz`.
    `.env → .env.prod` symlink (SEC-15).
@@ -81,7 +81,7 @@ below for the one-time cutover (host-build remains the break-glass path).
    Run it after step 10 has started `app`. Log in, complete 2FA setup, change the password.
 10. **App + edge**: `up -d redis app`; extract dist (`scripts/rebuild-frontend.sh prepare && publish`);
     `certbot certonly --standalone -d profk.uz` (then switch renewal to **webroot** — authenticator +
-    `webroot_path=/opt/infrasafe/certbot-webroot`, which nginx serves at `/.well-known/acme-challenge/`);
+    `webroot_path=<checkout>/certbot-webroot`, which nginx serves at `/.well-known/acme-challenge/`);
     `up -d nginx`. Verify: `https://profk.uz/health`, byte-verify bundles
     (`VERIFY_URL_BASE=https://profk.uz bash scripts/rebuild-frontend.sh verify`).
 11. **Post-go-live**: only for a volume bootstrapped before N-02 with the demo seed — purge demo data (`TRUNCATE buildings, controllers, metrics,
@@ -113,9 +113,9 @@ AND the UK panel `/uk/*`. Hard rules:
   the running container's healthcheck fails, and any `docker restart`, daemon restart or reboot
   would leave nginx down.
 
-**0. Record the starting point** (all commands in one shell, from `/opt/infrasafe`):
+**0. Record the starting point** (all commands in one shell, from `<checkout>`):
 ```
-cd /opt/infrasafe
+cd <checkout>
 git fetch origin main
 MERGE=$(git log origin/main --first-parent --format=%H -1 --grep='^Merge pull request #351 ')
 git log -1 --oneline "$MERGE"            # must read "Merge pull request #351 from …/fix/profk-cert-mount"
@@ -138,7 +138,7 @@ sudo ls -l /etc/letsencrypt/live/profk.uz/
 sudo readlink -f /etc/letsencrypt/live/profk.uz/fullchain.pem /etc/letsencrypt/live/profk.uz/privkey.pem
 sudo certbot certificates                             # profk.uz: Domains incl. assets.profk.uz, Expiry, paths
 sudo grep -E 'hook|authenticator|webroot' /etc/letsencrypt/renewal/profk.uz.conf
-sudo ls -l /etc/letsencrypt/renewal-hooks/pre/ /etc/letsencrypt/renewal-hooks/deploy/ /etc/letsencrypt/renewal-hooks/post/
+sudo ls -l <certbot-hooks>/pre/ <certbot-hooks>/deploy/ <certbot-hooks>/post/   # <certbot-hooks> — renewal-hooks в каталоге конфигурации certbot
 systemctl list-timers --all | grep -i certbot; ls /etc/cron.d/ | grep -i certbot
 ```
 - Both `readlink -f` results must start with `/etc/letsencrypt/archive/profk.uz/`. The links are
@@ -148,7 +148,7 @@ systemctl list-timers --all | grep -i certbot; ls /etc/cron.d/ | grep -i certbot
   outside `archive/profk.uz/` — **STOP**: the mounts and the four `ssl_certificate*` paths must be
   changed in the repo first. Do not create a `profk.uz` directory by hand; docker would also create
   an empty one for a missing mount source, and nginx would not start.
-- `authenticator = webroot` + `webroot_path = /opt/infrasafe/certbot-webroot` is what renewal must
+- `authenticator = webroot` + `webroot_path = <checkout>/certbot-webroot` is what renewal must
   use. `standalone` cannot bind :80 while nginx runs — switch it to webroot before 03.12.
 - Note any existing `renew_hook`/`deploy_hook`/`pre_hook`/`post_hook` and files under
   `renewal-hooks/`: a `docker restart`/`docker stop` of nginx there is replaced by the reload hook of
@@ -209,17 +209,17 @@ sudo systemctl start certbot.timer
 After a rollback profk stays BEHIND `main` with #351 merged: no `update-production.sh` there until
 the cause is fixed (it would bring #351 back through Step 6b and fail).
 
-**6. Renewal hook** (host, once): `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh`, mode
+**6. Renewal hook** (host, once): `<certbot-hooks>/deploy/reload-nginx.sh`, mode
 0755 — certbot runs it only after a certificate was actually renewed:
 ```
-sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh >/dev/null <<'EOF'
+sudo tee <certbot-hooks>/deploy/reload-nginx.sh >/dev/null <<'EOF'
 #!/bin/sh
 set -e
 docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf
 docker exec infrasafe-nginx-1 nginx -c /etc/nginx/custom/nginx.profk.conf -s reload
 EOF
-sudo chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
-sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+sudo chmod 0755 <certbot-hooks>/deploy/reload-nginx.sh
+sudo <certbot-hooks>/deploy/reload-nginx.sh
 sudo certbot renew --cert-name profk.uz --dry-run          # renewal path works (webroot through the edge)
 sudo systemctl start certbot.timer
 ```
@@ -250,7 +250,7 @@ safe deploy — pull-preflight (before any schema change) → `migrate status/up
 switch → dist-extract → health → verify → edge smoke → bounded image retention, with the ERR-trap
 rollback:
 ```
-cd /opt/infrasafe
+cd <checkout>
 ./update-production.sh                 # DEPLOY_ENV=prod is the default (profk)
 # promotion (ship exactly the SHA validated on staging):
 DEPLOY_TARGET_COMMIT=<qa'd-sha> ./update-production.sh
@@ -263,7 +263,7 @@ then `-s reload`); a compose-level nginx `command`/mount change still needs a ma
 1. Land the R2-15 Phase-A change on `main`; wait for the CI merge run to push
    `ghcr.io/a-afanasyev/infrasafe-app:sha-<merge>` + `:main`; confirm the package exists.
 2. On profk, one-time GHCR login (token OUTSIDE the repo tree):
-   `docker login ghcr.io -u a-afanasyev --password-stdin < ~/.infrasafe/ghcr-token` (PAT with
+   `docker login ghcr.io -u a-afanasyev --password-stdin < <файл с токеном>` (PAT with
    `read:packages`, chmod 600). Dry-run `docker pull ghcr.io/a-afanasyev/infrasafe-app:main`.
 3. **Deploy #1** — one last host-build via the break-glass below (it also `git pull`s the new script);
    run `docker builder prune -af` + check `df -h` first.

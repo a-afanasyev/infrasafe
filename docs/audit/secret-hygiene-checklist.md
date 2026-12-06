@@ -79,7 +79,7 @@ A secret was: committed to git (even if later removed — it's in history), type
 pasted into chat/an AI tool, logged in plaintext, or shared over an insecure channel. Any one → rotate.
 
 ## InfraSafe-specific notes
-- Prod: `infrasafe@95.46.96.105:32323`, `~/infrasafe`, compose `docker-compose.unified.yml`, repo
+- Prod: `<хост infrasafe.uz>`, `~/infrasafe`, compose `docker-compose.unified.yml`, repo
   bind-mounted to the app container. Secrets live **only** in `.env.prod` (gitignored).
 - DB role is `infrasafe_runtime` (self-`ALTER USER` to rotate its password); `POSTGRES_USER=postgres`
   in `.env.prod` is dead config (role doesn't exist) — see `2026-05-30-totp-key-rotation-plan.md` &

@@ -8,8 +8,8 @@
 ## Две команды
 
 ```bash
-ssh profk 'cd /opt/infrasafe && ./scripts/profk-maintenance-on.sh'    # выключить
-ssh profk 'cd /opt/infrasafe && ./scripts/profk-maintenance-off.sh'   # включить
+ssh <хост profk.uz> 'cd <checkout> && ./scripts/profk-maintenance-on.sh'    # выключить
+ssh <хост profk.uz> 'cd <checkout> && ./scripts/profk-maintenance-off.sh'   # включить
 ```
 
 Каждый скрипт сам проверяет результат запросом к сайту и говорит, получилось
@@ -19,8 +19,8 @@ ssh profk 'cd /opt/infrasafe && ./scripts/profk-maintenance-off.sh'   # вклю
 скриптов под рукой нет, то же самое руками:
 
 ```bash
-touch /opt/infrasafe/frontend-html/.maintenance   # выключить
-rm -f /opt/infrasafe/frontend-html/.maintenance   # включить
+touch <checkout>/frontend-html/.maintenance   # выключить
+rm -f <checkout>/frontend-html/.maintenance   # включить
 ```
 
 Проверить состояние:
@@ -81,7 +81,7 @@ directory-mount'ом (B-002), поэтому достаточно `git pull` н�
 Механизм заработает только после того, как правка конфига приедет на хост:
 
 ```bash
-ssh profk 'cd /opt/infrasafe && git pull --ff-only \
+ssh <хост profk.uz> 'cd <checkout> && git pull --ff-only \
   && docker exec infrasafe-nginx-1 nginx -t -c /etc/nginx/custom/nginx.profk.conf \
   && docker exec infrasafe-nginx-1 nginx -s reload -c /etc/nginx/custom/nginx.profk.conf'
 ```

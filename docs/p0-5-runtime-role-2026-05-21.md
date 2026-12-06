@@ -56,8 +56,8 @@ Save into your password manager. **Do not** copy via Slack/email.
 ## Apply the migration
 
 ```bash
-ssh infrasafe@95.46.96.105 -p 32323
-cd ~/infrasafe
+ssh <хост infrasafe.uz>
+cd <checkout>
 git pull --ff-only origin main          # PR with migration 017 merged
 
 # Run migration AS infrasafe_app (still the superuser bootstrap role):
@@ -125,7 +125,7 @@ docker exec -e PGPASSWORD="${NEW_PASSWORD}" infrasafe-postgres-1 \
 ## Swap the app's env
 
 ```bash
-cd ~/infrasafe
+cd <checkout>
 cp .env.prod .env.prod.bak.p0-5-$(date +%Y%m%d%H%M%S)
 
 # Edit .env.prod — change DB_USER and DB_PASSWORD:

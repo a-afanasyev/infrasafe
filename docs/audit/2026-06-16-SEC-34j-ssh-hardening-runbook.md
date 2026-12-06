@@ -2,8 +2,8 @@
 
 **Status:** RUNBOOK READY / AWAITING OPERATOR · **Date:** 2026-06-16
 
-Host-level hardening for the prod host (`95.46.96.105`, SSH on port **32323**,
-operator user `infrasafe`). This is **operator-executed on the host** — there is
+Host-level hardening for the prod host (`infrasafe.uz`, SSH on port **32323**,
+the operator user). This is **operator-executed on the host** — there is
 no code change. Mark SEC-34j **CLOSED** only after the operator confirms the
 config is applied and key-only login is verified.
 
@@ -16,7 +16,7 @@ config is applied and key-only login is verified.
 1. Confirm your public key is already authorized and key-login works **now**:
    ```bash
    # from your workstation
-   ssh -p 32323 -o PreferredAuthentications=publickey infrasafe@95.46.96.105 'echo key-login-ok'
+   ssh -o PreferredAuthentications=publickey <хост infrasafe.uz> 'echo key-login-ok'
    ```
    If this fails, **stop** — add your key to `~/.ssh/authorized_keys` on the host
    (and `chmod 600 ~/.ssh/authorized_keys`, `chmod 700 ~/.ssh`) before going further.
@@ -65,11 +65,11 @@ sudo systemctl reload sshd
 
 ```bash
 # Key login still works:
-ssh -p 32323 infrasafe@95.46.96.105 'echo still-in'
+ssh <хост infrasafe.uz> 'echo still-in'
 
 # Password auth is now refused:
 ssh -p 32323 -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-    infrasafe@95.46.96.105
+    <хост infrasafe.uz>
 #   expect: "Permission denied (publickey)." — password not offered/accepted
 ```
 

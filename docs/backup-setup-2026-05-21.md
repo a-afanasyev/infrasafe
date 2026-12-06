@@ -35,8 +35,8 @@ the header of the script for the full table.
 ## Pre-flight on the prod host
 
 ```bash
-ssh infrasafe@95.46.96.105 -p 32323
-cd ~/infrasafe
+ssh <хост infrasafe.uz>
+cd <checkout>
 
 # Pull the new script in (after you merge the fix/p0-7-backup-cron PR)
 git pull --ff-only origin main
@@ -44,9 +44,9 @@ git pull --ff-only origin main
 ls -la database/backup-cron.sh   # → executable, 644 or 755
 
 # Stage the dest dir (root-owned by default; cron will run as a user)
-sudo mkdir -p /var/backups/infrasafe
-sudo chown infrasafe:infrasafe /var/backups/infrasafe
-sudo chmod 700 /var/backups/infrasafe
+sudo mkdir -p <каталог бэкапов>
+sudo chown <пользователь деплоя>: <каталог бэкапов>
+sudo chmod 700 <каталог бэкапов>
 ```
 
 If your prod host **does not** have `pg_dump` installed natively,
@@ -55,7 +55,7 @@ section below).
 
 ## Environment
 
-Create `/home/infrasafe/.backup-env` (mode 600, owner infrasafe):
+Create `<файл окружения бэкапа>` (mode 600, owner — пользователь деплоя):
 
 ```bash
 DB_HOST=postgres                       # docker DNS name within compose
@@ -64,12 +64,12 @@ DB_NAME=infrasafe
 DB_USER=infrasafe_app
 PGPASSWORD=<the prod DB password>      # the SAME value as in .env.prod
 
-BACKUP_LOCAL_DIR=/var/backups/infrasafe
+BACKUP_LOCAL_DIR=<каталог бэкапов>
 RETENTION_DAYS=30
 
 # Pick ONE off-host destination:
 S3_BUCKET=s3://your-bucket/infrasafe   # leave empty if using scp
-# SCP_TARGET=backup@offhost:/var/backups/infrasafe
+# SCP_TARGET=backup@offhost:<каталог бэкапов>
 
 # Uncomment ONLY if pg_dump is not installed on the host:
 # POSTGRES_CONTAINER=infrasafe-postgres-1
@@ -80,13 +80,13 @@ S3_BUCKET=s3://your-bucket/infrasafe   # leave empty if using scp
 ## Manual smoke test
 
 ```bash
-sudo -u infrasafe bash -c 'set -a; . /home/infrasafe/.backup-env; set +a; /home/infrasafe/infrasafe/database/backup-cron.sh'
+sudo -u <пользователь деплоя> bash -c 'set -a; . <файл окружения бэкапа>; set +a; <checkout>/database/backup-cron.sh'
 ```
 
 Expected output (stderr) — looks like:
 
 ```
-2026-05-21T08:30:00+00:00 backup-cron[12345]: Starting pg_dump → /var/backups/infrasafe/infrasafe_20260521T083000Z.sql.gz
+2026-05-21T08:30:00+00:00 backup-cron[12345]: Starting pg_dump → <каталог бэкапов>/infrasafe_20260521T083000Z.sql.gz
 2026-05-21T08:30:04+00:00 backup-cron[12345]: Local dump finalized: 3.2M
 2026-05-21T08:30:04+00:00 backup-cron[12345]: Uploading to s3://your-bucket/infrasafe
 2026-05-21T08:30:06+00:00 backup-cron[12345]: S3 upload OK
@@ -109,7 +109,7 @@ Add — daily 03:15 UTC, mail any output to ops:
 
 ```cron
 MAILTO=ops@infrasafe.local
-15 3 * * *  set -a; . /home/infrasafe/.backup-env; set +a; /home/infrasafe/infrasafe/database/backup-cron.sh
+15 3 * * *  set -a; . <файл окружения бэкапа>; set +a; <checkout>/database/backup-cron.sh
 ```
 
 (Adjust the time and MAILTO to your ops contact.)
@@ -134,8 +134,8 @@ After=docker.service
 [Service]
 Type=oneshot
 User=infrasafe
-EnvironmentFile=/home/infrasafe/.backup-env
-ExecStart=/home/infrasafe/infrasafe/database/backup-cron.sh
+EnvironmentFile=<файл окружения бэкапа>
+ExecStart=<checkout>/database/backup-cron.sh
 ```
 
 `/etc/systemd/system/infrasafe-backup.timer`:
@@ -211,7 +211,7 @@ aws s3api put-bucket-lifecycle-configuration \
 
 Create a least-privilege IAM user with only
 `s3:PutObject` + `s3:GetObject` + `s3:ListBucket` on this one bucket.
-Put its keys in `~/.aws/credentials` for user `infrasafe`.
+Put its keys in `~/.aws/credentials` for the deploy user.
 
 ## Off-host destination — scp setup
 
@@ -219,15 +219,15 @@ If you don't have AWS:
 
 1. Spin up any second host (different cloud, different rack, even a
    home NAS — anything that fails *independently* of prod).
-2. On that host, create user `backup` with home `/var/backups/infrasafe`.
+2. On that host, create user `backup` with home `<каталог бэкапов>`.
 3. On prod, generate an ssh key with no passphrase:
-   `sudo -u infrasafe ssh-keygen -t ed25519 -f /home/infrasafe/.ssh/backup_id -N ''`
+   `sudo -u <пользователь деплоя> ssh-keygen -t ed25519 -f ~/.ssh/backup_id -N ''`
 4. Copy `backup_id.pub` to the off-host's `~backup/.ssh/authorized_keys`.
 5. Lock that authorized_keys entry to the backup-only command:
-   `command="rsync --server -e.iLsfxC . /var/backups/infrasafe/",no-pty,no-X11-forwarding,no-agent-forwarding ssh-ed25519 …`
+   `command="rsync --server -e.iLsfxC . <каталог бэкапов>/",no-pty,no-X11-forwarding,no-agent-forwarding ssh-ed25519 …`
    (use `rrsync` from the rsync package for an even tighter sandbox)
 
-Then set `SCP_TARGET=backup@offhost.example.com:/var/backups/infrasafe`
+Then set `SCP_TARGET=backup@offhost.example.com:<каталог бэкапов>`
 in `.backup-env`, and the script will rsync the dump over.
 
 ## Acceptance check (P0-7)
@@ -235,11 +235,11 @@ in `.backup-env`, and the script will rsync the dump over.
 After install, leave it running for 24 hours, then verify:
 
 - [ ] At least one dump file is on the off-host destination
-  (`aws s3 ls s3://infrasafe-backups/` or `ssh backup-host 'ls -la /var/backups/infrasafe'`)
+  (`aws s3 ls s3://infrasafe-backups/` or `ssh backup-host 'ls -la <каталог бэкапов>'`)
 - [ ] `crontab -l` shows the entry (or `systemctl list-timers`
   shows the active timer)
 - [ ] A test dump restores successfully into a throwaway DB
-- [ ] Retention simulation: `find /var/backups/infrasafe -name 'infrasafe_*.sql.gz' -mtime +30 -print` shows what *would* be deleted (use `-print` to dry-run before letting the script's `-delete` run).
+- [ ] Retention simulation: `find <каталог бэкапов> -name 'infrasafe_*.sql.gz' -mtime +30 -print` shows what *would* be deleted (use `-print` to dry-run before letting the script's `-delete` run).
 
 Once all four are green, mark P0-7 as DONE in the backlog.
 

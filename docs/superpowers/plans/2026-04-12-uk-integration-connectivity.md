@@ -78,7 +78,7 @@ Run: `curl -s http://localhost:8085/health` to verify UK API is reachable.
 
 - [ ] **Step 2: Add credentials to .env**
 
-Add to `/Users/andreyafanasyev/Code/Infrasafe/.env`:
+Add to `<корень репозитория>/.env`:
 
 ```bash
 UK_SERVICE_USER=<service_username>
