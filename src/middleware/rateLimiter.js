@@ -575,29 +575,6 @@ const applyMapDataRateLimit = [
     mapDataLimiter.middleware()
 ];
 
-// Функция для получения статистики всех rate limiter'ов
-function getAllRateLimitStats() {
-    return {
-        analytics: analyticsLimiter.getStats(),
-        analytics_slowdown: {
-            store_size: analyticsSlowDown.store.size,
-            window_ms: analyticsSlowDown.windowMs,
-            delay_after: analyticsSlowDown.delayAfter
-        },
-        admin: adminLimiter.getStats(),
-        crud: crudLimiter.getStats(),
-        telemetry: telemetryLimiter.getStats(),
-        uk_inventory: ukInventoryLimiter.getStats(),
-        map_data: mapDataLimiter.getStats(),
-        auth: authLimiter.getStats(),
-        refresh: refreshLimiter.getStats(),
-        two_fa: twoFaLimiter.getStats(),
-        disable_2fa: disable2faLimiter.getStats(),
-        register: registerLimiter.getStats(),
-        password_change: passwordChangeLimiter.getStats()
-    };
-}
-
 // Функция для сброса всех rate limiter'ов
 function resetAllRateLimits() {
     analyticsLimiter.reset();
@@ -641,7 +618,6 @@ module.exports = {
     applyTelemetryRateLimit,
     applyUkInventoryRateLimit,
     applyMapDataRateLimit,
-    getAllRateLimitStats,
     resetAllRateLimits,
     destroyAllLimiters,
     // [AUD-031] dropped dead bare exports analyticsLimiter/adminLimiter/

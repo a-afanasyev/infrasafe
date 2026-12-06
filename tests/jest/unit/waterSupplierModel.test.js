@@ -299,32 +299,4 @@ describe('WaterSupplier Model', () => {
             await expect(WaterSupplier.findByBuildingId(1)).rejects.toThrow('Failed to fetch water suppliers by building');
         });
     });
-
-    describe('findByType', () => {
-        test('returns suppliers of given type', async () => {
-            db.query.mockResolvedValue({ rows: [mockRow] });
-
-            const result = await WaterSupplier.findByType('cold_water');
-
-            expect(result).toHaveLength(1);
-            expect(db.query).toHaveBeenCalledWith(
-                expect.stringContaining('WHERE supplier_type = $1 AND status = $2'),
-                ['cold_water', 'active']
-            );
-        });
-
-        test('returns empty array when none found', async () => {
-            db.query.mockResolvedValue({ rows: [] });
-
-            const result = await WaterSupplier.findByType('hot_water');
-
-            expect(result).toEqual([]);
-        });
-
-        test('throws on database error', async () => {
-            db.query.mockRejectedValue(new Error('DB error'));
-
-            await expect(WaterSupplier.findByType('cold_water')).rejects.toThrow('Failed to fetch water suppliers by type');
-        });
-    });
 });

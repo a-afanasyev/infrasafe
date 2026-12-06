@@ -9,8 +9,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 jest.mock('../../../src/models/IntegrationLog', () => ({
     findAll: jest.fn(),
     findById: jest.fn(),
-    updateStatus: jest.fn(),
-    incrementRetry: jest.fn()
+    updateStatus: jest.fn()
 }));
 jest.mock('../../../src/models/AlertRule', () => ({ findAll: jest.fn() }));
 jest.mock('../../../src/utils/logger', () => ({
@@ -194,7 +193,6 @@ describe('integrationRoutes coverage (supertest)', () => {
             // [AR-4] Текст ошибки живёт в error.message.
             expect(res.body.error.message).toContain("Cannot retry log entry with status 'success'");
             expect(IntegrationLog.updateStatus).not.toHaveBeenCalled();
-            expect(IntegrationLog.incrementRetry).not.toHaveBeenCalled();
         });
 
         test('returns 500 when findById throws', async () => {
