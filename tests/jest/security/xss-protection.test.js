@@ -27,7 +27,6 @@ describe('XSS Protection Tests', () => {
             );
             
             expect(content).toContain('setSecureText');
-            expect(content).toContain('setSecureHTML');
             expect(content).toContain('escapeHTML');
         });
         

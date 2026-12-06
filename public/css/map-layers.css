@@ -483,12 +483,6 @@
     border: 1px solid var(--panel-divider);
 }
 
-.metrics-chart h5 {
-    margin: 0 0 10px 0;
-    font-size: 13px;
-    color: #333;
-}
-
 .metric-item {
     display: flex;
     align-items: center;

@@ -19,36 +19,6 @@ function setSecureText(element, text) {
 }
 
 /**
- * Безопасное отображение HTML с санитизацией
- * @param {HTMLElement} element - DOM элемент  
- * @param {string} html - HTML для отображения
- * @param {Object} options - Опции для DOMPurify
- */
-function setSecureHTML(element, html, options = {}) {
-    if (!element || html === null || html === undefined) {
-        return;
-    }
-    
-    // Проверяем наличие DOMPurify
-    if (typeof DOMPurify === 'undefined') {
-        console.error('DOMPurify не загружен! Используется небезопасный fallback.');
-        element.textContent = String(html); // Fallback - только текст
-        return;
-    }
-    
-    // Конфигурация по умолчанию для DOMPurify
-    const defaultConfig = {
-        ALLOWED_TAGS: ['div', 'span', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'table', 'tr', 'td', 'th'],
-        ALLOWED_ATTR: ['class', 'id', 'style'],
-        ALLOW_DATA_ATTR: false
-    };
-    
-    const config = { ...defaultConfig, ...options };
-    const cleanHTML = DOMPurify.sanitize(String(html), config);
-    element.innerHTML = cleanHTML;
-}
-
-/**
  * Экранирование HTML символов для безопасного отображения
  * @param {string} text - Текст для экранирования
  * @returns {string} - Экранированный текст
@@ -118,7 +88,6 @@ function formatPopupValue(value, suffix = '', defaultValue = 'Нет данны�
 // Экспорт функций для использования в других модулях
 const DOMSecurity = {
     setSecureText,
-    setSecureHTML,
     escapeHTML,
     sanitizePopupContent,
     formatPopupValue
