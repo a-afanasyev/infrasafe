@@ -36,6 +36,7 @@ const SEEN_SIGNATURE_MAX_ENTRIES = 10000;
 // [Sprint 4] Redis key prefix for nonce-dedup so it doesn't collide with
 // rate-limiter / cache keys when sharing a Redis.
 const DEDUP_KEY_PREFIX = 'ukwh:nonce:';
+const REPLAY_STORE_UNAVAILABLE = 'REPLAY_STORE_UNAVAILABLE';
 
 class UKWebhookVerifier {
     // [P0-2] sigHash → expireAt(ms). Process-local dedup, written on every
@@ -53,7 +54,10 @@ class UKWebhookVerifier {
     /**
      * Verify webhook HMAC signature. Async to allow Redis dedup awaits.
      * Returns false on any verification failure, malformed header, expired
-     * timestamp, or replay attempt — never throws.
+     * timestamp, or replay attempt. Throws only an error with
+     * `code === REPLAY_STORE_UNAVAILABLE` when Redis is configured but the
+     * dedup write failed: that is a temporary refusal (→ 503), not a bad
+     * signature (→ 401, which UK treats as final and never retries).
      */
     async verifyWebhookSignature(rawBody, signatureHeader) {
         try {
@@ -202,11 +206,14 @@ class UKWebhookVerifier {
                     // иначе повтор тем же вебхуком упёрся бы в «реплей».
                     this._seenSignatures.delete(sigHash);
                     logger.error(`ukWebhookVerifier.verifyWebhookSignature: Redis dedup failed, rejecting (fail-closed): ${err.message}`);
-                    return false;
+                    const unavailable = new Error('webhook replay store unavailable');
+                    unavailable.code = REPLAY_STORE_UNAVAILABLE;
+                    throw unavailable;
                 }
             }
             return true;
         } catch (error) {
+            if (error.code === REPLAY_STORE_UNAVAILABLE) throw error;
             logger.error(`ukWebhookVerifier.verifyWebhookSignature error: ${error.message}`);
             return false;
         }
@@ -258,3 +265,4 @@ class UKWebhookVerifier {
 const singleton = new UKWebhookVerifier();
 module.exports = singleton;
 module.exports.UKWebhookVerifier = UKWebhookVerifier;
+module.exports.REPLAY_STORE_UNAVAILABLE = REPLAY_STORE_UNAVAILABLE;
