@@ -52,7 +52,9 @@ CTE, имена колонок, — потому что замоканный `sr
 Обвязка знает про **куки и обязательную 2FA**. `globalSetup.js` сбрасывает 2FA
 администратора прямо в БД (окружение `E2E_DB_*`, по умолчанию
 `postgres:postgres@localhost:5435/infrasafe`) и тем же UPDATE кладёт хэш
-своего ключа подключения 2FA (S-AUTH-6, без него setup-2fa отказывает), проводит
+своего ключа подключения 2FA (S-AUTH-6, без него setup-2fa отказывает; руками
+в dev ключ выдаёт `docker compose -f docker-compose.dev.yml exec app node
+src/cli/issue-2fa-enrollment.js admin`), проводит
 login → setup-2fa → confirm-2fa с кодом от `otplib` и кэширует получившиеся
 **строки заголовка Cookie** (`E2E_ADMIN_COOKIE` / `E2E_USER_COOKIE`);
 `e2eHelper.authed()` шлёт `Cookie` и разрешённый `Origin` (SEC-23).
