@@ -1,5 +1,5 @@
 /**
- * Circuit breaker для внешних зависимостей (сегодня — analyticsService).
+ * Circuit breaker для внешних зависимостей (analyticsService, alertService, authService).
  *
  * [A-25] Отсюда удалены четыре API без единого потребителя в проде:
  * `isAvailable`, `setFailureThreshold`, `setResetTimeout` и фабричный

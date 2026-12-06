@@ -248,21 +248,6 @@ class WaterSupplier {
             throw createError(`Failed to fetch water suppliers by building: ${error.message}`, 500);
         }
     }
-
-    // Получить поставщиков по типу
-    static async findByType(type) {
-        try {
-            const { rows } = await db.query(
-                'SELECT * FROM water_suppliers WHERE supplier_type = $1 AND status = $2 ORDER BY name',
-                [type, 'active']
-            );
-
-            return rows.map(row => new WaterSupplier(row));
-        } catch (error) {
-            logger.error(`Error in WaterSupplier.findByType: ${error.message}`);
-            throw createError(`Failed to fetch water suppliers by type: ${error.message}`, 500);
-        }
-    }
 }
 
 module.exports = WaterSupplier;

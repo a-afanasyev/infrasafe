@@ -5,7 +5,7 @@ jest.mock('../../../src/utils/logger', () => ({
     debug: jest.fn()
 }));
 
-const { SimpleRateLimiter, SimpleSlowDown, getAllRateLimitStats, resetAllRateLimits, destroyAllLimiters } = require('../../../src/middleware/rateLimiter');
+const { SimpleRateLimiter, SimpleSlowDown, resetAllRateLimits, destroyAllLimiters } = require('../../../src/middleware/rateLimiter');
 
 describe('SimpleRateLimiter', () => {
     let limiter;
@@ -431,18 +431,6 @@ describe('SimpleSlowDown', () => {
 });
 
 describe('Module-level functions', () => {
-    test('getAllRateLimitStats returns stats for all limiters', () => {
-        const stats = getAllRateLimitStats();
-        expect(stats).toHaveProperty('analytics');
-        expect(stats).toHaveProperty('analytics_slowdown');
-        expect(stats).toHaveProperty('admin');
-        expect(stats).toHaveProperty('crud');
-        expect(stats).toHaveProperty('telemetry');
-        expect(stats).toHaveProperty('uk_inventory');
-        expect(stats).toHaveProperty('auth');
-        expect(stats).toHaveProperty('register');
-    });
-
     // smoke test -- verifies no crash on cleanup
     test('resetAllRateLimits does not throw', () => {
         expect(() => resetAllRateLimits()).not.toThrow();

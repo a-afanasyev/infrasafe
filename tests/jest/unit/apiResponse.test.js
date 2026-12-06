@@ -1,4 +1,4 @@
-const { sendSuccess, sendError, sendCreated, sendNotFound } = require('../../../src/utils/apiResponse');
+const { sendSuccess, sendError, sendNotFound } = require('../../../src/utils/apiResponse');
 
 describe('apiResponse utilities', () => {
     let res;
@@ -58,18 +58,6 @@ describe('apiResponse utilities', () => {
             expect(res.json).toHaveBeenCalledWith({
                 success: false,
                 error: { message: 'Internal error', status: 500 }
-            });
-        });
-    });
-
-    describe('sendCreated', () => {
-        test('sends 201 with data', () => {
-            sendCreated(res, { id: 5 }, 'Created');
-            expect(res.status).toHaveBeenCalledWith(201);
-            expect(res.json).toHaveBeenCalledWith({
-                success: true,
-                data: { id: 5 },
-                message: 'Created'
             });
         });
     });

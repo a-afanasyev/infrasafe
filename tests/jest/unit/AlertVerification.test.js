@@ -295,23 +295,4 @@ describe('AlertVerification model', () => {
             expect(db.query.mock.calls[0][1][1]).toBe(6);
         });
     });
-
-    describe('findByChainId', () => {
-        test('returns ordered chain history', async () => {
-            db.query.mockResolvedValueOnce({
-                rows: [
-                    { id: 1, reopen_sequence: 1, status: 'reopened' },
-                    { id: 2, reopen_sequence: 2, status: 'reopened' },
-                    { id: 3, reopen_sequence: 3, status: 'passed' }
-                ]
-            });
-
-            const chain = await AlertVerification.findByChainId('chain-uuid');
-
-            expect(chain).toHaveLength(3);
-            expect(chain[2].status).toBe('passed');
-            const sql = db.query.mock.calls[0][0];
-            expect(sql).toContain('ORDER BY reopen_sequence ASC');
-        });
-    });
 });

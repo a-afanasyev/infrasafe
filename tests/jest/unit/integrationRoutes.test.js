@@ -9,7 +9,6 @@ jest.mock('../../../src/models/IntegrationLog', () => ({
     findAll: jest.fn(),
     findById: jest.fn(),
     updateStatus: jest.fn(),
-    incrementRetry: jest.fn(),
     markForRetry: jest.fn()   // [AR-11]
 }));
 jest.mock('../../../src/models/AlertRule', () => ({ findAll: jest.fn() }));
@@ -287,7 +286,7 @@ describe('integrationRoutes handlers', () => {
             await handlers.retryLog(req, res, next);
 
             expect(IntegrationLog.updateStatus).not.toHaveBeenCalled();
-            expect(IntegrationLog.incrementRetry).not.toHaveBeenCalled();
+            expect(IntegrationLog.markForRetry).not.toHaveBeenCalled();
             expect(res.status).toHaveBeenCalledWith(400);
             expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
         });

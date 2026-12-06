@@ -457,25 +457,6 @@ class AlertVerification {
             throw error;
         }
     }
-
-    /**
-     * Lookup the full chain history (all verifications for one reopen_chain_id).
-     * Used by admin UI "Reopen history" view.
-     */
-    static async findByChainId(reopenChainId, executor = db) {
-        try {
-            const result = await executor.query(
-                `SELECT * FROM alert_verifications
-                 WHERE reopen_chain_id = $1
-                 ORDER BY reopen_sequence ASC, created_at ASC`,
-                [reopenChainId]
-            );
-            return result.rows;
-        } catch (error) {
-            logger.error(`AlertVerification.findByChainId error: ${error.message}`);
-            throw error;
-        }
-    }
 }
 
 module.exports = AlertVerification;

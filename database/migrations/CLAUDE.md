@@ -48,6 +48,8 @@ fresh-unified закрывается по fail-close by design.
 без своего `BEGIN/COMMIT`, транзакцию даёт раннер) и обратносовместимыми
 (expand-only).
 
+**Новая миграция → обновить диапазоны миграций в корневом `README.md`** (`003–NNN`, `018–NNN`); иначе падает `tests/jest/unit/bootstrapDocs.test.js` (N-16).
+
 E2e: `npm run migrate:test` (эфемерный postgres, `tests/migrate/`).
 
 Правки бэкенда по-прежнему требуют пересборки образа (SEC-14); раннер живёт на
