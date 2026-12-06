@@ -41,6 +41,25 @@ test.each([
     expect(input.getAttribute('value')).toBe(BREAKOUT);
 });
 
+// [ревью #363] `|| ''` превращал законный 0 в пустое поле.
+test.each([
+    ['electricity', 'line-voltage', 'voltage_kv'],
+    ['electricity', 'line-commissioning-year', 'commissioning_year'],
+    ['ХВС', 'line-diameter', 'diameter_mm'],
+    ['ХВС', 'line-pressure', 'pressure_rating'],
+])('%s: числовое %s = 0 показывается как 0', (lineType, id, field) => {
+    const box = render(lineType, { [field]: 0 });
+
+    expect(box.querySelector(`#${id}`).getAttribute('value')).toBe('0');
+});
+
+test('отсутствующее значение — пустое поле, а не «null»', () => {
+    const box = render('electricity', { name: null });
+
+    expect(box.querySelector('#line-name').getAttribute('value')).toBe('');
+    expect(box.querySelector('#line-voltage').getAttribute('value')).toBe('');
+});
+
 test('дата установки не выходит из атрибута', () => {
     // Без «T» split('T')[0] возвращает строку целиком.
     const box = render('ГВС', { installation_date: BREAKOUT });

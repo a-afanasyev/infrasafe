@@ -179,7 +179,7 @@ class InfrastructureLineEditor {
                                 <label for="line-name">Название линии *</label>
                                 <input type="text" 
                                        id="line-name" 
-                                       value="${esc(this.existingData?.name || '')}"
+                                       value="${esc(this.existingData?.name ?? '')}"
                                        placeholder="Например: Линия ХВС Центральная"
                                        required>
                             </div>
@@ -188,7 +188,7 @@ class InfrastructureLineEditor {
                                 <label for="line-description">Описание</label>
                                 <textarea id="line-description" 
                                           rows="2"
-                                          placeholder="Описание линии">${esc(this.existingData?.description || '')}</textarea>
+                                          placeholder="Описание линии">${esc(this.existingData?.description ?? '')}</textarea>
                             </div>
 
                             ${this.lineType === 'electricity' ? `
@@ -197,7 +197,7 @@ class InfrastructureLineEditor {
                                         <label for="line-voltage">Напряжение (кВ) *</label>
                                         <input type="number" 
                                                id="line-voltage" 
-                                               value="${esc(this.existingData?.voltage_kv || '')}"
+                                               value="${esc(this.existingData?.voltage_kv ?? '')}"
                                                step="0.1"
                                                placeholder="10"
                                                required>
@@ -214,14 +214,14 @@ class InfrastructureLineEditor {
                                         <label for="line-cable-type">Тип кабеля</label>
                                         <input type="text" 
                                                id="line-cable-type" 
-                                               value="${esc(this.existingData?.cable_type || '')}"
+                                               value="${esc(this.existingData?.cable_type ?? '')}"
                                                placeholder="Например: АС-150">
                                     </div>
                                     <div class="form-group">
                                         <label for="line-commissioning-year">Год ввода в эксплуатацию</label>
                                         <input type="number" 
                                                id="line-commissioning-year" 
-                                               value="${esc(this.existingData?.commissioning_year || '')}"
+                                               value="${esc(this.existingData?.commissioning_year ?? '')}"
                                                min="1900" 
                                                max="2100"
                                                placeholder="2020">
@@ -235,7 +235,7 @@ class InfrastructureLineEditor {
                                         <label for="line-diameter">Диаметр (мм) *</label>
                                         <input type="number" 
                                                id="line-diameter" 
-                                               value="${esc(this.existingData?.diameter_mm || '')}"
+                                               value="${esc(this.existingData?.diameter_mm ?? '')}"
                                                placeholder="100"
                                                required>
                                     </div>
@@ -256,7 +256,7 @@ class InfrastructureLineEditor {
                                         <label for="line-pressure">Рабочее давление (бар) *</label>
                                         <input type="number" 
                                                id="line-pressure" 
-                                               value="${esc(this.existingData?.pressure_rating || '')}"
+                                               value="${esc(this.existingData?.pressure_rating ?? '')}"
                                                step="0.1"
                                                placeholder="6.0"
                                                required>
@@ -281,7 +281,7 @@ class InfrastructureLineEditor {
                                         <label for="line-maintenance-contact">Контакт для обслуживания</label>
                                         <input type="text" 
                                                id="line-maintenance-contact" 
-                                               value="${esc(this.existingData?.maintenance_contact || '')}"
+                                               value="${esc(this.existingData?.maintenance_contact ?? '')}"
                                                placeholder="Имя контактного лица">
                                     </div>
                                 </div>
@@ -289,7 +289,7 @@ class InfrastructureLineEditor {
                                     <label for="line-notes">Примечания</label>
                                     <textarea id="line-notes" 
                                               rows="2"
-                                              placeholder="Дополнительные примечания">${esc(this.existingData?.notes || '')}</textarea>
+                                              placeholder="Дополнительные примечания">${esc(this.existingData?.notes ?? '')}</textarea>
                                 </div>
                             ` : ''}
                         </form>
