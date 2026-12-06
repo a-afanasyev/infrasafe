@@ -20,6 +20,12 @@ describe('domSecurity.escapeHTML', () => {
         expect(DOMSecurity.escapeHTML(undefined)).toBe('');
     });
 
+    // [S-PERIM-14] Сериализация текстового узла кавычки не экранирует, а
+    // результат вставляется и в значения атрибутов (`value="${…}"`).
+    test('escapes quotes so a value cannot break out of an attribute', () => {
+        expect(DOMSecurity.escapeHTML(`a"b'c`)).toBe('a&quot;b&#39;c');
+    });
+
     test('passes plain text through unchanged', () => {
         expect(DOMSecurity.escapeHTML('Подстанция №3')).toBe('Подстанция №3');
     });
