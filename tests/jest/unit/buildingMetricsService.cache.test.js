@@ -102,21 +102,6 @@ describe('[AR-7] кэш /buildings-metrics', () => {
         expect(db.query).toHaveBeenCalledTimes(2);
     });
 
-    test('разный bbox — разные ключи', async () => {
-        await service.getBuildingsWithMetrics(false, { bbox: { latMin: 41, latMax: 42, lngMin: 69, lngMax: 70 } });
-        await service.getBuildingsWithMetrics(false, { bbox: { latMin: 41, latMax: 43, lngMin: 69, lngMax: 70 } });
-
-        expect(cacheService.set.mock.calls[0][0]).not.toBe(cacheService.set.mock.calls[1][0]);
-        expect(db.query).toHaveBeenCalledTimes(2);
-    });
-
-    test('разный limit — разные ключи', async () => {
-        await service.getBuildingsWithMetrics(false, { limit: 100 });
-        await service.getBuildingsWithMetrics(false, { limit: 200 });
-
-        expect(cacheService.set.mock.calls[0][0]).not.toBe(cacheService.set.mock.calls[1][0]);
-    });
-
     // Кэш — ускоритель, а не зависимость: его отказ не должен ронять карту.
     test('отказ кэша на чтении: деградируем в БД, а не в 500', async () => {
         cacheService.get.mockRejectedValue(new Error('Redis down'));
@@ -136,41 +121,31 @@ describe('[AR-7] кэш /buildings-metrics', () => {
     });
 });
 
-// [Q-21] Ключ кэша строился из сырых bbox и limit: аноним, сдвигая bbox на
-// 1e-9 или перебирая limit, обходил кэш и вытеснял чужие записи. Ключ — из
-// нормализованных значений, и в БД уходят ОНИ ЖЕ: иначе один ключ отдавал бы
-// выдачу, посчитанную по другому окну.
-describe('[Q-21] нормализация bbox и limit', () => {
-    const BOX = { latMin: 41.2001, latMax: 41.3009, lngMin: 69.1002, lngMax: 69.2008 };
-    const NEAR = { latMin: 41.20012345, latMax: 41.30081, lngMin: 69.10029, lngMax: 69.20071 };
-
-    test('bbox, отличающиеся в 4-м знаке и дальше, дают один ключ', async () => {
-        await service.getBuildingsWithMetrics(false, { bbox: BOX });
-        await service.getBuildingsWithMetrics(false, { bbox: NEAR });
-
-        expect(cacheService.set.mock.calls[0][0]).toBe(cacheService.set.mock.calls[1][0]);
+// [Q-21] Ключ кэша строился из сырых bbox и limit: аноним, сдвигая bbox или
+// перебирая limit, создавал ключ на каждый запрос, обходил кэш и вытеснял
+// чужие записи. Кэшируется только выдача по умолчанию — её запрашивает карта.
+describe('[Q-21] кэшируется только выдача по умолчанию', () => {
+    test('без bbox и limit — кэш', async () => {
+        await service.getBuildingsWithMetrics(false, {});
+        expect(cacheService.get).toHaveBeenCalledTimes(1);
+        expect(cacheService.set).toHaveBeenCalledTimes(1);
     });
 
-    test('в БД уходит округлённый НАРУЖУ bbox — запрошенное окно целиком внутри', async () => {
-        await service.getBuildingsWithMetrics(false, { bbox: BOX });
-
-        const [latMin, latMax, lngMin, lngMax] = db.query.mock.calls[0][1];
-        expect([latMin, latMax, lngMin, lngMax]).toEqual([41.2, 41.301, 69.1, 69.201]);
+    test.each([
+        [{ bbox: { latMin: 41.2001, latMax: 41.3009, lngMin: 69.1002, lngMax: 69.2008 } }],
+        [{ bbox: { latMin: 41.20012345, latMax: 41.30081, lngMin: 69.10029, lngMax: 69.20071 } }],
+        [{ limit: 100 }],
+        [{ limit: 4999 }],
+    ])('%j — мимо кэша, прямо в БД', async (options) => {
+        await service.getBuildingsWithMetrics(false, options);
+        expect(cacheService.get).not.toHaveBeenCalled();
+        expect(cacheService.set).not.toHaveBeenCalled();
+        expect(db.query).toHaveBeenCalledTimes(1);
     });
 
-    test('limit сводится к небольшому набору значений; БД получает тот же', async () => {
-        const keys = new Set();
-        for (const limit of [101, 150, 333, 499]) {
-            await service.getBuildingsWithMetrics(false, { limit });
-        }
-        cacheService.set.mock.calls.forEach(([key]) => keys.add(key));
-        expect(keys.size).toBe(1);
-        expect(db.query.mock.calls.map(c => c[1][4])).toEqual([500, 500, 500, 500]);
-        expect(cacheService.set.mock.calls[0][1].pagination.limit).toBe(500);
-    });
-
-    test('limit не уменьшается: выбирается ближайшее значение сверху', async () => {
-        await service.getBuildingsWithMetrics(false, { limit: 4999 });
-        expect(db.query.mock.calls[0][1][4]).toBe(5000);
+    test('bbox и limit уходят в БД как есть — limit не увеличивается', async () => {
+        const bbox = { latMin: 41.2001, latMax: 41.3009, lngMin: 69.1002, lngMax: 69.2008 };
+        await service.getBuildingsWithMetrics(true, { bbox, limit: 7 });
+        expect(db.query.mock.calls[0][1]).toEqual([41.2001, 41.3009, 69.1002, 69.2008, 7]);
     });
 });
