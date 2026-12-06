@@ -179,13 +179,21 @@ class AlertRequestMap {
         }
     }
 
+    // [Q-09] Привязка, чьё событие умерло в outbox, заявки не получит никогда:
+    // считать её незакрытой — держать многодомный алерт активным вечно. Такие
+    // привязки не учитываются, но хотя бы одна живая нужна: если мертвы все,
+    // алерт по одним отказам доставки сам не закрывается. Привязки без строки
+    // outbox (до него) учитываются как раньше. idempotency_key — UUID, event_id —
+    // VARCHAR, отсюда приведение.
     static async areAllTerminal(alertId) {
         try {
             const result = await db.query(
                 `SELECT COUNT(*) as total,
-                        COUNT(*) FILTER (WHERE status IN ('resolved', 'cancelled')) as terminal
-                 FROM alert_request_map
-                 WHERE infrasafe_alert_id = $1`,
+                        COUNT(*) FILTER (WHERE arm.status IN ('resolved', 'cancelled')) as terminal
+                 FROM alert_request_map arm
+                 LEFT JOIN uk_outbox o ON o.event_id = arm.idempotency_key::text
+                 WHERE arm.infrasafe_alert_id = $1
+                   AND o.status IS DISTINCT FROM 'dead'`,
                 [alertId]
             );
             const row = result.rows[0];
