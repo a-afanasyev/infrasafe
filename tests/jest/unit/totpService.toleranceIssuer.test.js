@@ -39,6 +39,12 @@ const otplib = require('otplib');
 const db = require('../../../src/config/database');
 const logger = require('../../../src/utils/logger');
 const totpService = require('../../../src/services/totpService');
+const User = require('../../../src/models/User');
+
+// [S-AUTH-6] Ключ подключения 2FA здесь принят заранее: сверка, срок и
+// погашение проверяются на живой базе (tests/jest/db/totpEnrollmentToken.db.test.js).
+const ENROLL = 'e'.repeat(32);
+const ENROLL_STATE = { token_hash: require('crypto').createHash('sha256').update(ENROLL).digest('hex'), active: true };
 
 const SECRET = 'JBSWY3DPEHPK3PXP';
 // 10 с от начала 30-секундного окна.
@@ -50,6 +56,7 @@ beforeEach(() => {
     db.query.mockReset();
     jest.clearAllMocks();
     nowSpy = jest.spyOn(Date, 'now').mockReturnValue(T * 1000);
+    jest.spyOn(User, 'getEnrollmentToken').mockResolvedValue(ENROLL_STATE);
 });
 afterEach(() => {
     nowSpy.mockRestore();
@@ -101,8 +108,8 @@ describe('[N-60] confirmSetup тоже принимает код из преды
     test('код, набранный до смены окна, включает 2FA', async () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: totpService.encrypt(SECRET), totp_enabled: false }] })
-            .mockResolvedValueOnce({ rows: [] });
-        await expect(totpService.confirmSetup(userSeq++, codeAt(-30))).resolves.toBeDefined();
+            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        await expect(totpService.confirmSetup(userSeq++, codeAt(-30), ENROLL)).resolves.toBeDefined();
     });
 });
 
@@ -112,7 +119,7 @@ describe('[N-60] имя записи в аутентификаторе — из 
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
         const spy = jest.spyOn(otplib, 'generateURI');
-        await totpService.generateSetup(userSeq++, 'admin');
+        await totpService.generateSetup(userSeq++, 'admin', ENROLL);
         const { issuer } = spy.mock.calls[0][0];
         spy.mockRestore();
         return issuer;

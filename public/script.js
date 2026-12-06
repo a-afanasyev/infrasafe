@@ -2007,7 +2007,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         if (modal) {
             modal.style.display = 'none';
             // Reset to step 1 and clear errors
-            ['map-login-error', 'map-2fa-error', 'map-setup-error'].forEach(id => {
+            ['map-login-error', 'map-2fa-error', 'map-setup-error', 'map-enroll-error'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
@@ -2089,6 +2089,10 @@ document.addEventListener('DOMContentLoaded', async function () {
     // [M-4] Отдельного состояния для промежуточного токена больше нет: он
     // живёт в HttpOnly-куке и в JS не попадает.
 
+    // [S-AUTH-6] Ключ подключения 2FA: живёт только в памяти страницы между
+    // setup-2fa и confirm-2fa.
+    let mapEnrollmentToken = '';
+
     function showMapLoginStep(step) {
         document.getElementById('map-login-form').style.display = step === 'login' ? 'block' : 'none';
         document.getElementById('map-2fa-form').style.display = step === '2fa' ? 'block' : 'none';
@@ -2122,7 +2126,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         window.ApiError ? window.ApiError.extractApiError(body, fallback) : fallback;
 
     function hideMapErrors() {
-        ['map-login-error', 'map-2fa-error', 'map-setup-error'].forEach(id => {
+        ['map-login-error', 'map-2fa-error', 'map-setup-error', 'map-enroll-error'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.style.display = 'none';
         });
@@ -2179,22 +2183,12 @@ document.addEventListener('DOMContentLoaded', async function () {
                     showMapLoginStep('2fa');
                     document.getElementById('map-2fa-code').focus();
                 } else if (response.ok && data.requires2FASetup) {
-                    // Fetch QR setup
-                    const { res: setupRes, data: setupData } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.setup2fa, {});
-                    if (setupRes.ok) {
-                        // [R2-12] QR validation single-sourced in AuthFlow (security
-                        // check gating img.src; must not drift from login.js).
-                        if (!AuthFlow.validateQrCodeUrl(setupData.qrCodeUrl)) {
-                            showMapError('map-login-error', 'Сервер вернул некорректный QR-код');
-                            return;
-                        }
-                        document.getElementById('map-qr-img').src = String(setupData.qrCodeUrl);
-                        document.getElementById('map-qr-secret').textContent = setupData.secret;
-                        showMapLoginStep('setup');
-                        document.getElementById('map-confirm-code').focus();
-                    } else {
-                        showMapError('map-login-error', mapErrorText(setupData, 'Ошибка настройки 2FA'));
-                    }
+                    // [S-AUTH-6] QR — только по ключу подключения: сначала спрашиваем его.
+                    mapEnrollmentToken = '';
+                    setMapSetupQrVisible(false);
+                    showMapLoginStep('setup');
+                    document.getElementById('map-enroll-token').value = '';
+                    document.getElementById('map-enroll-token').focus();
                 } else if (response.ok && data.success) {
                     // No 2FA path — user без 2FA, server already issued the auth cookies.
                     await completeMapLogin(data);
@@ -2242,6 +2236,47 @@ document.addEventListener('DOMContentLoaded', async function () {
         });
     }
 
+    // Step 2b: ключ подключения 2FA → QR [S-AUTH-6]
+    function setMapSetupQrVisible(visible) {
+        const enrollF = document.getElementById('map-enroll-form');
+        const qr = document.getElementById('map-2fa-setup-qr');
+        if (enrollF) enrollF.style.display = visible ? 'none' : 'block';
+        if (qr) qr.style.display = visible ? 'block' : 'none';
+    }
+    const enrollForm = document.getElementById('map-enroll-form');
+    if (enrollForm) {
+        enrollForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const token = document.getElementById('map-enroll-token').value.trim();
+            const btn = document.getElementById('map-enroll-submit');
+            if (!token) return;
+            btn.disabled = true;
+            hideMapErrors();
+            try {
+                const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.setup2fa, { enrollmentToken: token });
+                if (!res.ok) {
+                    showMapError('map-enroll-error', mapErrorText(data, 'Ошибка настройки 2FA'));
+                    return;
+                }
+                // [R2-12] QR validation single-sourced in AuthFlow (security
+                // check gating img.src; must not drift from login.js).
+                if (!AuthFlow.validateQrCodeUrl(data.qrCodeUrl)) {
+                    showMapError('map-enroll-error', 'Сервер вернул некорректный QR-код');
+                    return;
+                }
+                document.getElementById('map-qr-img').src = String(data.qrCodeUrl);
+                document.getElementById('map-qr-secret').textContent = data.secret;
+                mapEnrollmentToken = token;
+                setMapSetupQrVisible(true);
+                document.getElementById('map-confirm-code').focus();
+            } catch (_err) {
+                showMapError('map-enroll-error', 'Ошибка подключения');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+
     // Step 2b: 2FA setup confirm
     const confirmForm = document.getElementById('map-confirm-2fa-form');
     if (confirmForm) {
@@ -2253,7 +2288,8 @@ document.addEventListener('DOMContentLoaded', async function () {
             btn.disabled = true;
             hideMapErrors();
             try {
-                const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.confirm2fa, { code });
+                const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.confirm2fa,
+                    { code, enrollmentToken: mapEnrollmentToken });
                 // [1A-FU2-S-M2] success marker is `data.success` (cookies set).
                 if (res.ok && data.success) {
                     // [M-4] Коды восстановления приходят ЗДЕСЬ и ровно один раз.

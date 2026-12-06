@@ -90,6 +90,14 @@ describe('[SEC-13] createAdmin', () => {
         const insertCall = client.query.mock.calls.find(([t]) => /^INSERT\s+INTO\s+users/i.test(t));
         expect(insertCall).toBeDefined();
         expect(insertCall[1]).not.toContain(VALID.password);
+
+        // [S-AUTH-6] Тем же INSERT — ключ подключения 2FA: в базу уходит только
+        // SHA-256, сам ключ возвращается оператору.
+        expect(result.enrollmentToken).toMatch(/^[0-9a-f]{32}$/);
+        expect(insertCall[0]).toMatch(/totp_enrollment_token_hash, totp_enrollment_expires_at/);
+        const sha = require('crypto').createHash('sha256').update(result.enrollmentToken).digest('hex');
+        expect(insertCall[1][3]).toBe(sha);
+        expect(insertCall[1]).not.toContain(result.enrollmentToken);
     });
 
     test('transaction choreography: BEGIN → advisory lock → COMMIT, then release + close', async () => {

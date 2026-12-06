@@ -463,12 +463,25 @@ const verify2FA = async (req, res, next) => {
     }
 };
 
+// [S-AUTH-6] Неверный/истёкший ключ подключения 2FA — промах второго фактора:
+// тот же счётчик, что у verify-2fa, на пороге запирает учётную запись.
+const recordEnrollmentMiss = async (req, error) => {
+    if (error.code !== 'ENROLLMENT_TOKEN_INVALID') return;
+    const userId = req.tempUser.user_id;
+    try {
+        await authService.recordFailed2FA(userId);
+    } catch (lockoutError) {
+        logger.error(`2FA enrollment: промах для user_id=${userId} не записан: ${lockoutError.message}`);
+    }
+    authEvent(req, 'twofa_enrollment_failed', { user_id: userId });
+};
+
 // Настройка 2FA (получение QR-кода)
 const setup2FA = async (req, res, next) => {
     try {
         const user = req.tempUser;
 
-        const setup = await totpService.generateSetup(user.user_id, user.username);
+        const setup = await totpService.generateSetup(user.user_id, user.username, req.body?.enrollmentToken);
 
         // NOTE: do NOT blacklist tempToken here — setup2FA is not terminal.
         // The same tempToken must remain valid for the subsequent confirm2FA call.
@@ -483,6 +496,7 @@ const setup2FA = async (req, res, next) => {
             message: 'Scan QR code with your authenticator app, then confirm with a code'
         });
     } catch (error) {
+        await recordEnrollmentMiss(req, error);
         logger.error(`Setup 2FA error: ${error.message}`);
         next(error);
     }
@@ -503,7 +517,15 @@ const confirm2FA = async (req, res, next) => {
         // сейчас 2FA действительно включена. На setup они показывались до
         // подтверждения и, поскольку generateSetup идемпотентен, повторялись
         // при каждом обновлении страницы.
-        const recoveryCodes = await totpService.confirmSetup(user.user_id, code);
+        const recoveryCodes = await totpService.confirmSetup(user.user_id, code, req.body?.enrollmentToken);
+
+        // [S-AUTH-6] Ключ подключения сошёлся — счётчик промахов 2FA снимается,
+        // как после verify-2fa.
+        try {
+            await authService.clearFailed2FA(user.user_id);
+        } catch (lockoutError) {
+            logger.error(`confirm2FA: счётчик 2FA для user_id=${user.user_id} не снят: ${lockoutError.message}`);
+        }
 
         // SEC-101: blacklist tempToken so it cannot be reused
         if (req.tempToken) {
@@ -534,6 +556,7 @@ const confirm2FA = async (req, res, next) => {
         if (error.message === 'Invalid TOTP code') {
             return res.status(400).json({ error: error.message });
         }
+        await recordEnrollmentMiss(req, error);
         logger.error(`Confirm 2FA error: ${error.message}`);
         next(error);
     }

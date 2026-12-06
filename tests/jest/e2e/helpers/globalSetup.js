@@ -35,6 +35,11 @@ function cookieHeader(setCookie) {
 // plaintext secret from setup-2fa. Best-effort: fresh CI containers already have an
 // unconfigured admin, so a DB failure here is non-fatal — adminCookies() surfaces a
 // clear error only if login then reports requires2FA (already configured).
+// [S-AUTH-6] setup-2fa/confirm-2fa требуют одноразовый ключ подключения. CLI
+// здесь не запустить (приложение в контейнере), поэтому ключ кладётся тем же
+// UPDATE, что сбрасывает 2FA: в базе — только SHA-256, как пишет totpService.
+const ENROLLMENT_TOKEN = require('crypto').randomBytes(16).toString('hex');
+
 async function resetAdmin2FA() {
   const client = new Client({
     host: process.env.E2E_DB_HOST || 'localhost',
@@ -46,7 +51,10 @@ async function resetAdmin2FA() {
   try {
     await client.connect();
     await client.query(
-      "UPDATE users SET totp_enabled = false, totp_secret = NULL, recovery_codes = NULL WHERE username = 'admin'"
+      `UPDATE users SET totp_enabled = false, totp_secret = NULL, recovery_codes = NULL,
+              totp_enrollment_token_hash = $1, totp_enrollment_expires_at = NOW() + interval '1 hour'
+        WHERE username = 'admin'`,
+      [require('crypto').createHash('sha256').update(ENROLLMENT_TOKEN).digest('hex')]
     );
   } catch (e) {
     console.warn(`[e2e setup] admin 2FA reset skipped (${e.message})`);
@@ -89,7 +97,7 @@ async function adminCookies() {
 
   const setup = await request(BASE).post('/api/auth/setup-2fa').set('Origin', ORIGIN)
     .set('Cookie', tempCookie)
-    .send({});
+    .send({ enrollmentToken: ENROLLMENT_TOKEN });
   if (setup.status !== 200 || !setup.body.secret) {
     throw new Error(`[e2e setup] setup-2fa failed (${setup.status})`);
   }
@@ -97,7 +105,7 @@ async function adminCookies() {
   const code = String(otplib.generateSync({ secret: setup.body.secret }));
   const confirm = await request(BASE).post('/api/auth/confirm-2fa').set('Origin', ORIGIN)
     .set('Cookie', tempCookie)
-    .send({ code });
+    .send({ code, enrollmentToken: ENROLLMENT_TOKEN });
   if (confirm.status !== 200) {
     throw new Error(`[e2e setup] confirm-2fa failed (${confirm.status}): ${JSON.stringify(confirm.body)}`);
   }

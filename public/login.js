@@ -7,7 +7,8 @@
 //                       requires2FASetup → fetch QR + show setup;
 //                       plain → store tokens + redirect.
 //   2. TOTP verify     → /api/auth/verify-2fa.
-//   3. TOTP setup       → /api/auth/setup-2fa then /api/auth/confirm-2fa.
+//   3. TOTP setup       → enrollment token (S-AUTH-6) → /api/auth/setup-2fa
+//                         then /api/auth/confirm-2fa (both carry the token).
 
 (function () {
     'use strict';
@@ -23,6 +24,13 @@
     // to the original message only if it's plausibly safe (≤80 chars,
     // no ISO timestamp, no email/IP-like substrings).
     const ERROR_PATTERNS = [
+        // [S-AUTH-6] Ключ подключения 2FA — до общих шаблонов: «истёк» иначе
+        // превратился бы в «Сессия истекла».
+        { match: /ключ подключения 2FA неверен/i,
+          message: 'Ключ подключения 2FA неверен или истёк. Запросите новый у администратора.' },
+        { match: /нужен ключ подключения/i,
+          message: 'Введите ключ подключения 2FA от администратора' },
+
         // Auth — invalid credentials / account state
         { match: /Неверн|invalid (credentials|username|password)|user not found/i,
           message: 'Неверный логин или пароль' },
@@ -62,6 +70,7 @@
         constructor() {
             this.initializeForm();
             this.initializeTOTPForm();
+            this.initializeEnrollmentForm();
             this.initializeSetupForm();
         }
 
@@ -101,8 +110,8 @@
                         this.showStep('totp-form');
                         document.getElementById('totp-code').focus();
                     } else if (data.requires2FASetup) {
-                        // Admin needs 2FA setup — fetch QR
-                        await this.loadSetup();
+                        // [S-AUTH-6] QR выдаётся только по ключу подключения.
+                        this.showEnrollmentStep();
                     } else {
                         // No 2FA — direct login
                         this.completeLogin(data);
@@ -149,9 +158,43 @@
         }
 
         // --- Step 2b: 2FA setup ---
-        async loadSetup() {
+        // [S-AUTH-6] Сначала ключ подключения, потом QR. Ключ живёт только в
+        // памяти страницы и уходит в setup-2fa и confirm-2fa.
+        showEnrollmentStep() {
+            this.enrollmentToken = '';
+            this.toggleSetupParts(false);
+            this.showStep('totp-setup');
+            const input = document.getElementById('enrollment-token');
+            if (input) { input.value = ''; input.focus(); }
+        }
+
+        toggleSetupParts(qrVisible) {
+            const form = document.getElementById('enrollment-form');
+            const qr = document.getElementById('totp-setup-qr');
+            if (form) form.style.display = qrVisible ? 'none' : 'block';
+            if (qr) qr.style.display = qrVisible ? 'block' : 'none';
+        }
+
+        initializeEnrollmentForm() {
+            const form = document.getElementById('enrollment-form');
+            if (!form) return;
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const token = document.getElementById('enrollment-token').value.trim();
+                if (!token) { this.showError('setup-error-container', 'Введите ключ подключения'); return; }
+                this.clearAll();
+                document.getElementById('enrollment-button').disabled = true;
+                try {
+                    await this.loadSetup(token);
+                } finally {
+                    document.getElementById('enrollment-button').disabled = false;
+                }
+            });
+        }
+
+        async loadSetup(enrollmentToken) {
             try {
-                const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.setup2fa, {});
+                const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.setup2fa, { enrollmentToken });
                 if (!res.ok) throw new Error(ApiError.extractApiError(data, 'Ошибка настройки 2FA'));
 
                 // [R2-12] QR data-URI validation single-sourced in AuthFlow — a
@@ -162,10 +205,11 @@
                 }
                 document.getElementById('qr-code-img').src = String(data.qrCodeUrl);
                 document.getElementById('totp-secret-display').textContent = data.secret;
-                this.showStep('totp-setup');
+                this.enrollmentToken = enrollmentToken;
+                this.toggleSetupParts(true);
                 document.getElementById('confirm-code').focus();
             } catch (err) {
-                this.showError('error-container', normalizeError(err.message));
+                this.showError('setup-error-container', normalizeError(err.message));
             }
         }
 
@@ -181,7 +225,8 @@
                 document.getElementById('confirm-button').disabled = true;
 
                 try {
-                    const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.confirm2fa, { code });
+                    const { res, data } = await AuthFlow.postJson(AuthFlow.AUTH_ENDPOINTS.confirm2fa,
+                        { code, enrollmentToken: this.enrollmentToken });
                     if (!res.ok) throw new Error(ApiError.extractApiError(data, 'Неверный код'));
                     // [M-4] Коды восстановления приходят ЗДЕСЬ — один раз, в
                     // момент реального включения 2FA. Показываем и ждём явного

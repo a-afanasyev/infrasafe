@@ -9,7 +9,9 @@ jest.mock('../../../src/services/authService', () => ({
     changePassword: jest.fn(),
     verifyReauthPassword: jest.fn(),
     // [P1-V1] logout now best-effort blacklists the refresh token too
-    blacklistToken: jest.fn()
+    blacklistToken: jest.fn(),
+    recordFailed2FA: jest.fn(),
+    clearFailed2FA: jest.fn()
 }));
 
 jest.mock('../../../src/services/totpService', () => ({
@@ -36,6 +38,7 @@ jest.mock('../../../src/utils/helpers', () => ({
 
 const authController = require('../../../src/controllers/authController');
 const authService = require('../../../src/services/authService');
+const totpService = require('../../../src/services/totpService');
 
 describe('AuthController', () => {
     let req, res, next;
@@ -788,6 +791,60 @@ describe('AuthController', () => {
             await authController.disable2FA(req, res, next);
             expect(res.status).toHaveBeenCalledWith(400);
             expect(authService.verifyReauthPassword).not.toHaveBeenCalled();
+        });
+    });
+
+    // [S-AUTH-6] Ключ подключения 2FA: контроллер передаёт его в сервис и
+    // считает неверный/истёкший ключ промахом второго фактора.
+    describe('2FA enrollment token', () => {
+        const refusal = (code, statusCode) => Object.assign(new Error(code), { code, apiCode: code, statusCode });
+
+        beforeEach(() => {
+            req.tempUser = { user_id: 7, username: 'owner', role: 'admin' };
+        });
+
+        test('setup2FA passes body.enrollmentToken to the service', async () => {
+            req.body = { enrollmentToken: 'tok' };
+            totpService.generateSetup.mockResolvedValue({ qrCodeUrl: 'data:image/png;base64,x', secret: 'S' });
+            await authController.setup2FA(req, res, next);
+            expect(totpService.generateSetup).toHaveBeenCalledWith(7, 'owner', 'tok');
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ secret: 'S' }));
+        });
+
+        test.each([['setup2FA', 'generateSetup'], ['confirm2FA', 'confirmSetup']])(
+            '%s: invalid token → counted as a 2FA miss and forwarded (403)', async (handler, method) => {
+                req.body = { code: '123456', enrollmentToken: 'bad' };
+                const err = refusal('ENROLLMENT_TOKEN_INVALID', 403);
+                totpService[method].mockRejectedValue(err);
+                await authController[handler](req, res, next);
+                expect(authService.recordFailed2FA).toHaveBeenCalledWith(7);
+                expect(next).toHaveBeenCalledWith(err);
+            });
+
+        test.each([['setup2FA', 'generateSetup'], ['confirm2FA', 'confirmSetup']])(
+            '%s: missing token → not counted', async (handler, method) => {
+                req.body = { code: '123456' };
+                totpService[method].mockRejectedValue(refusal('ENROLLMENT_TOKEN_REQUIRED', 400));
+                await authController[handler](req, res, next);
+                expect(authService.recordFailed2FA).not.toHaveBeenCalled();
+            });
+
+        test('a failing lockout write does not turn the refusal into a 500', async () => {
+            const err = refusal('ENROLLMENT_TOKEN_INVALID', 403);
+            totpService.generateSetup.mockRejectedValue(err);
+            authService.recordFailed2FA.mockRejectedValue(new Error('db down'));
+            await authController.setup2FA(req, res, next);
+            expect(next).toHaveBeenCalledWith(err);
+        });
+
+        test('confirm2FA success passes the token and clears the 2FA miss counter', async () => {
+            req.body = { code: '123456', enrollmentToken: 'tok' };
+            totpService.confirmSetup.mockResolvedValue(['AAAA-BBBB-CCCC-DDDD']);
+            authService.generateTokens.mockReturnValue({ accessToken: 'a', refreshToken: 'r' });
+            await authController.confirm2FA(req, res, next);
+            expect(totpService.confirmSetup).toHaveBeenCalledWith(7, '123456', 'tok');
+            expect(authService.clearFailed2FA).toHaveBeenCalledWith(7);
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
         });
     });
 });

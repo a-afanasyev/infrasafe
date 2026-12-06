@@ -19,7 +19,9 @@
  *
  * Semantics (enforced under a transaction + advisory lock so two concurrent
  * runs cannot both insert):
- *   - no admin yet, username/email free      → INSERT role='admin' (created)
+ *   - no admin yet, username/email free      → INSERT role='admin' (created) +
+ *                                              one-time 2FA enrollment token
+ *                                              printed to stdout (S-AUTH-6)
  *   - admin exists, same username AND email   → already-exists (idempotent)
  *   - admin exists, same username, diff email → error (likely operator typo)
  *   - a different admin already exists         → error (use the app for more)
@@ -34,6 +36,7 @@ const readline = require('readline');
 
 const db = require('../config/database');
 const authService = require('../services/authService');
+const { newEnrollmentToken, ENROLLMENT_TOKEN_TTL_MS } = require('../services/totpService');
 // [CO-2] logger больше не нужен здесь: единственное сообщение (сбой ROLLBACK)
 // пишет общий db.safeRollback.
 
@@ -116,15 +119,19 @@ async function createAdmin({ username, email, password }) {
             throw err;
         }
 
-        // 4. Insert the first admin.
+        // 4. Insert the first admin. [S-AUTH-6] Вместе с ключом подключения
+        // 2FA: без него вход по паролю не даст настроить 2FA, и занять её
+        // раньше владельца нельзя. Ключ показывается оператору один раз.
         const passwordHash = await authService.hashPassword(password);
+        const enrollment = newEnrollmentToken();
         const insertRes = await client.query(
-            `INSERT INTO users (username, email, password_hash, role, created_at, is_active)
-             VALUES ($1, $2, $3, 'admin', NOW(), true)
-             RETURNING user_id, username, email, role, is_active`,
-            [username, email, passwordHash]
+            `INSERT INTO users (username, email, password_hash, role, created_at, is_active,
+                                totp_enrollment_token_hash, totp_enrollment_expires_at)
+             VALUES ($1, $2, $3, 'admin', NOW(), true, $4, NOW() + ($5 || ' milliseconds')::interval)
+             RETURNING user_id, username, email, role, is_active, totp_enrollment_expires_at`,
+            [username, email, passwordHash, enrollment.hash, String(ENROLLMENT_TOKEN_TTL_MS)]
         );
-        return { status: 'created', user: insertRes.rows[0] };
+        return { status: 'created', user: insertRes.rows[0], enrollmentToken: enrollment.token };
         }, { context: 'create-admin' });
     } finally {
         await db.close();
@@ -179,12 +186,15 @@ async function main() {
         const result = await createAdmin({ username, email, password });
         if (result.status === 'created') {
             process.stdout.write(
-                `Admin created: ${result.user.username} <${result.user.email}> (user_id=${result.user.user_id}). ` +
-                'Log in, complete 2FA setup, then change the password.\n'
+                `Admin created: ${result.user.username} <${result.user.email}> (user_id=${result.user.user_id}).\n` +
+                `2FA enrollment token (one-time, valid until ${new Date(result.user.totp_enrollment_expires_at).toISOString()}):\n` +
+                `  ${result.enrollmentToken}\n` +
+                'Log in, enter this token on the 2FA setup step, then change the password.\n'
             );
         } else {
             process.stdout.write(
-                `Admin already exists: ${result.user.username} <${result.user.email}> (user_id=${result.user.user_id}). No change.\n`
+                `Admin already exists: ${result.user.username} <${result.user.email}> (user_id=${result.user.user_id}). No change.\n` +
+                'If 2FA is not set up yet: node src/cli/issue-2fa-enrollment.js <username>\n'
             );
         }
         process.exit(0);
