@@ -157,18 +157,22 @@ describe('UKWebhookVerifier.verifyWebhookSignature', () => {
             redisClient.isReady.mockReturnValue(true);
         });
 
-        test('Redis настроен, но SET NX падает — вебхук отклоняется (fail-closed)', async () => {
+        // Сбой хранилища — не «неверная подпись»: УК считает 401 окончательным
+        // и не повторяет, поэтому верификатор сообщает о сбое отдельно (→ 503).
+        test('Redis настроен, но SET NX падает — вебхук отклоняется как «хранилище недоступно»', async () => {
             set.mockRejectedValue(new Error('OOM command not allowed when used memory > maxmemory'));
             const header = sign(Math.floor(Date.now() / 1000), body);
 
-            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
+            await expect(verifier.verifyWebhookSignature(body, header))
+                .rejects.toMatchObject({ code: verifier.REPLAY_STORE_UNAVAILABLE });
         });
 
         test('отклонённый из-за сбоя вебхук принимается при повторе, когда Redis ожил', async () => {
             const header = sign(Math.floor(Date.now() / 1000), body);
             set.mockRejectedValueOnce(new Error('OOM'));
 
-            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
+            await expect(verifier.verifyWebhookSignature(body, header))
+                .rejects.toMatchObject({ code: verifier.REPLAY_STORE_UNAVAILABLE });
             await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(true);
         });
 

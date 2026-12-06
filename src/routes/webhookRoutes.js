@@ -3,6 +3,9 @@
 const express = require('express');
 const router = express.Router();
 const ukIntegrationService = require('../services/ukIntegrationService');
+const { REPLAY_STORE_UNAVAILABLE } = require('../services/uk/webhookVerifier');
+
+const REPLAY_STORE_RETRY_AFTER_SEC = 30;
 const logger = require('../utils/logger');
 const webhookController = require('../controllers/webhookController');
 const { SimpleRateLimiter } = require('../middleware/rateLimiter');
@@ -53,6 +56,12 @@ async function verifyWebhook(req, res, next) {
 
         return next();
     } catch (error) {
+        // Сбой хранилища защиты от повторов — временный отказ. 401 УК считает
+        // окончательным и не повторяет; 503 + Retry-After — повторит.
+        if (error.code === REPLAY_STORE_UNAVAILABLE) {
+            res.set('Retry-After', String(REPLAY_STORE_RETRY_AFTER_SEC));
+            return res.status(503).json({ success: false, message: 'Temporarily unavailable, retry later' });
+        }
         logger.error(`verifyWebhook error: ${error.message}`);
         return res.status(500).json({ success: false, message: 'Internal server error' });
     }

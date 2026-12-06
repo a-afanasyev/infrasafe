@@ -112,6 +112,26 @@ describe('webhookRoutes', () => {
             expect(res.status).not.toHaveBeenCalled();
         });
 
+        // УК считает 400/401/403 окончательным отказом и не повторяет; сбой
+        // хранилища защиты от повторов — временный, поэтому 503 + Retry-After.
+        it('returns 503 with Retry-After when the replay store is unavailable', async () => {
+            ukIntegrationService.isEnabled.mockResolvedValue(true);
+            ukIntegrationService.verifyWebhookSignature.mockRejectedValue(
+                Object.assign(new Error('webhook replay store unavailable'), { code: 'REPLAY_STORE_UNAVAILABLE' })
+            );
+            const { req, res, next } = createMockReqRes(
+                { event: 'test' },
+                { 'x-webhook-signature': 't=12345,v1=validsig' }
+            );
+            res.set = jest.fn().mockReturnThis();
+
+            await verifyWebhook(req, res, next);
+
+            expect(res.status).toHaveBeenCalledWith(503);
+            expect(res.set).toHaveBeenCalledWith('Retry-After', expect.any(String));
+            expect(next).not.toHaveBeenCalled();
+        });
+
         it('returns 500 when an unexpected error is thrown', async () => {
             ukIntegrationService.isEnabled.mockRejectedValue(new Error('Unexpected DB error'));
             const { req, res, next } = createMockReqRes();
