@@ -113,38 +113,7 @@ describe('[CO-4] sanitizePopupContent', () => {
     });
 });
 
-describe('[CO-4] сообщения оператору вставляются текстом', () => {
-    // Сообщение об ошибке часто несёт данные из ответа сервера — классический
-    // путь для XSS, если вставлять его разметкой.
-    test.each([
-        ['showSecureErrorMessage', 'error-message'],
-        ['showSecureSuccessMessage', 'success-message'],
-    ])('%s: полезная нагрузка не исполняется', (fn, defaultClass) => {
-        const box = document.createElement('div');
-        DOMSecurity[fn](box, XSS);
-        expect(box.querySelector('img')).toBeNull();
-        expect(box.querySelector('script')).toBeNull();
-        expect(box.firstChild.className).toBe(defaultClass);
-        expect(box.textContent).toBe(XSS);
-    });
-
-    test('повторный вызов заменяет прежнее сообщение, а не копит', () => {
-        const box = document.createElement('div');
-        DOMSecurity.showSecureErrorMessage(box, 'первая');
-        DOMSecurity.showSecureErrorMessage(box, 'вторая');
-        expect(box.childNodes.length).toBe(1);
-        expect(box.textContent).toBe('вторая');
-    });
-
-    test('свой класс передаётся, отсутствующий контейнер не роняет', () => {
-        const box = document.createElement('div');
-        DOMSecurity.showSecureSuccessMessage(box, 'ок', 'toast');
-        expect(box.firstChild.className).toBe('toast');
-        expect(() => DOMSecurity.showSecureErrorMessage(null, 'x')).not.toThrow();
-    });
-});
-
-describe('[CO-4] setSecureText и clearContainer', () => {
+describe('[CO-4] setSecureText', () => {
     test('setSecureText кладёт строку, а не разметку', () => {
         const el = document.createElement('div');
         DOMSecurity.setSecureText(el, XSS);
@@ -158,13 +127,5 @@ describe('[CO-4] setSecureText и clearContainer', () => {
         expect(el.textContent).toBe('42');
         DOMSecurity.setSecureText(el, null);
         expect(el.textContent).toBe('42');
-    });
-
-    test('clearContainer опустошает и терпит null', () => {
-        const box = document.createElement('div');
-        box.appendChild(document.createElement('span'));
-        DOMSecurity.clearContainer(box);
-        expect(box.childNodes.length).toBe(0);
-        expect(() => DOMSecurity.clearContainer(null)).not.toThrow();
     });
 });

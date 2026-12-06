@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 InfraSafe is a digital IoT monitoring platform for multi-apartment buildings (Russian-language UI). It collects data from intelligent controllers (industrial PCs with sensors), processes metrics, and provides real-time visualization through interactive Leaflet maps and analytics dashboards. The system monitors electrical supply, water systems, heating, and environmental conditions with automated alerting. Includes integration module with external UK (Управляющая Компания) management bot for bidirectional building and request synchronization.
 
-**Tech stack**: Node.js 20+ / Express.js backend, PostgreSQL 15+ with PostGIS, vanilla JavaScript frontend (Leaflet.js + Chart.js), Docker Compose orchestration, Nginx reverse proxy.
+**Tech stack**: Node.js 22+ / Express.js backend, PostgreSQL 15+ with PostGIS, vanilla JavaScript frontend (Leaflet.js + Chart.js), Docker Compose orchestration, Nginx reverse proxy.
 
 **Active branches**:
 - `main` — production backend + legacy frontend + full UK integration (Phases 1-5 merged) + Phase 5-12B refactors + esbuild bundler + коммерческий лендинг (`frontend-html/solutions/`, с 11.10.2026 — главная infrasafe.uz, карта на `/map`)
@@ -46,7 +46,7 @@ init-скрипты запускает entrypoint docker.
 
 ### Authentication
 - **Default-deny JWT** middleware in `src/routes/index.js` — all routes require auth by default
-- Public routes allowlist (source of truth: `PUBLIC_ROUTES` in `src/routes/index.js:94-129`): POST `/auth/login`, `/auth/refresh`, `/auth/verify-2fa`, `/auth/setup-2fa`, `/auth/confirm-2fa`, POST `/metrics/telemetry`, GET `/buildings-metrics`, GET `/uk-requests-metrics`, GET `/uk-buildings-metrics`, GET `/map-layer-counts`, GET `/`, POST `/webhooks/uk/building`, POST `/webhooks/uk/request`. **`/auth/register` is NOT public** — R2-01 removed it (no self-registration UI; registration is an admin operation, guarded by `isAdmin` in `authRoutes.js`). `/csp-report` is reachable without auth too, but by mount order (`routes/index.js:92`, before the default-deny middleware), not via the allowlist — the browser cannot attach an `Authorization` header to `report-uri` POSTs. The three UK/map inventory routes are public to JWT but NOT unauthenticated: `/uk-*-metrics` require `x-service-token` (H-4), `/map-layer-counts` returns integers only.
+- Public routes allowlist (source of truth: `PUBLIC_ROUTES` in `src/routes/index.js:96-130`): POST `/auth/login`, `/auth/refresh`, `/auth/verify-2fa`, `/auth/setup-2fa`, `/auth/confirm-2fa`, POST `/metrics/telemetry`, GET `/buildings-metrics`, GET `/uk-requests-metrics`, GET `/uk-buildings-metrics`, GET `/map-layer-counts`, GET `/`, POST `/webhooks/uk/building`, POST `/webhooks/uk/request`. **`/auth/register` is NOT public** — R2-01 removed it (no self-registration UI; registration is an admin operation, guarded by `isAdmin` in `authRoutes.js`). `/csp-report` is reachable without auth too, but by mount order (`routes/index.js:93`, before the default-deny middleware), not via the allowlist — the browser cannot attach an `Authorization` header to `report-uri` POSTs. The three UK/map inventory routes are public to JWT but NOT unauthenticated: `/uk-*-metrics` require `x-service-token` (H-4), `/map-layer-counts` returns integers only.
 - `optionalAuth` on `/buildings-metrics` — anonymous gets truncated data, authenticated gets full metrics
 - `isAdmin` guards on: admin routes, analytics transformer CRUD, power-analytics refresh, controller status updates, integration config/logs/rules
 - JWT with refresh tokens, blacklist, and persistent account lockout (`src/middleware/auth.js` + `src/models/AccountLockout.js`, migration 013)
@@ -57,7 +57,7 @@ init-скрипты запускает entrypoint docker.
 - **Map-page login modal — порядок веток 2FA**: в инлайн-модалке `public/script.js` проверять `requires2FA` / `requires2FASetup` ДО терминальной ветки `success` (зеркалить `public/login.js`) — бэкенд для админа возвращает `{success:true, requires2FA:true, tempToken}`, и обратный порядок закрывает модалку без выдачи куки. `completeMapLogin`: закрыть модалку и переключить кнопку входа ДО `await loadData()`, обернув в try/catch. Нарратив фикса 2026-05-24 — `docs/audit/CLAUDE-MD-ARCHIVE.md`.
 
 ### Key Patterns
-- **Circuit Breaker**: `src/utils/circuitBreaker.js`, used in `analyticsService.js` for fault tolerance
+- **Circuit Breaker**: `src/utils/circuitBreaker.js`, used in `analyticsService.js` (Analytics/MV/AnalyticsDB), `alertService.js` (AlertsDB) and `authService.js` (BlacklistDB) for fault tolerance
 - **Multi-layer Caching**: `src/services/cacheService.js` (in-memory, Redis-ready)
 - **Alert Cooldown**: 15-minute cooldown between identical alerts in `src/services/alertService.js`
 - **Alert Event Bus** (Phase 7 + Sprint 10): `src/events/alertEvents.js` — `EventEmitter` decouples `controllerService` → `alertService` → `ukIntegrationService`; breaks prior circular requires. Events: `LEAK_CHECK` / `VOLTAGE_CHECK` / `HEATING_CHECK` (от `metricService`), `ALERT_CREATED`, `UK_REQUEST_RESOLVED`, plus Sprint 10: `VERIFY_TRANSFORMER` / `VERIFY_LEAK` / `VERIFY_VOLTAGE` / `VERIFY_HEATING`, `ALERT_REOPENED`, `ALERT_ENGINEER_REQUIRED`, `ALERT_SUPPRESSED`.
@@ -70,7 +70,7 @@ init-скрипты запускает entrypoint docker.
 - **Admin Query Helpers** (Phase 5): `src/utils/adminQueryBuilder.js` (`buildPaginatedList()` with filter kinds exact/like/gte/lte, sort alias map, group-by) and `src/utils/dynamicUpdateBuilder.js` (`buildUpdateQuery()` with `ALLOWED_UPDATE_TABLES` whitelist). Shared by 8 admin controllers; `IDENT_RE` regex validates every identifier before it reaches SQL.
 - **Persistent Account Lockout** (Phase 12B.3): `src/models/AccountLockout.js` + migration 013 — replaces in-memory `Map` so lockout state survives restart and is consistent across replicas. **Блокировка действует только на вход** (пароль, 2FA, reauth), а не на выданные токены — с аудита 05.11.2026 (S-AUTH-1): иначе 5 неверных паролей по известному логину с чужого IP гасили живые сессии админа. Отзыв сессий — только `password_changed_at` / `sessions_revoked_at` / `is_active=false` / blacklist.
 - **SQL Injection Prevention**: Whitelist validation via `src/utils/queryValidation.js` for sort/order params
-- **Standardized Responses**: `src/utils/apiResponse.js` — `sendError`, `sendNotFound`, `sendCreated`, `sendSuccess`
+- **Standardized Responses**: `src/utils/apiResponse.js` — `sendError`, `sendNotFound`, `sendSuccess`
 - **Correlation ID**: `src/middleware/correlationId.js` — request tracing via `x-correlation-id` header
 - **Rate Limiting**: `src/middleware/rateLimiter.js` — brute-force and DDoS protection
 - **Graceful Shutdown**: SIGTERM/SIGINT handling in `src/server.js` — close HTTP server + DB pool
@@ -121,7 +121,7 @@ Step 5b деплоя (`scripts/compose-drift-check.sh`, Check C) — аудит 
 
 ## Known Architecture Issues
 
-- `public/admin.js` (3,983 lines) and `public/script.js` (2,229 lines) are still monolithic. Phase 12B.4 включила **минификацию**, а не бандлинг (`bundle: false`), поэтому дробить их раньше, чем появится модульный граф, бессмысленно — это лишь размножит глобалы в `window.*` (см. B-004).
+- `public/admin.js` (4,003 lines) and `public/script.js` (2,291 lines) are still monolithic. Phase 12B.4 включила **минификацию**, а не бандлинг (`bundle: false`), поэтому дробить их раньше, чем появится модульный граф, бессмысленно — это лишь размножит глобалы в `window.*` (см. B-004).
 - Models execute SQL directly (no repository layer). Phase 6 introduced `createCrudModel` factory for two water-source models; the rest still hand-write queries.
 - Duplication across water-related route files remains (Phase 6 factory covers models only).
 - Rate-limiter and cache are **Redis-backed hybrids** (`src/middleware/rateLimiter.js:2,4`, `src/services/cacheService.js:2` — Redis when `REDIS_URL` is set, in-memory Map fallback otherwise), so multi-replica is already coordinated. Sprint 9 outbox (`uk_outbox`) and Sprint 10 verification queue (`alert_verifications`) are DB-backed with `pg_try_advisory_lock` for cross-replica coordination.

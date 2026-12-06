@@ -175,11 +175,6 @@ class IntegrationLog {
     }
 
     /**
-     * Increment the retry count for a log entry
-     * @param {number} id - The log entry ID
-     * @returns {Promise<Object>} - Updated log entry
-     */
-    /**
      * [AR-11] Пометить запись к повтору: статус в 'pending' и счётчик +1
      * ОДНИМ запросом.
      *
@@ -210,23 +205,6 @@ class IntegrationLog {
             return rows.length ? rows[0] : null;
         } catch (error) {
             logger.error(`Error in IntegrationLog.markForRetry: ${error.message}`);
-            throw error;
-        }
-    }
-
-    static async incrementRetry(id) {
-        try {
-            const { rows } = await db.query(
-                `UPDATE integration_log
-                SET retry_count = retry_count + 1
-                WHERE id = $1
-                RETURNING *`,
-                [id]
-            );
-            logger.info(`Incremented retry count for integration log ID: ${id}`);
-            return rows[0];
-        } catch (error) {
-            logger.error(`Error in IntegrationLog.incrementRetry: ${error.message}`);
             throw error;
         }
     }

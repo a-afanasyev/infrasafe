@@ -47,8 +47,6 @@ const sendError = (res, statusCode, message, { details, code, meta } = {}) => {
     return res.status(statusCode).json({ success: false, error });
 };
 
-const sendCreated = (res, data, message) => sendSuccess(res, data, { status: 201, message });
-
 const sendNotFound = (res, message = 'Ресурс не найден') => sendError(res, 404, message);
 
-module.exports = { sendSuccess, sendError, sendCreated, sendNotFound };
+module.exports = { sendSuccess, sendError, sendNotFound };

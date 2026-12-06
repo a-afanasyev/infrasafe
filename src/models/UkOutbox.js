@@ -244,26 +244,6 @@ class UkOutbox {
             throw error;
         }
     }
-
-    /**
-     * Diagnostic: count rows by status. Used by potential ops dashboards.
-     */
-    static async countByStatus() {
-        try {
-            const result = await db.query(
-                `SELECT status, COUNT(*)::int as count
-                 FROM uk_outbox
-                 GROUP BY status`
-            );
-            return result.rows.reduce((acc, r) => {
-                acc[r.status] = r.count;
-                return acc;
-            }, {});
-        } catch (error) {
-            logger.error(`UkOutbox.countByStatus error: ${error.message}`);
-            throw error;
-        }
-    }
 }
 
 module.exports = UkOutbox;

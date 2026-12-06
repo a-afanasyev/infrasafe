@@ -108,7 +108,7 @@ HTTP Request
 | Multi-layer Cache | `src/services/cacheService.js` | In-memory кеш (Redis-ready), TTL, инвалидация |
 | Alert Cooldown | `src/services/alertService.js` | 15-минутный cooldown между одинаковыми алертами |
 | SQL Injection Prevention | `src/utils/queryValidation.js` | Whitelist валидация sort/order параметров |
-| Standardized Responses | `src/utils/apiResponse.js` | sendError, sendNotFound, sendCreated, sendSuccess |
+| Standardized Responses | `src/utils/apiResponse.js` | sendError, sendNotFound, sendSuccess |
 | Correlation ID | `src/middleware/correlationId.js` | Трейсинг запросов через x-correlation-id |
 | Rate Limiting | `src/middleware/rateLimiter.js` | Brute-force и DDoS защита |
 | Graceful Shutdown | `src/server.js` | SIGTERM/SIGINT — закрытие HTTP-сервера и пула БД |
@@ -592,7 +592,6 @@ Express → metricController.receiveTelemetry → DB insert + trigger update_hea
 | Аналитика | `public/analytics/index.html` | Chart.js дашборд (электричество, вода, температура) |
 | О системе | `about.html` | Описание возможностей |
 | Документация | `documentation.html` | Placeholder |
-| Контакты | `contacts.html` | Контактная информация |
 
 **Компоненты:**
 - `public/map-layers-control.js` — управление слоями карты (здания, инфраструктура)
@@ -837,8 +836,7 @@ npm run test:watch           # Watch mode
 ├── .github/workflows/ci.yml  # CI pipeline
 ├── package.json
 ├── CLAUDE.md
-├── README.md
-└── QUICK-START.md
+└── README.md
 ```
 
 ---
@@ -849,9 +847,7 @@ npm run test:watch           # Watch mode
 | Файл | Назначение |
 |------|-----------|
 | `README.md` | Общее описание проекта, быстрый старт |
-| `QUICK-START.md` | Краткое руководство по запуску |
 | `CLAUDE.md` | Контекст для AI-ассистента |
-| `PROJECT_CONTEXT.md` | Подробный сгенерированный контекст |
 | `.env.example` | Шаблон переменных окружения |
 
 ### docs/
@@ -865,7 +861,6 @@ npm run test:watch           # Watch mode
 | `systemPatterns.md` | Паттерны системы |
 | `DEVELOPMENT_DOCKER_GUIDE.md` | Docker для разработки |
 | `PRODUCTION-DEPLOYMENT.md` | Развёртывание в production |
-| `PRODUCTION_SETUP.md` | Настройка production |
 | `GENERATOR.md` | Генератор тестовых данных |
 
 ### docs/superpowers/specs/

@@ -203,7 +203,7 @@ describe('AlertService — uncovered branches', () => {
                 name: 'TF-01',
                 buildings_count: 5,
                 capacity_kva: 1000,
-                active_controllers_count: 10,
+                contributing_controllers: 10, expected_controllers: 10,
                 last_metric_time: '2026-01-01T00:00:00Z'
             });
 
@@ -231,7 +231,7 @@ describe('AlertService — uncovered branches', () => {
                 name: 'TF-02',
                 buildings_count: 3,
                 capacity_kva: 500,
-                active_controllers_count: 6,
+                contributing_controllers: 6, expected_controllers: 6,
                 last_metric_time: '2026-01-01T00:00:00Z'
             });
 
@@ -255,7 +255,7 @@ describe('AlertService — uncovered branches', () => {
                 name: 'TF-03',
                 buildings_count: 2,
                 capacity_kva: 750,
-                active_controllers_count: 4,
+                contributing_controllers: 4, expected_controllers: 4,
                 last_metric_time: '2026-01-01T00:00:00Z'
             });
 
@@ -378,7 +378,7 @@ describe('AlertService — uncovered branches', () => {
                     name: 'TF-10',
                     buildings_count: 2,
                     capacity_kva: 500,
-                    active_controllers_count: 3,
+                    contributing_controllers: 3, expected_controllers: 3,
                     last_metric_time: '2026-01-01T00:00:00Z'
                 })
                 // Second transformer: below threshold

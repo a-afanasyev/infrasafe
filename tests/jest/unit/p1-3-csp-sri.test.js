@@ -28,7 +28,6 @@ const HTML_PAGES = [
     'frontend-html/index.html',
     'frontend-html/admin.html',
     'frontend-html/about.html',
-    'frontend-html/contacts.html',
     'frontend-html/documentation.html',
     'frontend-html/login.html'
 ];

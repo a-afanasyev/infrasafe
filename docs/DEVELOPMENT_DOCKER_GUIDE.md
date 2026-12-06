@@ -35,10 +35,7 @@
 
 ```bash
 # Запуск всей среды разработки
-./dev-start.sh start
-
-# Или вручную
-docker-compose -f docker-compose.dev.yml up -d
+docker compose -f docker-compose.dev.yml up -d
 ```
 
 ### 2. Доступные сервисы
@@ -54,15 +51,11 @@ docker-compose -f docker-compose.dev.yml up -d
 ### 3. Управление средой
 
 ```bash
-# Показать все доступные команды
-./dev-start.sh help
-
-# Основные команды
-./dev-start.sh start      # Запуск
-./dev-start.sh stop       # Остановка
-./dev-start.sh restart    # Перезапуск
-./dev-start.sh status     # Статус сервисов
-./dev-start.sh logs       # Логи всех сервисов
+docker compose -f docker-compose.dev.yml up -d      # Запуск
+docker compose -f docker-compose.dev.yml down       # Остановка
+docker compose -f docker-compose.dev.yml restart    # Перезапуск
+docker compose -f docker-compose.dev.yml ps     # Статус сервисов
+docker compose -f docker-compose.dev.yml logs -f       # Логи всех сервисов
 ```
 
 ## 📂 Структура файлов
@@ -75,8 +68,7 @@ infrasafe/
 │   ├── Dockerfile.dev              # Бэкенд (только зависимости)
 │   ├── Dockerfile.frontend.dev     # Фронтенд (только nginx)
 │   ├── docker-compose.dev.yml      # Композиция для разработки
-│   ├── nginx.dev.conf              # Nginx конфигурация для dev
-│   └── dev-start.sh                # Скрипт управления (исполняемый)
+│   └── nginx.dev.conf              # Nginx конфигурация для dev
 │
 ├── 🚀 Существующие файлы (монтируются как volumes)
 │   ├── src/                        # Исходный код бэкенда
@@ -155,26 +147,23 @@ COPY nginx.dev.conf /etc/nginx/nginx.conf
 
 1. **Изменения в коде:** Редактируйте файлы на хосте
 2. **Автоматическое обновление:** Изменения отражаются мгновенно
-3. **Перезапуск при необходимости:** `./dev-start.sh restart`
+3. **Перезапуск при необходимости:** `docker compose -f docker-compose.dev.yml restart`
 
 ### Изменение зависимостей
 
 ```bash
 # Если добавили новые npm пакеты
-./dev-start.sh install
+docker compose -f docker-compose.dev.yml exec app npm install
 
 # Если изменили package.json кардинально
-./dev-start.sh rebuild
+docker compose -f docker-compose.dev.yml build --no-cache
 ```
 
 ### Работа с базой данных
 
 ```bash
 # Подключение к PostgreSQL
-./dev-start.sh shell-db
-
-# Или через psql
-docker-compose -f docker-compose.dev.yml exec postgres psql -U postgres -d infrasafe
+docker compose -f docker-compose.dev.yml exec postgres psql -U postgres -d infrasafe
 ```
 
 ## 🛠️ Полезные команды
@@ -183,36 +172,36 @@ docker-compose -f docker-compose.dev.yml exec postgres psql -U postgres -d infra
 
 ```bash
 # Все логи
-./dev-start.sh logs
+docker compose -f docker-compose.dev.yml logs -f
 
 # Только бэкенд
-./dev-start.sh logs-app
+docker compose -f docker-compose.dev.yml logs -f app
 
 # Только фронтенд
-./dev-start.sh logs-web
+docker compose -f docker-compose.dev.yml logs -f frontend
 
 # Только база данных
-./dev-start.sh logs-db
+docker compose -f docker-compose.dev.yml logs -f postgres
 ```
 
 ### Отладка
 
 ```bash
 # Войти в контейнер бэкенда
-./dev-start.sh shell-app
+docker compose -f docker-compose.dev.yml exec app sh
 
 # Войти в контейнер фронтенда
-./dev-start.sh shell-web
+docker compose -f docker-compose.dev.yml exec frontend sh
 
 # Статус всех сервисов
-./dev-start.sh status
+docker compose -f docker-compose.dev.yml ps
 ```
 
 ### Тестирование
 
 ```bash
-# Запуск тестов API
-./dev-start.sh test
+# Запуск тестов
+npm test
 
 # Проверка работоспособности
 curl http://localhost:8080/health
@@ -236,20 +225,20 @@ curl http://localhost:8080/api/buildings
 
 ```bash
 # Проверить логи
-./dev-start.sh logs
+docker compose -f docker-compose.dev.yml logs -f
 
 # Пересобрать образы
-./dev-start.sh rebuild
+docker compose -f docker-compose.dev.yml build --no-cache
 
 # Очистить все и начать заново
-./dev-start.sh clean
+docker compose -f docker-compose.dev.yml down -v --rmi local
 ```
 
 ### API недоступен
 
 ```bash
 # Проверить статус
-./dev-start.sh status
+docker compose -f docker-compose.dev.yml ps
 
 # Проверить прямой доступ к бэкенду
 curl http://localhost:3000/api/buildings
@@ -265,7 +254,7 @@ curl http://localhost:8080/api/buildings
 docker-compose -f docker-compose.dev.yml config
 
 # Перезапустить контейнеры
-./dev-start.sh restart
+docker compose -f docker-compose.dev.yml restart
 
 # Проверить права доступа к файлам
 ls -la src/
@@ -275,7 +264,7 @@ ls -la src/
 
 ```bash
 # Проверить статус PostgreSQL
-./dev-start.sh logs-db
+docker compose -f docker-compose.dev.yml logs -f postgres
 
 # Проверить подключение
 docker-compose -f docker-compose.dev.yml exec postgres pg_isready -U postgres
@@ -290,7 +279,7 @@ docker-compose -f docker-compose.dev.yml exec postgres pg_isready -U postgres
 docker-compose down
 
 # Запустить новую среду разработки
-./dev-start.sh start
+docker compose -f docker-compose.dev.yml up -d
 ```
 
 ### Из docker-compose.prod.yml
@@ -300,7 +289,7 @@ docker-compose down
 docker-compose -f docker-compose.prod.yml down
 
 # Запустить разработку
-./dev-start.sh start
+docker compose -f docker-compose.dev.yml up -d
 ```
 
 ## 📝 Рекомендации

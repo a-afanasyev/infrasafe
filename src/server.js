@@ -305,6 +305,7 @@ if (require.main === module) {
 // process monitors / orchestrators — was always 0 before.
 const gracefulShutdown = async (signal, exitCode = 0) => {
     logger.info(`Received ${signal}, starting graceful shutdown...`);
+    const shutdownStartedAt = Date.now();
     const forceExit = setTimeout(() => {
         logger.error('Forced exit after timeout');
         process.exit(1);
@@ -335,6 +336,14 @@ const gracefulShutdown = async (signal, exitCode = 0) => {
         try { await require(mod).stop(); } catch (e) { logger.error(`${label} stop error: ${e.message}`); }
     }));
     await Promise.all([httpClosed, workersStopped]);
+    // [N-58] Запрос, закончившийся после остановки воркеров, мог успеть
+    // запустить проверку алерта (LEAK_CHECK и т. п.) — её тоже ждём до пула, но
+    // только до общего срока STOP_WAIT_MS от начала остановки: воркеры уже ждали
+    // тот же набор столько же, и свежие 5 с сверху упирались бы в forceExit,
+    // который выходит с кодом 1, не закрыв пул и Redis.
+    const { waitForIdle, STOP_WAIT_MS } = require('./utils/workerStop');
+    await waitForIdle({}, 'Фоновые обработчики событий',
+        Math.max(0, shutdownStartedAt + STOP_WAIT_MS - Date.now()));
 
     // Очистка таймеров и ресурсов — после воркеров: идущий тик мог ещё ходить в кэш.
     try { destroyAllLimiters(); } catch (e) { logger.error('Rate limiter cleanup error:', e.message); }

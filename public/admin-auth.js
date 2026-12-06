@@ -442,10 +442,6 @@ class AdminAuth {
     // [1A-FU-C-M1] getToken() removed — no JS-readable token exists.
     // Any consumer that needs to call /api/* should simply make the
     // request; the HttpOnly cookie carries auth automatically.
-
-    isAuthorized() {
-        return this.isAuthenticated;
-    }
 }
 
 // Browser path: instantiate the singleton on load (esbuild bundles this file

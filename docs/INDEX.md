@@ -12,7 +12,6 @@
 Основные документы (в корне проекта):
 
 - **[README.md](../README.md)** — основная документация проекта
-- **[QUICK-START.md](../QUICK-START.md)** — быстрый запуск
 - **[LICENSE-GUIDE.md](../LICENSE-GUIDE.md)** — руководство по лицензированию
 - **[CLAUDE.md](../CLAUDE.md)** — контекст для Claude Code (актуален, обновлён 2026-04-17)
 
@@ -49,7 +48,6 @@
 - **[PUBLISHING.md](PUBLISHING.md)** — 📍 **что где опубликовано и как**: адреса infrasafe.uz и profk.uz, лендинг (`/`) и карта (`/map`), откуда берутся файлы, выкатка на .105, хост-локальное (`extra/`, monitor.infrasafe.uz)
 - **[DEVELOPMENT_DOCKER_GUIDE.md](DEVELOPMENT_DOCKER_GUIDE.md)** — Docker для разработки
 - **[PRODUCTION-DEPLOYMENT.md](PRODUCTION-DEPLOYMENT.md)** — production-развертывание
-- **[PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)** — настройка production
 - **[NGINX-DOCKER-SETUP.md](NGINX-DOCKER-SETUP.md)** — настройка Nginx в Docker
 - **[NGINX-PRODUCTION-REVIEW.md](NGINX-PRODUCTION-REVIEW.md)** — ревью production-конфигурации Nginx
 - **[SSL-TROUBLESHOOTING.md](SSL-TROUBLESHOOTING.md)** — устранение проблем SSL/TLS
@@ -131,7 +129,7 @@
 
 ## КАК ИСПОЛЬЗОВАТЬ
 
-1. **Новичкам:** [README.md](../README.md) → [QUICK-START.md](../QUICK-START.md) → [CLAUDE.md](../CLAUDE.md)
+1. **Новичкам:** [README.md](../README.md) → [CLAUDE.md](../CLAUDE.md)
 2. **Разработчикам:** [SOT.md](SOT.md) → [API_AUTH_MATRIX.md](API_AUTH_MATRIX.md) → [systemPatterns.md](systemPatterns.md)
 3. **DevOps:** [DEVELOPMENT_DOCKER_GUIDE.md](DEVELOPMENT_DOCKER_GUIDE.md) → [PRODUCTION-DEPLOYMENT.md](PRODUCTION-DEPLOYMENT.md) → [runbook-12A-jwt-rotation-and-history-scrub.md](runbook-12A-jwt-rotation-and-history-scrub.md)
 4. **Security:** [SECURITY-STATUS.md](production/SECURITY-STATUS.md) → [audit-report-2026-04-17.md](audit-report-2026-04-17.md)

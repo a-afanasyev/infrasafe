@@ -204,27 +204,6 @@ describe('UkOutbox model', () => {
         });
     });
 
-    describe('countByStatus()', () => {
-        it('aggregates rows into a status→count object', async () => {
-            db.query.mockResolvedValue({
-                rows: [
-                    { status: 'pending', count: 3 },
-                    { status: 'sent', count: 10 },
-                    { status: 'dead', count: 1 }
-                ]
-            });
-
-            const result = await UkOutbox.countByStatus();
-            expect(result).toEqual({ pending: 3, sent: 10, dead: 1 });
-        });
-
-        it('returns empty object when no rows', async () => {
-            db.query.mockResolvedValue({ rows: [] });
-            const result = await UkOutbox.countByStatus();
-            expect(result).toEqual({});
-        });
-    });
-
     describe('[Q-04] no attempt cap', () => {
         it('MAX_ATTEMPTS is gone — retried rows are bounded by the drain-TTL', () => {
             expect(UkOutbox.MAX_ATTEMPTS).toBeUndefined();

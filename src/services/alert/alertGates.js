@@ -105,6 +105,9 @@ async function checkTransformerHoldGate(alertData, minSeconds) {
         return { allowed: true, reason: 'TRANSFORMER persistence: no threshold_used — not enforced' };
     }
     const since = new Date(Date.now() - (minSeconds + TRANSFORMER_CURRENT_LOAD_WINDOW_SECONDS) * 1000);
+    // [R-23] Сумма минимумов по контроллерам ≤ минимума суммы во времени: пики
+    // разных домов не совпадают. Консервативное приближение — шлюз может
+    // отказать удержавшейся перегрузке, но не пропустит неудержавшуюся.
     const held = await alertQueries.getTransformerLoadSince(alertData.infrastructure_id, since, minSeconds);
     if (!held || !Number.isFinite(held.load_percent)) {
         return { allowed: false, reason: `TRANSFORMER persistence: no controller has two samples covering ${minSeconds}s` };
