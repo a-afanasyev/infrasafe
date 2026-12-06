@@ -30,6 +30,7 @@ const UkOutbox = require('../../models/UkOutbox');
 const logger = require('../../utils/logger');
 const envFlags = require('../../utils/envFlags');
 const alertEvents = require('../../events/alertEvents');
+const { trackInflight } = require('../../utils/workerStop');
 
 const configProxy = require('./configProxy');
 const webhookVerifier = require('./webhookVerifier');
@@ -647,7 +648,16 @@ async function recordForwardingFailure(alertId, ukError) {
 // Phase 7: subscribe to `alert.created` so alertService can publish alerts
 // without a direct require. The listener never throws — it self-handles
 // and logs.
-alertEvents.on(alertEvents.EVENTS.ALERT_CREATED, async ({ alertData, alertId }) => {
+// [N-58] Both listeners write the UK outbox — tracked, so shutdown waits for
+// them before the pool closes.
+function trackListener(event, handler) {
+    alertEvents.on(event, (payload) => {
+        trackInflight(handler(payload)
+            .catch((err) => logger.error(`alertForwarder ${event} handler: ${err.message}`)));
+    });
+}
+
+trackListener(alertEvents.EVENTS.ALERT_CREATED, async ({ alertData, alertId }) => {
     try {
         if (!(await configProxy.isEnabled())) return;
         await singleton.sendAlertToUK({ ...alertData, alert_id: alertId });
@@ -665,7 +675,7 @@ alertEvents.on(alertEvents.EVENTS.ALERT_CREATED, async ({ alertData, alertId }) 
 // the canonical body / HMAC / outbox / drain path are all identical
 // to alert.created (only event_type + a few fields differ per
 // Sprint 10 spec §2.4).
-alertEvents.on(alertEvents.EVENTS.ALERT_ENGINEER_REQUIRED, async ({ alertData, alertId, verificationId }) => {
+trackListener(alertEvents.EVENTS.ALERT_ENGINEER_REQUIRED, async ({ alertData, alertId, verificationId }) => {
     try {
         if (!alertData) {
             logger.warn(`ALERT_ENGINEER_REQUIRED for alert ${alertId}: missing alertData — skipped`);

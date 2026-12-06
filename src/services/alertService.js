@@ -8,6 +8,7 @@ const { Semaphore } = require('../utils/semaphore');
 // ожидании лока верификации; 3 из DB_POOL_MAX=20 — пул остаётся запросам.
 const RESOLVE_VERIFYING_CONCURRENCY = 3;
 const { unlockAdvisory } = require('../utils/pgClient');
+const { trackInflight } = require('../utils/workerStop');
 const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const sharedThresholds = require('../config/thresholds');
 const alertEvents = require('../events/alertEvents');
@@ -247,6 +248,9 @@ class InfrastructureAlertService {
 
             // [Q-01] Number.isFinite, а не typeof: NaN/Infinity — тоже «нет данных».
             if (!loadData || !Number.isFinite(loadData.load_percent)) {
+                // [R-23] Исход пишется и здесь: иначе мёртвый тик трансформатора
+                // не виден ни в одном счётчике.
+                metrics.recordAlertCheck('TRANSFORMER_OVERLOAD', 'no_data');
                 if (verifyMode) return { checked: false, alert: null };
                 // debug: без телеметрии это исход каждого тика для каждого трансформатора.
                 logger.debug(`Нет свежих данных загрузки для трансформатора ${transformerId}`);
@@ -271,6 +275,19 @@ class InfrastructureAlertService {
 
             // Если алерт не нужен (load below overload threshold).
             if (!alertType) {
+                // [R-22] Не все ожидаемые контроллеры попали в сумму — значение
+                // ниже порога ничего не доказывает: замолчавший дом мог нести
+                // недостающую нагрузку. Сумма выше порога — честная нижняя
+                // граница, её обрабатываем как обычно (выше).
+                if (loadData.contributing_controllers < loadData.expected_controllers) {
+                    metrics.recordAlertCheck('TRANSFORMER_OVERLOAD', 'incomplete');
+                    logger.debug(
+                        `Трансформатор ${transformerId}: в сумме ${loadData.contributing_controllers} из ` +
+                        `${loadData.expected_controllers} контроллеров, ${loadPercent.toFixed(1)}% — вывод о норме не делаем`
+                    );
+                    return verifyMode ? { checked: false, alert: null } : null;
+                }
+                metrics.recordAlertCheck('TRANSFORMER_OVERLOAD', 'healthy');
                 if (verifyMode) {
                     // Recovered — fresh load is back under threshold. Checked, no reopen.
                     return { checked: true, alert: null };
@@ -303,7 +320,7 @@ class InfrastructureAlertService {
                 data: {
                     load_percent: loadPercent,
                     capacity_kva: loadData.capacity_kva,
-                    active_controllers: loadData.active_controllers_count,
+                    active_controllers: loadData.contributing_controllers,
                     last_metric_time: loadData.last_metric_time,
                     threshold_used: thresholdUsed
                 }
@@ -1731,6 +1748,8 @@ class InfrastructureAlertService {
 const singleton = new InfrastructureAlertService();
 
 // Phase 7 event subscriptions — registered once at module load.
+// [N-58] Every listener's work goes through trackInflight: the worker stop()s
+// in gracefulShutdown wait for it before the pool closes.
 // These replace former inbound require() calls from ukIntegrationService.
 // [R-09] TRANSFORMER_CHECK (analyticsService cache miss) is gone: transformer
 // overload is checked by the periodic tick (mvRefreshService).
@@ -1740,11 +1759,11 @@ const singleton = new InfrastructureAlertService();
 alertEvents.on(alertEvents.EVENTS.LEAK_CHECK, (payload) => {
     const { controllerId } = payload || {};
     if (controllerId == null) return;
-    Promise.resolve()
+    trackInflight(Promise.resolve()
         .then(() => singleton.checkLeak(controllerId))
         .catch(err => logger.error(
             `alertEvents leak.check handler: ${err.message}`
-        ));
+        )));
 });
 
 // [B-005 / Sprint 11] VOLTAGE + HEATING auto-trigger listeners.
@@ -1756,33 +1775,33 @@ alertEvents.on(alertEvents.EVENTS.LEAK_CHECK, (payload) => {
 alertEvents.on(alertEvents.EVENTS.VOLTAGE_CHECK, (payload) => {
     const { controllerId } = payload || {};
     if (controllerId == null) return;
-    Promise.resolve()
+    trackInflight(Promise.resolve()
         .then(() => singleton.checkVoltage(controllerId))
         .catch(err => logger.error(
             `alertEvents voltage.check handler: ${err.message}`
-        ));
+        )));
 });
 
 alertEvents.on(alertEvents.EVENTS.HEATING_CHECK, (payload) => {
     const { controllerId } = payload || {};
     if (controllerId == null) return;
-    Promise.resolve()
+    trackInflight(Promise.resolve()
         .then(() => singleton.checkHeating(controllerId))
         .catch(err => logger.error(
             `alertEvents heating.check handler: ${err.message}`
-        ));
+        )));
 });
 
 alertEvents.on(alertEvents.EVENTS.UK_REQUEST_RESOLVED, (payload) => {
     const { alertId } = payload || {};
     if (alertId == null) return;
-    singleton.resolveAlert(alertId, null)
+    trackInflight(singleton.resolveAlert(alertId, null)
         .then(() => logger.info(
             `alertEvents uk.request.resolved: auto-resolved alert ${alertId}`
         ))
         .catch(err => logger.error(
             `alertEvents uk.request.resolved handler: failed to resolve alert ${alertId}: ${err.message}`
-        ));
+        )));
 });
 
 // [AUD-001 PR-B] VERIFY_* listeners — the missing link that made the entire
@@ -1808,7 +1827,7 @@ for (const [event, method] of VERIFY_LISTENER_MAP) {
             logger.debug(`alertEvents ${event}: missing infraId/reopenChainId — skipped`);
             return;
         }
-        Promise.resolve()
+        trackInflight(Promise.resolve()
             .then(() => singleton[method](p.infraId, {
                 bypassCooldown: true,
                 reopenContext: {
@@ -1828,7 +1847,7 @@ for (const [event, method] of VERIFY_LISTENER_MAP) {
                     return AlertVerification.markChecked(p.verificationId);
                 }
             })
-            .catch(err => logger.error(`alertEvents ${event} handler: ${err.message}`));
+            .catch(err => logger.error(`alertEvents ${event} handler: ${err.message}`)));
     });
 }
 

@@ -34,7 +34,7 @@ const BREAKER_STATE_VALUE = Object.freeze({ CLOSED: 0, HALF_OPEN: 1, OPEN: 2 });
 
 const alertChecksTotal = new client.Counter({
     name: 'infrasafe_alert_checks_total',
-    help: 'Проверок условий алертов, по типу и исходу (created|gate_denied|deduped|cooldown|error)',
+    help: 'Проверок условий алертов, по типу и исходу (created|gate_denied|deduped|cooldown|error|healthy|no_data|incomplete)',
     labelNames: ['type', 'outcome'],
     registers: [registry]
 });
