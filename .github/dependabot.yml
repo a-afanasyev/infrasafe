@@ -105,7 +105,9 @@ updates:
           - "*"
 
   - package-ecosystem: docker
-    directory: /
+    # [N-12] generator/Dockerfile закреплён digest-ом — без этого каталога
+    # Dependabot его не видит, и закреплённое застыло бы.
+    directories: ["/", "/generator"]
     schedule:
       interval: weekly
       day: monday

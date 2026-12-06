@@ -23,6 +23,9 @@ const FILES = [
     'Dockerfile.unified',
     'Dockerfile.dev',
     'Dockerfile.frontend.dev',
+    // Генератор тестовых данных собирался на плавающем node:20-alpine (EOL),
+    // потому что этого файла в списке не было.
+    'generator/Dockerfile',
     // services:/container: заданий CI — ни одна экосистема Dependabot их не
     // видит, поэтому digest здесь обязателен вдвойне.
     ...fs.readdirSync(path.join(ROOT, '.github/workflows'))
