@@ -51,9 +51,4 @@ describe('E2E: Alert Lifecycle', () => {
     const res = await authed(adminToken).get('/api/alerts/status');
     expect(res.status).toBe(200);
   });
-
-  test('GET /api/alerts/thresholds — get thresholds', async () => {
-    const res = await authed(adminToken).get('/api/alerts/thresholds');
-    expect(res.status).toBe(200);
-  });
 });

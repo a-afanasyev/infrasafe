@@ -353,37 +353,7 @@ router.post('/cache/invalidate', applyAdminRateLimit, isAdmin, analyticsControll
  */
 router.post('/circuit-breakers/reset', applyAdminRateLimit, isAdmin, analyticsController.resetCircuitBreakers);
 
-/**
- * @swagger
- * /api/analytics/thresholds:
- *   put:
- *     summary: Обновить пороги алертов
- *     tags: [System]
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               thresholds:
- *                 type: object
- *                 properties:
- *                   transformer_overload:
- *                     type: number
- *                   transformer_critical:
- *                     type: number
- *                   water_pressure_low:
- *                     type: number
- *                   water_pressure_critical:
- *                     type: number
- *     responses:
- *       200:
- *         description: Пороги обновлены
- */
-router.put('/thresholds', applyAdminRateLimit, isAdmin, analyticsController.updateThresholds);
+// [N-15] PUT /thresholds удалён: писал пороги в память процесса (см. alertRoutes).
 
 // [AUD-039] The transformer CRUD endpoints (POST/PUT/DELETE /analytics/transformers)
 // were removed — they wrote the legacy power_transformers table and duplicated the

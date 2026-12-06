@@ -406,15 +406,6 @@ class AnalyticsService {
 
         logger.info('Все Circuit Breaker\'ы сброшены');
     }
-
-    // Обновление порогов для алертов
-    updateThresholds(newThresholds) {
-        this.thresholds = { ...this.thresholds, ...newThresholds };
-        logger.info('Пороги алертов обновлены:', this.thresholds);
-
-        // Инвалидируем связанные кэши
-        this.invalidateTransformerCaches();
-    }
 }
 
 // Экспортируем синглтон

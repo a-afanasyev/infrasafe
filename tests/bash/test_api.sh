@@ -1015,14 +1015,6 @@ test_endpoint "POST" "/api/analytics/refresh" "" "true" "Обновление а
 test_endpoint "POST" "/api/analytics/cache/invalidate" "" "true" "Очистка кеша аналитики"
 test_endpoint "POST" "/api/analytics/circuit-breakers/reset" "" "true" "Сброс автоматических выключателей"
 
-# Управление порогами
-THRESHOLDS_DATA='{
-    "overload_threshold": 0.85,
-    "critical_threshold": 0.95,
-    "warning_threshold": 0.75
-}'
-test_endpoint "PUT" "/api/analytics/thresholds" "$THRESHOLDS_DATA" "true" "Обновление пороговых значений"
-
 # CRUD операции с трансформаторами через аналитику
 ANALYTICS_TRANSFORMER_DATA='{
     "name": "TR-ANALYTICS-001",
@@ -1067,12 +1059,6 @@ test_endpoint "POST" "/api/water-suppliers" "$INVALID_WATER_SUPPLIER_DATA" "true
 # Ошибки аналитики
 test_endpoint "GET" "/api/analytics/transformers/99999/load" "" "false" "Загрузка несуществующего трансформатора (должна быть ошибка)"
 test_endpoint "GET" "/api/analytics/transformers/search?latitude=200&longitude=300" "" "false" "Поиск с невалидными координатами (должна быть ошибка)"
-
-INVALID_THRESHOLDS_DATA='{
-    "overload_threshold": 1.5,
-    "critical_threshold": -0.5
-}'
-test_endpoint "PUT" "/api/analytics/thresholds" "$INVALID_THRESHOLDS_DATA" "true" "Обновление с невалидными порогами (должна быть ошибка)"
 
 # Ошибки новых админских CRUD операций
 echo -e "${CYAN}⚠️  Ошибки новых админских CRUD операций${NC}"

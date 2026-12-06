@@ -464,74 +464,7 @@ router.get('/suppressions', applyCrudRateLimit, isAdmin, alertController.listSup
  */
 router.delete('/suppressions/:id', applyCrudRateLimit, isAdmin, validateIntParam('id'), alertController.clearSuppression);
 
-// === НАСТРОЙКИ АЛЕРТОВ ===
-
-/**
- * @swagger
- * /api/alerts/thresholds:
- *   get:
- *     summary: Получить пороги алертов
- *     tags: [Alerts]
- *     responses:
- *       200:
- *         description: Текущие пороги алертов
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 data:
- *                   type: object
- *                   properties:
- *                     transformer_overload:
- *                       type: number
- *                     transformer_critical:
- *                       type: number
- *                     water_pressure_low:
- *                       type: number
- *                     water_pressure_critical:
- *                       type: number
- *                     heating_temp_delta_low:
- *                       type: number
- *                     heating_temp_delta_critical:
- *                       type: number
- *   put:
- *     summary: Обновить пороги алертов
- *     tags: [Alerts]
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               transformer_overload:
- *                 type: number
- *                 minimum: 0
- *               transformer_critical:
- *                 type: number
- *                 minimum: 0
- *               water_pressure_low:
- *                 type: number
- *                 minimum: 0
- *               water_pressure_critical:
- *                 type: number
- *                 minimum: 0
- *               heating_temp_delta_low:
- *                 type: number
- *                 minimum: 0
- *               heating_temp_delta_critical:
- *                 type: number
- *                 minimum: 0
- *     responses:
- *       200:
- *         description: Пороги успешно обновлены
- */
-router.get('/thresholds', applyAnalyticsRateLimit, alertController.getThresholds);
-router.put('/thresholds', isAdmin, applyAdminRateLimit, alertController.updateThresholds);
+// [N-15] GET/PUT /thresholds удалены: PUT писал пороги в память процесса мимо
+// журнала правил и терял их при рестарте. Пороги — src/config/thresholds.js.
 
 module.exports = router;

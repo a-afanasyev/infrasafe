@@ -262,13 +262,6 @@ if [ ! -z "$JWT_TOKEN" ] && [ "$JWT_TOKEN" != "null" ]; then
     test_protected_endpoint "POST" "/api/analytics/cache/invalidate" "" "Очистка кеша аналитики"
     test_protected_endpoint "POST" "/api/analytics/circuit-breakers/reset" "" "Сброс автоматических выключателей"
 
-    THRESHOLDS_DATA='{
-        "overload_threshold": 0.85,
-        "critical_threshold": 0.95,
-        "warning_threshold": 0.75
-    }'
-    test_protected_endpoint "PUT" "/api/analytics/thresholds" "$THRESHOLDS_DATA" "Обновление пороговых значений"
-
     ANALYTICS_TRANSFORMER_DATA='{
         "name": "JWT-TR-ANALYTICS-001",
         "power_kva": 1000,

@@ -81,7 +81,6 @@ class InfrastructureAlertService {
         this._resolveVerifyingSlots = new Semaphore(RESOLVE_VERIFYING_CONCURRENCY);
 
         // Phase 4.2 (KISS-008): thresholds come from the shared config module.
-        // Local copy kept for updateThresholds() compatibility (runtime overrides).
         this.thresholds = {
             transformer_overload: sharedThresholds.transformer.overload,
             transformer_critical: sharedThresholds.transformer.critical,
@@ -1720,17 +1719,6 @@ class InfrastructureAlertService {
             statistics: result.rows,
             active_alerts_count: this._activeCount()
         };
-    }
-
-    // Обновление порогов алертов
-    updateThresholds(newThresholds) {
-        this.thresholds = { ...this.thresholds, ...newThresholds };
-        logger.info('Обновлены пороги алертов:', newThresholds);
-    }
-
-    // Получение текущих порогов
-    getThresholds() {
-        return { ...this.thresholds };
     }
 
     // Статус сервиса алертов

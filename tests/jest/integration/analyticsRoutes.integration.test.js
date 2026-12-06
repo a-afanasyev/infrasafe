@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * [DE-7] Тринадцать эндпоинтов `/api/analytics/*` — в собранном роутере.
+ * [DE-7] Двенадцать эндпоинтов (было тринадцать; PUT /thresholds удалён — N-15) `/api/analytics/*` — в собранном роутере.
  *
  * Бэклог: «около трети публичной API-поверхности дёргают только bash-смоки:
  * `analyticsRoutes` — 13 эндпоинтов, фронт вызывает один». Юнит-тесты на
@@ -9,7 +9,7 @@
  * функции НАПРЯМУЮ. Всё, что лежит между маршрутом и функцией, ими не
  * проверяется вовсе:
  *
- *   - подключён ли `isAdmin` к четырём изменяющим эндпоинтам (его пропуск —
+ *   - подключён ли `isAdmin` к трём изменяющим эндпоинтам (его пропуск —
  *     это повышение привилегий, и юнит-тест контроллера останется зелёным);
  *   - действует ли default-deny на остальных;
  *   - подключён ли `validateIntParam` там, где в пути стоит `:transformerId`;
@@ -93,7 +93,6 @@ jest.mock('../../../src/services/analyticsService', () => ({
     refreshTransformerAnalytics: stub('refreshTransformerAnalytics'),
     invalidateTransformerCaches: stub('invalidateTransformerCaches'),
     resetCircuitBreakers: stub('resetCircuitBreakers'),
-    updateThresholds: stub('updateThresholds'),
 }));
 
 jest.mock('../../../src/services/cacheService', () => ({
@@ -128,7 +127,7 @@ beforeAll(() => {
 
 beforeEach(() => { calls.length = 0; });
 
-// Полная поверхность роутера — тринадцать штук, как в бэклоге.
+// Полная поверхность роутера — двенадцать штук (в бэклоге 13, PUT /thresholds удалён — N-15).
 const READ_ENDPOINTS = [
     ['get', '/api/analytics/transformers'],
     ['get', '/api/analytics/transformers/7/load'],
@@ -145,7 +144,6 @@ const ADMIN_ENDPOINTS = [
     ['post', '/api/analytics/refresh'],
     ['post', '/api/analytics/cache/invalidate'],
     ['post', '/api/analytics/circuit-breakers/reset'],
-    ['put', '/api/analytics/thresholds'],
 ];
 
 const ALL = [...READ_ENDPOINTS, ...ADMIN_ENDPOINTS];
@@ -217,5 +215,19 @@ describe('[DE-7] :transformerId проверяется, а не уезжает �
         const res = await request(app).get(url).set('Authorization', adminAuth);
         expect([url, res.status]).not.toEqual([url, 400]);
         expect([url, calls.length > 0]).toEqual([url, true]);
+    });
+});
+
+describe('[N-15] пороги в памяти процесса удалены', () => {
+    // PUT писали пороги в память одной реплики мимо журнала правил и теряли их
+    // при рестарте; GET отдавал ту же копию. Источник порогов — config/thresholds.js.
+    test.each([
+        ['put', '/api/analytics/thresholds'],
+        ['put', '/api/alerts/thresholds'],
+        ['get', '/api/alerts/thresholds'],
+    ])('%s %s: админ → 404', async (method, url) => {
+        const res = await request(app)[method](url).set('Authorization', adminAuth)
+            .send({ transformer_overload: 90 });
+        expect([url, res.status]).toEqual([url, 404]);
     });
 });

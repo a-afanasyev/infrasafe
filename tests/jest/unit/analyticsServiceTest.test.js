@@ -382,21 +382,4 @@ describe('AnalyticsService', () => {
             expect(analyticsService.materializedViewBreaker.reset).toHaveBeenCalled();
         });
     });
-
-    describe('updateThresholds', () => {
-        test('merges new thresholds with existing ones', () => {
-            const originalOverload = analyticsService.thresholds.transformer_overload;
-
-            analyticsService.updateThresholds({ transformer_critical: 99 });
-
-            expect(analyticsService.thresholds.transformer_critical).toBe(99);
-            expect(analyticsService.thresholds.transformer_overload).toBe(originalOverload);
-        });
-
-        test('invalidates transformer caches', () => {
-            analyticsService.updateThresholds({ transformer_overload: 90 });
-
-            expect(cacheService.invalidatePattern).toHaveBeenCalledWith('transformer');
-        });
-    });
 });

@@ -113,8 +113,6 @@ jest.mock('../../../src/services/alertService', () => ({
     resolveAlert: jest.fn().mockResolvedValue({ alert_id: 1 }),
     getAlertStatistics: jest.fn().mockResolvedValue({ statistics: [] }),
     getSystemStatus: jest.fn().mockResolvedValue({}),
-    getThresholds: jest.fn().mockResolvedValue({}),
-    updateThresholds: jest.fn().mockResolvedValue({}),
     checkTransformerLoad: jest.fn().mockResolvedValue(null),
     checkAllTransformers: jest.fn().mockResolvedValue({ checked: 0, alerts_created: 0, alerts: [] }),
 }));

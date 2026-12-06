@@ -7,8 +7,6 @@ jest.mock('../../../src/services/alertService', () => {
         checkTransformerLoad: jest.fn(),
         checkAllTransformers: jest.fn(),
         getAlertStatistics: jest.fn(),
-        getThresholds: jest.fn(),
-        updateThresholds: jest.fn(),
         getStatus: jest.fn()
     };
     return instance;
@@ -385,106 +383,6 @@ describe('AlertController', () => {
             alertService.getAlertStatistics.mockRejectedValue(error);
 
             await AlertController.getAlertStatistics(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-        });
-    });
-
-    describe('getThresholds', () => {
-        test('returns current thresholds', async () => {
-            const mockThresholds = {
-                transformer_overload: 85,
-                transformer_critical: 95
-            };
-            alertService.getThresholds.mockReturnValue(mockThresholds);
-
-            await AlertController.getThresholds(req, res, next);
-
-            expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    success: true,
-                    data: mockThresholds
-                })
-            );
-        });
-
-        test('delegates to next(error) on error', async () => {
-            const error = new Error('fail');
-            alertService.getThresholds.mockImplementation(() => {
-                throw error;
-            });
-
-            await AlertController.getThresholds(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-        });
-    });
-
-    describe('updateThresholds', () => {
-        test('updates thresholds with valid data', async () => {
-            req.body = { transformer_overload: 90 };
-            alertService.getThresholds.mockReturnValue({
-                transformer_overload: 90,
-                transformer_critical: 95
-            });
-
-            await AlertController.updateThresholds(req, res, next);
-
-            expect(alertService.updateThresholds).toHaveBeenCalledWith({ transformer_overload: 90 });
-            expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    success: true,
-                    message: expect.stringContaining('обновлены')
-                })
-            );
-        });
-
-        test('returns 400 for invalid keys', async () => {
-            req.body = { invalid_key: 50 };
-
-            await AlertController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    success: false,
-                    error: expect.objectContaining({ message: expect.stringContaining('invalid_key'), status: 400 })
-                })
-            );
-        });
-
-        test('returns 400 for non-numeric values', async () => {
-            req.body = { transformer_overload: 'not-a-number' };
-
-            await AlertController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('returns 400 for negative values', async () => {
-            req.body = { transformer_overload: -5 };
-
-            await AlertController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('returns 400 for zero values', async () => {
-            req.body = { transformer_overload: 0 };
-
-            await AlertController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('delegates to next(error) on error', async () => {
-            req.body = { transformer_overload: 90 };
-            const error = new Error('fail');
-            alertService.updateThresholds.mockImplementation(() => {
-                throw error;
-            });
-
-            await AlertController.updateThresholds(req, res, next);
 
             expect(next).toHaveBeenCalledWith(error);
         });
