@@ -1,4 +1,4 @@
--- Migration 050 — одноразовый ключ подключения 2FA (S-AUTH-6)
+-- Migration 051 — одноразовый ключ подключения 2FA (S-AUTH-6)
 --
 -- Что было не так
 -- ---------------
@@ -26,6 +26,6 @@ ALTER TABLE users
     ADD COLUMN IF NOT EXISTS totp_enrollment_expires_at TIMESTAMPTZ;
 
 COMMENT ON COLUMN users.totp_enrollment_token_hash IS
-    'Миграция 050 (S-AUTH-6): SHA-256 (hex) одноразового ключа подключения 2FA, выданного CLI. Без него setup-2fa/confirm-2fa отказывают. Гасится при включении 2FA.';
+    'Миграция 051 (S-AUTH-6): SHA-256 (hex) одноразового ключа подключения 2FA, выданного CLI. Без него setup-2fa/confirm-2fa отказывают. Гасится при включении 2FA.';
 COMMENT ON COLUMN users.totp_enrollment_expires_at IS
-    'Миграция 050 (S-AUTH-6): срок действия ключа подключения 2FA (по умолчанию 24 ч от выдачи).';
+    'Миграция 051 (S-AUTH-6): срок действия ключа подключения 2FA (по умолчанию 24 ч от выдачи).';

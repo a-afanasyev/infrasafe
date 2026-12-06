@@ -66,7 +66,7 @@ beforeAll(async () => {
     for (const ddl of TOTP_COLUMNS) await db.query(ddl);
     await db.query(repoFile('database/migrations/043_sessions_revoked_at.sql'));
     await db.query(repoFile('database/init/05_account_lockout.sql'));
-    await db.query(repoFile('database/migrations/050_totp_enrollment_token.sql'));
+    await db.query(repoFile('database/migrations/051_totp_enrollment_token.sql'));
 }, 30000);
 
 afterAll(async () => {
