@@ -22,6 +22,13 @@ on:
       - 'scripts/lib/**'
       - 'tests/migrate/**'
       - '.github/workflows/migrate-test.yml'
+      # [N-02] fresh-bootstrap check: prod compose initdb, schema reference, backup scripts
+      - 'docker-compose.unified.yml'
+      - 'docker-compose.profk.yml'
+      - 'database/schema-reference.txt'
+      - 'scripts/schema-fingerprint.sh'
+      - 'database/backup-cron.sh'
+      - 'backup-database.sh'
   pull_request:
     branches: [main]
     paths:
@@ -31,6 +38,13 @@ on:
       - 'scripts/lib/**'
       - 'tests/migrate/**'
       - '.github/workflows/migrate-test.yml'
+      # [N-02] fresh-bootstrap check: prod compose initdb, schema reference, backup scripts
+      - 'docker-compose.unified.yml'
+      - 'docker-compose.profk.yml'
+      - 'database/schema-reference.txt'
+      - 'scripts/schema-fingerprint.sh'
+      - 'database/backup-cron.sh'
+      - 'backup-database.sh'
   workflow_dispatch: {}
 
 # [EN-8] Обвязка поднимает эфемерный postgres в Docker — два параллельных
@@ -69,3 +83,10 @@ jobs:
       # ubuntu-latest, which the harness uses for the throwaway postgres.
       - name: Run migration-runner e2e harness
         run: npm run migrate:test
+      # [N-02 / Q-30] The production compose's postgres on an empty volume
+      # (unified initdb + `migrate up`) must match database/schema-reference.txt
+      # exactly — a new migration has to update the reference. Then a backup with
+      # database/backup-cron.sh is restored into a second fresh database and
+      # compared (schema fingerprint, row-level table checksums, migrate status).
+      - name: Fresh bootstrap — schema reference + backup/restore rehearsal
+        run: npm run migrate:fresh-check

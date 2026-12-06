@@ -7,17 +7,19 @@
 //     (the value the runner computes), so a fresh-bootstrapped DB + `up` correctly
 //     SKIPS them instead of re-applying;
 //   * the declared set is EXACTLY 003-017 (16 files, both 012s) — no more, no less;
-//   * database.sql (the unified path) carries NO manifest, so fresh-unified
-//     fail-closes by design.
+//   * [N-02] the prod compose bootstraps a fresh volume from these same
+//     database/init files (not the removed legacy database.sql), demo seed
+//     excluded — so fresh-unified + `up` reaches the same schema as dev/CI.
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const { checksum } = require('../../../scripts/lib/migrate-discover');
 
 const ROOT = path.resolve(__dirname, '../../../');
 const INIT_MANIFEST = path.join(ROOT, 'database/init/99_schema_migrations_baseline.sql');
 const MIGRATIONS_DIR = path.join(ROOT, 'database/migrations');
-const DATABASE_SQL = path.join(ROOT, 'database.sql');
+const INIT_DIR = path.join(ROOT, 'database/init');
 
 // The migrations init files 01-09 bake (003-017, both 012s).
 const EXPECTED_INIT_SET = [
@@ -77,15 +79,25 @@ describe('fresh-bootstrap self-declare manifest', () => {
     });
 });
 
-describe('database.sql unified bootstrap', () => {
-    const dbSql = fs.readFileSync(DATABASE_SQL, 'utf8');
+describe('[N-02] prod compose bootstraps a fresh volume from database/init', () => {
+    const composeOf = (f) => yaml.load(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+    const initdbMounts = (svc) => (svc?.volumes || [])
+        .filter((v) => typeof v === 'string' && v.includes('/docker-entrypoint-initdb.d'));
 
-    test('does NOT create the runner tables (fresh-unified fail-closes by design)', () => {
-        expect(dbSql).not.toMatch(/CREATE TABLE[^;]*schema_migrations/i);
-        expect(dbSql).not.toMatch(/CREATE TABLE[^;]*migrate_lock/i);
+    test('unified mounts every init file except the demo seed, read-only, under its own name', () => {
+        const expected = fs.readdirSync(INIT_DIR)
+            .filter((f) => f.endsWith('.sql') && f !== '02_seed_data.sql')
+            .sort()
+            .map((f) => `./database/init/${f}:/docker-entrypoint-initdb.d/${f}:ro`);
+        expect(expected.length).toBeGreaterThan(0);
+        expect(initdbMounts(composeOf('docker-compose.unified.yml').services.postgres)).toEqual(expected);
     });
 
-    test('does NOT self-declare any migrations', () => {
-        expect(dbSql).not.toMatch(/INSERT INTO schema_migrations/i);
+    test('the legacy manifest-less snapshot database.sql is gone', () => {
+        expect(fs.existsSync(path.join(ROOT, 'database.sql'))).toBe(false);
+    });
+
+    test('the profk overlay no longer swaps the initdb (it would run the schema twice)', () => {
+        expect(initdbMounts(composeOf('docker-compose.profk.yml').services.postgres)).toEqual([]);
     });
 });

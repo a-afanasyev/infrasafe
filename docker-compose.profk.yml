@@ -1,13 +1,12 @@
 # docker-compose.profk.yml — profk.uz prod-from-scratch override.
 # Layer:  docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml ...
+#
+# [N-02] Своего postgres у оверлея больше нет: базовый compose сам поднимает
+# чистый том из database/init (прежде здесь подменялся legacy database.sql
+# склейкой .deploy/profk-initdb.sql). Схема на выходе та же — сверено
+# отпечатком (scripts/schema-fingerprint.sh); склейка вдобавок несла
+# демо-данные 02_seed_data.sql, базовый набор их не грузит.
 services:
-  postgres:
-    # Fresh DB: replace legacy database.sql with the concatenated canonical init
-    # (database/init 01-09 bake migrations 003-017; 99 self-declares them). Single
-    # file = same target as base → replaces source. migrate up applies 018+.
-    volumes:
-      - ./.deploy/profk-initdb.sql:/docker-entrypoint-initdb.d/database.sql:ro
-
   nginx:
     # profk.uz edge: staging-style override — point command + healthcheck at the
     # profk config fork and mount the host certbot tree.

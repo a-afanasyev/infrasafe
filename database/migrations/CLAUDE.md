@@ -34,9 +34,11 @@ row-mutex `migrate_lock`. **`scripts/migrate.sh`** запускается с х�
 ненулевой код).
 
 **Чистый bootstrap:** `database/init/99_schema_migrations_baseline.sql`
-самодекларирует 003-017 (их запекают init 01-09), `up` доделывает 018+.
-Единый `database.sql` намеренно НЕ несёт манифеста (неполный legacy-снимок) →
-fresh-unified закрывается по fail-close by design.
+самодекларирует 003-017 (их запекают init 01-09), `up` доделывает 018+. С N-02
+боевой `docker-compose.unified.yml` поднимает чистый том из этих же файлов (без
+демо-сида 02); legacy `database.sql` удалён. Итог зафиксирован эталоном
+`database/schema-reference.txt` — новая миграция обязана его обновить
+(`bash tests/migrate/fresh-bootstrap-check.sh --update`), иначе CI упадёт.
 
 **Выкатка:** зашита в `update-production.sh`, `MIGRATE_WIRING_ENABLED=true`.
 Порядок: fetch → guard `merge-base --is-ancestor` → deploy-guard на изменения
