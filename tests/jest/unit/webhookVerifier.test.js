@@ -141,4 +141,43 @@ describe('UKWebhookVerifier.verifyWebhookSignature', () => {
 
         await expect(freshVerifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
     });
+
+    // [ревью #363] При noeviction переполненный Redis отвечает OOM даже на
+    // SET NX существующего ключа; прежний catch уходил в Map процесса, которая
+    // подписей, принятых через Redis, не видела. Для вебхуков УК сбой Redis —
+    // отказ (УК повторит), а подпись пишется и в Map, проверяемую первой.
+    describe('dedup не открывается при сбое Redis', () => {
+        const body = '{"event":"ping"}';
+        let redisClient, set;
+
+        beforeEach(() => {
+            redisClient = require('../../../src/utils/redisClient');
+            set = jest.fn().mockResolvedValue('OK');
+            redisClient.getClient.mockReturnValue({ set });
+            redisClient.isReady.mockReturnValue(true);
+        });
+
+        test('Redis настроен, но SET NX падает — вебхук отклоняется (fail-closed)', async () => {
+            set.mockRejectedValue(new Error('OOM command not allowed when used memory > maxmemory'));
+            const header = sign(Math.floor(Date.now() / 1000), body);
+
+            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
+        });
+
+        test('отклонённый из-за сбоя вебхук принимается при повторе, когда Redis ожил', async () => {
+            const header = sign(Math.floor(Date.now() / 1000), body);
+            set.mockRejectedValueOnce(new Error('OOM'));
+
+            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
+            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(true);
+        });
+
+        test('подпись, принятая через Redis, после сбоя Redis повторно не проходит', async () => {
+            const header = sign(Math.floor(Date.now() / 1000), body);
+
+            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(true);
+            set.mockResolvedValue('OK'); // даже если Redis «забыл» ключ
+            await expect(verifier.verifyWebhookSignature(body, header)).resolves.toBe(false);
+        });
+    });
 });

@@ -41,8 +41,8 @@ const SEEN_SIGNATURE_MAX_ENTRIES = 10000;
 const DEDUP_KEY_PREFIX = 'telemetryhmac:nonce:';
 const HEADER_NAME = 'x-telemetry-signature';
 
-// sigHash -> expireAt(ms). Single-replica fallback when Redis is unavailable
-// — mirrors webhookVerifier's dedup map exactly.
+// sigHash -> expireAt(ms). Process-local dedup, written on every accepted
+// signature (with or without Redis) — mirrors webhookVerifier's dedup map.
 const seenSignatures = new Map();
 
 /**
@@ -105,11 +105,23 @@ async function verifyTelemetrySignature(secret, rawBody, headerValue) {
     if (sigBuf.length !== expBuf.length) return false;
     if (!crypto.timingSafeEqual(sigBuf, expBuf)) return false;
 
-    // Replay/nonce dedup — Redis-backed (multi-replica safe) with an
-    // in-memory fallback, identical pattern to webhookVerifier.
+    // Replay/nonce dedup: Map процесса + Redis (multi-replica safe).
+    // [ревью #363] Подпись пишется в Map ВСЕГДА и Map проверяется первой.
+    // Раньше Map была только запасным путём: при noeviction переполненный
+    // Redis отвечает OOM даже на SET NX уже существующего ключа, catch уходил
+    // в Map, которая подписей, принятых через Redis, не видела, — реплей
+    // проходил. Запись в Map стоит ДО await, поэтому и параллельный дубль в
+    // этом процессе её увидит.
     const nowMs = Date.now();
     // [A-12] Ключ — от КАНОНИЧЕСКОЙ подписи, а не от исходной строки заголовка.
     const sigHash = crypto.createHash('sha256').update(canonical).digest('hex');
+
+    const prevExpireAt = seenSignatures.get(sigHash);
+    if (prevExpireAt !== undefined && prevExpireAt > nowMs) {
+        logger.warn(`telemetryHmac: replay attempt detected (memory) for signature ${sigHash.slice(0, 16)}...`);
+        return false;
+    }
+    rememberSignature(sigHash, nowMs);
 
     const client = redisClient.getClient();
     if (client && redisClient.isReady()) {
@@ -125,18 +137,15 @@ async function verifyTelemetrySignature(secret, rawBody, headerValue) {
                 logger.warn(`telemetryHmac: replay attempt detected (Redis) for signature ${sigHash.slice(0, 16)}...`);
                 return false;
             }
-            return true;
         } catch (err) {
-            logger.warn(`telemetryHmac: Redis dedup failed, using memory fallback: ${err.message}`);
+            // Телеметрия при сбое Redis принимается: дедуп остаётся в пределах процесса.
+            logger.warn(`telemetryHmac: Redis dedup failed, process-local dedup only: ${err.message}`);
         }
     }
+    return true;
+}
 
-    const prevExpireAt = seenSignatures.get(sigHash);
-    if (prevExpireAt !== undefined && prevExpireAt > nowMs) {
-        logger.warn(`telemetryHmac: replay attempt detected (memory) for signature ${sigHash.slice(0, 16)}...`);
-        return false;
-    }
-
+function rememberSignature(sigHash, nowMs) {
     if (seenSignatures.size >= SEEN_SIGNATURE_MAX_ENTRIES) {
         for (const [k, v] of seenSignatures) {
             if (v <= nowMs) seenSignatures.delete(k);
@@ -146,9 +155,7 @@ async function verifyTelemetrySignature(secret, rawBody, headerValue) {
             if (oldestKey !== undefined) seenSignatures.delete(oldestKey);
         }
     }
-
     seenSignatures.set(sigHash, nowMs + SEEN_SIGNATURE_TTL_MS);
-    return true;
 }
 
 /**
