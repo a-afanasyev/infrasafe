@@ -597,6 +597,38 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
         expect(outcomesFor()).toEqual(['healthy', 'healthy']);
     });
 
+    test('дом, для которого трансформатор только РЕЗЕРВНЫЙ, не входит ни в expected, ни в contributing', async () => {
+        const { tid } = await feeder('R22-backup', 400, 0);
+        const other = await db.query(
+            `INSERT INTO transformers (name, power_kva, voltage_kv) VALUES ('ТП-R22-основной', 500, 10) RETURNING transformer_id`);
+        const b = await db.query(
+            `INSERT INTO buildings (name, address, town, latitude, longitude, primary_transformer_id, backup_transformer_id)
+             VALUES ('R22-резерв', 'ул. Тестовая', 'Ташкент', 41.31, 69.24, $1, $2) RETURNING building_id`,
+            [other.rows[0].transformer_id, tid]);
+        const c = await db.query(
+            `INSERT INTO controllers (serial_number, building_id, status) VALUES ('R22-backup-c', $1, 'online') RETURNING controller_id`,
+            [b.rows[0].building_id]);
+        for (const ago of [3600, 90, 30]) await sample(c.rows[0].controller_id, ago, AMPS(400));
+
+        const load = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(load.expected_controllers).toBe(3);
+        expect(load.contributing_controllers).toBe(3);
+        expect(load.load_percent).toBeCloseTo(96, 5);
+    });
+
+    test('режим удержания: contributing — только контроллеры с парой сэмплов, expected — по истории', async () => {
+        const { tid, controllers } = await newFeeder('R22-hold', 500, 3);
+        await eachSample(controllers, 3600, 400);
+        await eachSample(controllers.slice(0, 2), 200, 400);
+        await eachSample(controllers.slice(0, 2), 100, 400);
+        await eachSample(controllers, 30, 400); // у третьего — одиночный сэмпл, пары нет
+
+        const held = await alertQueries.getTransformerLoadSince(tid, new Date(Date.now() - 960 * 1000), 60);
+        expect(held.expected_controllers).toBe(3);
+        expect(held.contributing_controllers).toBe(2);
+        expect(held.load_percent).toBeCloseTo(64, 5);
+    });
+
     test('ни одного сэмпла в окне — исход «no_data»', async () => {
         const { tid } = await feeder('R22-dead', 400, 3);
 
