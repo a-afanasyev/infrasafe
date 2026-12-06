@@ -31,7 +31,21 @@ const scalar = (chain) => chain.not().isArray().withMessage('ожидается 
 // `{"<script>…"}`, объект — как "[object Object]". Тип проверяется первым.
 const string = (chain, label) => chain.isString().withMessage(`Поле «${label}»: ожидается строка`).bail();
 
-const xssFree = (chain, label) => chain.custom((value) => {
+// [QA #369] Управляющие символы в тексте сохранялись: ESC/CR/U+2028 в имени
+// уходили в журнал, CSV-выгрузки и терминал оператора, NUL давал 500 из БД.
+// Однострочные поля не принимают ни одного (C0, DEL, C1, U+2028/2029).
+// Многострочные (описание, примечания — textarea в админке) принимают
+// перевод строки, возврат каретки и табуляцию: это обычная вёрстка текста,
+// остальное в форму не набрать — только подставить.
+// eslint-disable-next-line no-control-regex
+const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// eslint-disable-next-line no-control-regex
+const MULTI_LINE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/;
+
+const xssFree = (chain, label, { multiline = false } = {}) => chain.custom((value) => {
+    if (typeof value === 'string' && (multiline ? MULTI_LINE_CONTROL : SINGLE_LINE_CONTROL).test(value)) {
+        throw new Error(`Поле «${label}»: содержит управляющие символы`);
+    }
     if (!isXSSFree(value)) throw new Error(`Поле «${label}»: содержит недопустимые символы`);
     return true;
 });
@@ -58,9 +72,13 @@ const optionalNonEmptyText = (field, label) => [
         .trim().notEmpty().withMessage(`Поле «${label}»: не может быть пустым`).bail(), label),
 ];
 
-/** Необязательный текст без XSS-токенов. */
-const optionalText = (field, label) => [
-    xssFree(string(body(field).optional({ nullable: true }), label), label),
+/**
+ * Необязательный текст без XSS-токенов.
+ * `multiline` — для полей-textarea (описание, примечания): переводы строк и
+ * табуляция в них допустимы.
+ */
+const optionalText = (field, label, { multiline = false } = {}) => [
+    xssFree(string(body(field).optional({ nullable: true }), label), label, { multiline }),
 ];
 
 /**

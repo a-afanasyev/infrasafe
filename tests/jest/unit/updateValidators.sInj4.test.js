@@ -220,6 +220,43 @@ describe('[QA #369] поставщики воды: поля таблицы и р
     });
 });
 
+// Управляющие символы собираются из кодов: так их не съест ни редактор, ни diff.
+const ch = (code) => String.fromCharCode(code);
+
+describe('[QA #369] управляющие символы в текстовых полях', () => {
+    const tPut = (body) => request(buildApp('/api/transformers', '../../../src/routes/transformerRoutes'))
+        .put('/api/transformers/1').send(body);
+    const sPut = (body) => request(buildApp('/api/cold-water-sources', '../../../src/routes/waterSourceRoutes'))
+        .put('/api/cold-water-sources/CWS-1').send(body);
+
+    test.each([
+        ['ESC', 0x1b], ['LF', 0x0a], ['CR', 0x0d], ['TAB', 0x09], ['NUL', 0x00], ['DEL', 0x7f],
+        ['C1 CSI', 0x9b], ['U+2028', 0x2028], ['U+2029', 0x2029],
+    ])('однострочное поле (name, location): %s → 400', async (_label, code) => {
+        for (const field of ['name', 'location']) {
+            const res = await tPut({ [field]: `ТП${ch(code)}1` });
+            expect([field, res.status]).toEqual([field, 400]);
+            expect(fields(res)).toContain(field);
+        }
+    });
+
+    test('многострочное поле (notes): переводы строк и табуляция допустимы', async () => {
+        const res = await sPut({ notes: `строка 1${ch(0x0d)}${ch(0x0a)}строка 2${ch(0x0a)}${ch(0x09)}отступ` });
+        expect(res.status).toBe(200);
+    });
+
+    test.each([['ESC', 0x1b], ['NUL', 0x00], ['C1 CSI', 0x9b], ['U+2028', 0x2028]])(
+        'многострочное поле (notes): %s → 400', async (_label, code) => {
+            const res = await sPut({ notes: `a${ch(code)}b` });
+            expect(res.status).toBe(400);
+            expect(fields(res)).toContain('notes');
+        });
+
+    test('кириллица, кавычки-ёлочки, тире и № проходят', async () => {
+        expect((await tPut({ name: 'ТП «Восток-1» — №2' })).status).toBe(200);
+    });
+});
+
 describe('[QA #369] геометрия линий: main_path и branches', () => {
     const P = { lat: 41.31, lng: 69.24 };
     const routes = [

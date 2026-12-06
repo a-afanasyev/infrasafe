@@ -126,7 +126,7 @@ const validateLineBatchData = [
 ];
 
 const WATER_LINE_OPTIONAL_FIELDS = [
-    ...optionalText('description', 'Описание'),
+    ...optionalText('description', 'Описание', { multiline: true }),
     ...optionalNonNegativeNumber('diameter_mm', 'Диаметр'),
     ...optionalNonNegativeNumber('pressure_bar', 'Давление'),
     ...optionalText('material', 'Материал'),
@@ -169,7 +169,7 @@ const SOURCE_COMMON_FIELDS = [
     ...optionalDate('installation_date', 'Дата установки'),
     ...optionalEnum('status', 'Статус', SOURCE_STATUSES),
     ...optionalText('maintenance_contact', 'Контакт обслуживания'),
-    ...optionalText('notes', 'Примечания'),
+    ...optionalText('notes', 'Примечания', { multiline: true }),
 ];
 
 const COLD_WATER_SOURCE_FIELDS = [
