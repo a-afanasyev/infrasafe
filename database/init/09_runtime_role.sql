@@ -88,8 +88,9 @@ BEGIN
         -- NOTE: PostgreSQL itself still grants EXECUTE to PUBLIC on every new
         -- function, and the runtime role is a member of PUBLIC — so a new
         -- function IS callable by runtime unless its migration revokes PUBLIC.
-        -- For SECURITY DEFINER functions `scripts/migrate.sh up` enforces that
-        -- (R-24 post-condition). A default-privilege REVOKE from PUBLIC is not
+        -- For SECURITY DEFINER functions migration 049 and the CI check in
+        -- tests/migrate/fresh-bootstrap-check.sh enforce it (R-24). A
+        -- default-privilege REVOKE from PUBLIC is not
         -- used: where this role owns PostGIS, extension updates would create
         -- ST_* functions the runtime role cannot call.
     ELSE
