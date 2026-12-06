@@ -98,9 +98,22 @@ async function recordFailedAttempt(login, maxAttempts, lockoutMs, userId = null)
  * анонимный DoS), а `users` не трогается (парольный промах на учётную запись
  * целиком не влияет). Истёкшая блокировка, как и там, сбрасывает счёт на 1.
  *
+ * [R-11] Так же сбрасывает счёт незапертая строка, чьё окно (`first_attempt_at`)
+ * старше ATTEMPT_WINDOW_MS. Резервацию делает и успешный вход, поэтому
+ * `last_attempt_at` у ежедневно входящего владельца свеж всегда, и cleanup
+ * (сутки тишины) строку тормоза не удалял бы: редкие промахи с разных адресов
+ * копились бы бессрочно и через ~50 закрыли бы вход. Действующая блокировка
+ * окном не снимается.
+ *
  * @returns {Promise<{ failed_attempts: number, locked_until: Date | null }>}
  */
+const ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 async function reserveAttempt(login, maxAttempts, lockoutMs) {
+    // Счёт начинается заново: блокировка истекла или окно незапертой строки ушло.
+    const restart = `(account_lockout.locked_until <= NOW()
+        OR (account_lockout.locked_until IS NULL
+            AND account_lockout.first_attempt_at <= NOW() - ($4 || ' milliseconds')::interval))`;
     const { rows } = await db.query(
         `
         INSERT INTO account_lockout (login, failed_attempts, first_attempt_at, last_attempt_at, locked_until)
@@ -108,24 +121,24 @@ async function reserveAttempt(login, maxAttempts, lockoutMs) {
                 CASE WHEN 1 >= $2 THEN NOW() + ($3 || ' milliseconds')::interval END)
         ON CONFLICT (login) DO UPDATE SET
             failed_attempts = CASE
-                WHEN account_lockout.locked_until <= NOW() THEN 1
+                WHEN ${restart} THEN 1
                 ELSE account_lockout.failed_attempts + 1
             END,
             first_attempt_at = CASE
-                WHEN account_lockout.locked_until <= NOW() THEN NOW()
+                WHEN ${restart} THEN NOW()
                 ELSE account_lockout.first_attempt_at
             END,
             last_attempt_at = NOW(),
             locked_until = CASE
                 WHEN account_lockout.locked_until > NOW() THEN account_lockout.locked_until
-                WHEN (CASE WHEN account_lockout.locked_until <= NOW() THEN 1
+                WHEN (CASE WHEN ${restart} THEN 1
                            ELSE account_lockout.failed_attempts + 1 END) >= $2
                 THEN NOW() + ($3 || ' milliseconds')::interval
                 ELSE NULL
             END
         RETURNING failed_attempts, locked_until
         `,
-        [login, maxAttempts, String(lockoutMs)]
+        [login, maxAttempts, String(lockoutMs), String(ATTEMPT_WINDOW_MS)]
     );
     return rows[0];
 }

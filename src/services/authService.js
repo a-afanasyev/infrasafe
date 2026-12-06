@@ -274,8 +274,8 @@ class AuthService {
             // иначе распределённый перебор получал бы свежие 50 попыток после
             // каждого входа владельца. Из тормоза возвращается только
             // резервация самого этого входа (он не промах); накопленные
-            // промахи уходят по времени — с истечением блокировки или
-            // cleanup'ом после суток тишины.
+            // промахи уходят по времени — окно счёта 24 ч (AccountLockout.
+            // reserveAttempt) или истечение блокировки.
             await this.clearFailedAttempts(sourceKey);
             await AccountLockout.releaseAttempt(brakeKey, ACCOUNT_BRAKE_MAX_ATTEMPTS);
 
