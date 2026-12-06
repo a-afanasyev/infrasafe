@@ -64,4 +64,12 @@ describe('[N-12] внешние образы закреплены digest-ом', 
         expect(cfg).toMatch(/package-ecosystem:\s*docker-compose/);
         expect(cfg).toMatch(/package-ecosystem:\s*docker\b/);
     });
+
+    // [N-50] Нечётные мажоры node не становятся LTS. Блок docker-compose этого
+    // отклонения не имел и предложил node 25 для стенда миграций (PR #310).
+    test.each(['docker', 'docker-compose'])('Dependabot %s: нечётные мажоры node отклоняются', (eco) => {
+        const cfg = fs.readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8');
+        const block = cfg.split(/\n\s*- package-ecosystem:\s*/).find((b) => new RegExp(`^${eco}\\s*\\n`).test(b));
+        expect(block).toMatch(/- dependency-name: node\s*\n\s*versions: \[">= 23, < 24", ">= 25, < 26", ">= 27, < 28"\]/);
+    });
 });
