@@ -42,6 +42,10 @@ const PRODUCTION_REQUIRED_VARS = [
     // Как и остальные повышения из PR-6: значение обязано СТОЯТЬ на хосте до
     // выката этого кода, иначе старт превращается в краш-петлю.
     'REDIS_URL',
+    // [S-AUTH-11] Bearer скрейпа /internal/metrics. Без него эндпоинт отвечает
+    // 503 и метрики молча пропадают из мониторинга. Тоже должен стоять на
+    // хосте до выкатки.
+    'INTERNAL_METRICS_TOKEN',
 ];
 
 // [SEC-12] NODE_ENV gates the security posture (Helmet CSP, Swagger exposure).
@@ -129,9 +133,11 @@ function validateEnv() {
         const secretVars = [
             // Always required in production (PRODUCTION_REQUIRED_VARS above):
             // JWT_SECRET, JWT_REFRESH_SECRET, JWT_2FA_SECRET, TOTP_ENCRYPTION_KEY,
-            // INFRASAFE_WEBHOOK_SECRET, TELEMETRY_HMAC_SECRET, UK_INVENTORY_TOKEN.
+            // INFRASAFE_WEBHOOK_SECRET, TELEMETRY_HMAC_SECRET, UK_INVENTORY_TOKEN,
+            // INTERNAL_METRICS_TOKEN.
             'JWT_SECRET', 'JWT_REFRESH_SECRET', 'JWT_2FA_SECRET', 'TOTP_ENCRYPTION_KEY',
             'INFRASAFE_WEBHOOK_SECRET', 'TELEMETRY_HMAC_SECRET', 'UK_INVENTORY_TOKEN',
+            'INTERNAL_METRICS_TOKEN',
             // UK_WEBHOOK_SECRET (outbound sender) remains optional — only
             // required when UK_USE_WEBHOOK_SENDER=true (checked separately
             // below) — but length-checked here whenever it's set.

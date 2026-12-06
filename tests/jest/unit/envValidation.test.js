@@ -42,6 +42,8 @@ function setValidProdEnv() {
     // кэш и дедуп вебхуков, и их тихая деградация в per-process Map опаснее
     // явного отказа старта.
     process.env.REDIS_URL = 'redis://redis:6379/0';
+    // [S-AUTH-11] Bearer скрейпа /internal/metrics — обязателен на проде.
+    process.env.INTERNAL_METRICS_TOKEN = 'internal-metrics-token-0123456789ab';
 }
 
 describe('validateEnv — NODE_ENV assertion (SEC-12)', () => {
@@ -254,6 +256,29 @@ describe('validateEnv — PR-6 UK_INVENTORY_TOKEN hard requirement (H-4 enforce)
         setValidProdEnv();
         process.env.UK_INVENTORY_TOKEN = 'too-short';
         expect(() => validateEnv()).toThrow(/Weak secrets/);
+    });
+});
+
+// [S-AUTH-11] Без INTERNAL_METRICS_TOKEN /internal/metrics отвечает 503 —
+// скрейп молча пропадает. Теперь это отказ старта, как у прочих секретов.
+describe('validateEnv — INTERNAL_METRICS_TOKEN required in production (S-AUTH-11)', () => {
+    const ORIGINAL_ENV = { ...process.env };
+
+    afterEach(() => {
+        process.env = { ...ORIGINAL_ENV };
+        jest.clearAllMocks();
+    });
+
+    it('throws in production when INTERNAL_METRICS_TOKEN is missing', () => {
+        setValidProdEnv();
+        delete process.env.INTERNAL_METRICS_TOKEN;
+        expect(() => validateEnv()).toThrow(/INTERNAL_METRICS_TOKEN/);
+    });
+
+    it('throws when INTERNAL_METRICS_TOKEN is shorter than 32 chars', () => {
+        setValidProdEnv();
+        process.env.INTERNAL_METRICS_TOKEN = 'too-short';
+        expect(() => validateEnv()).toThrow(/Weak secrets.*INTERNAL_METRICS_TOKEN/);
     });
 });
 

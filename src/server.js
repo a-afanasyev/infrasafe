@@ -91,10 +91,16 @@ app.use(cors({
     origin: getAllowedOrigins(),
     credentials: true
 })); // CORS
-app.use(express.json({
+const jsonParser = express.json({
     limit: '1mb',
     verify: (req, res, buf) => { req.rawBody = buf.toString(); }
-})); // Парсинг JSON (rawBody preserved for HMAC webhook verification)
+}); // Парсинг JSON (rawBody preserved for HMAC webhook verification)
+// [S-AUTH-11] /api/csp-report разбирает тело сам с лимитом 16 КБ. Глобальный
+// парсер, стоящий раньше, разбирал его первым (1 МБ) — и локальный лимит не
+// действовал. Шаблон — как сопоставляет express: без учёта регистра и с
+// необязательным «/» на конце.
+const CSP_REPORT_PATH_RE = /^\/api\/csp-report\/?$/i;
+app.use((req, res, next) => (CSP_REPORT_PATH_RE.test(req.path) ? next() : jsonParser(req, res, next)));
 // [P1-2] cookie-parser populates req.cookies — auth middleware reads
 // access_token / refresh_token from HttpOnly cookies as a fallback to
 // the Authorization header / req.body.refreshToken paths.
