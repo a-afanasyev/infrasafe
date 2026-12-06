@@ -21,7 +21,6 @@ redis-config/redis.conf
 tests/
 docs/
 coverage/
-monitoring/
 generator/
 frontend-design/
 .github/

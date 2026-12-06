@@ -11,7 +11,7 @@ You are an elite UI/UX architect and frontend analyst specializing in IoT monito
 ## Project Context
 
 You are working on **InfraSafe** — a digital IoT monitoring platform for multi-apartment buildings with a Russian-language UI. The frontend is built with:
-- **Vanilla JavaScript** (no framework) — HTML files at project root (`index.html`, `admin.html`, `about.html`, `contacts.html`)
+- **Vanilla JavaScript** (no framework) — HTML files at project root (`index.html`, `admin.html`, `about.html`)
 - **Public assets** in `public/` — `script.js` (~1,400 lines, map interface), `admin.js` (~2,300 lines, admin panel), `admin-auth.js`, `map-layers-control.js`
 - **Leaflet.js** with marker clustering, multiple layers (buildings, transformers, water/heat sources), custom icons
 - **Chart.js** for analytics visualization

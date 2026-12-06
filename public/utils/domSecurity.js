@@ -49,55 +49,6 @@ function setSecureHTML(element, html, options = {}) {
 }
 
 /**
- * Безопасное отображение сообщения об ошибке
- * @param {HTMLElement} container - Контейнер для ошибки
- * @param {string} message - Сообщение об ошибке
- * @param {string} className - CSS класс для стилизации (по умолчанию 'error-message')
- */
-function showSecureErrorMessage(container, message, className = 'error-message') {
-    if (!container) return;
-    
-    // Очищаем контейнер
-    container.innerHTML = '';
-    
-    // Создаем безопасный элемент для ошибки
-    const errorDiv = document.createElement('div');
-    errorDiv.className = className;
-    setSecureText(errorDiv, message);
-    
-    container.appendChild(errorDiv);
-}
-
-/**
- * Безопасное отображение сообщения об успехе
- * @param {HTMLElement} container - Контейнер для сообщения
- * @param {string} message - Сообщение об успехе  
- * @param {string} className - CSS класс для стилизации (по умолчанию 'success-message')
- */
-function showSecureSuccessMessage(container, message, className = 'success-message') {
-    if (!container) return;
-    
-    // Очищаем контейнер
-    container.innerHTML = '';
-    
-    // Создаем безопасный элемент для успеха
-    const successDiv = document.createElement('div');
-    successDiv.className = className;
-    setSecureText(successDiv, message);
-    
-    container.appendChild(successDiv);
-}
-
-/**
- * Безопасная очистка контейнера
- * @param {HTMLElement} container - Контейнер для очистки
- */
-function clearContainer(container) {
-    if (!container) return;
-    container.innerHTML = '';
-}
-
-/**
  * Экранирование HTML символов для безопасного отображения
  * @param {string} text - Текст для экранирования
  * @returns {string} - Экранированный текст
@@ -166,9 +117,6 @@ function formatPopupValue(value, suffix = '', defaultValue = 'Нет данны�
 const DOMSecurity = {
     setSecureText,
     setSecureHTML,
-    showSecureErrorMessage,
-    showSecureSuccessMessage,
-    clearContainer,
     escapeHTML,
     sanitizePopupContent,
     formatPopupValue

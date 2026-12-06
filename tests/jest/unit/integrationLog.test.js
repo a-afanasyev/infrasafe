@@ -177,18 +177,6 @@ describe('IntegrationLog Model', () => {
         });
     });
 
-    describe('incrementRetry', () => {
-        test('SQL contains retry_count + 1', async () => {
-            const updatedRow = { ...mockRow, retry_count: 1 };
-            db.query.mockResolvedValue({ rows: [updatedRow] });
-
-            const result = await IntegrationLog.incrementRetry(1);
-
-            expect(result).toEqual(updatedRow);
-            expect(db.query.mock.calls[0][0]).toContain('retry_count + 1');
-        });
-    });
-
     describe('findAll', () => {
         test('returns paginated results with defaults (limit 20, offset 0)', async () => {
             db.query

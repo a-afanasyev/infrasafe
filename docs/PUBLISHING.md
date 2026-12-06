@@ -36,7 +36,7 @@
 | `/map/` | 301 → `/map` | |
 | `/index.html` | 301 → `/` | на него ссылаются логотипы «На главную» |
 | неизвестный путь | 301 → `/` | fallback `location /` уходит в `/index.html` |
-| `/about.html`, `/documentation.html`, `/contacts.html` | Страницы проекта | `frontend-html/` |
+| `/about.html`, `/documentation.html` | Страницы проекта | `frontend-html/` |
 | `/login.html`, `/admin.html` | Вход и админка | `frontend-html/` |
 | `/uk/…` | Панель УК (внешний сервис) | прокси, см. скилл `uk-integration` |
 | `/api/…`, `/health` | Бэкенд | прокси в контейнер `app` |

@@ -17,7 +17,7 @@
  *     перегрузка ключа `error` строкой: `error` остаётся объектом всегда.
  */
 
-const { sendSuccess, sendError, sendCreated, sendNotFound } = require('../../../src/utils/apiResponse');
+const { sendSuccess, sendError, sendNotFound } = require('../../../src/utils/apiResponse');
 
 const mockRes = () => {
     const res = {};
@@ -91,14 +91,6 @@ describe('[AR-4] sendSuccess — форма успеха', () => {
         expect(body.success).toBe(true);
         expect(body.data).toEqual([{ id: 1 }]);
         expect(body.pagination.total).toBe(1);
-    });
-
-    test('sendCreated → 201 и message', () => {
-        const res = mockRes();
-        sendCreated(res, { id: 7 }, 'Создано');
-
-        expect(res.status).toHaveBeenCalledWith(201);
-        expect(bodyOf(res)).toEqual({ success: true, data: { id: 7 }, message: 'Создано' });
     });
 
     test('sendNotFound → 404 в канонической форме', () => {

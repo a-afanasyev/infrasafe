@@ -70,7 +70,7 @@ describe('A12-17 — у контейнера БД и у приложения р�
         expect(keys).not.toContain('UK_SERVICE_USER');
     });
 
-    test.each(['PROJECT_CONTEXT.md', 'docs/SOT.md'])('%s больше не предлагает задавать UK_SERVICE_PASSWORD', (doc) => {
+    test.each(['docs/SOT.md'])('%s больше не предлагает задавать UK_SERVICE_PASSWORD', (doc) => {
         // Сервисная учётка УК удалена вместе с исходящим REST-клиентом; на profk
         // переменная осталась в окружении именно потому, что документы её требовали.
         expect(read(doc)).not.toMatch(/UK_SERVICE_PASSWORD/);

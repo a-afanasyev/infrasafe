@@ -14,6 +14,9 @@
  *
  * Тест сторожит не текст, а ФАКТ наличия шага: инструкция, из которой выпал
  * обязательный шаг, выглядит рабочей ровно до первого чистого тома.
+ *
+ * [N-16] Каждый PR, добавляющий миграцию, обязан обновить диапазоны миграций в
+ * README (`003–NNN`, `018–NNN`) — иначе здесь упадёт тест диапазонов.
  */
 
 const fs = require('fs');
@@ -58,5 +61,32 @@ describe('[A-15] инструкция подъёма с нуля не теряе
         const baseline = initBaselineNumber();
         const latest = latestMigrationNumber();
         expect(latest).toBeGreaterThan(baseline);
+    });
+
+    test('номер миграции, до которой доводит init, совпадает с baseline', () => {
+        const m = README.match(/только до миграции (\d{3})/);
+        expect(m).not.toBeNull();
+        expect(parseInt(m[1], 10)).toBe(initBaselineNumber());
+    });
+
+    test('[N-16] диапазоны миграций в README не отстают от каталога', () => {
+        // «003-044», «018–043+» пережили миграции 045–047: закрытый диапазон
+        // обязан кончаться последней миграцией каталога.
+        // Диапазон считается миграционным, если слово «миграц» стоит на его
+        // строке или строкой выше (в quick start фраза переносится).
+        const latest = latestMigrationNumber();
+        const lines = README.split('\n');
+        const uppers = lines.flatMap((line, i) => (
+            /миграц/i.test(`${lines[i - 1] || ''}\n${line}`)
+                ? [...line.matchAll(/\b\d{3}\s*[-–]\s*(\d{3})\b/g)].map((m) => parseInt(m[1], 10))
+                : []
+        ));
+        expect(uppers.length).toBeGreaterThan(0);
+        uppers.forEach((upper) => expect(upper).toBe(latest));
+    });
+
+    test('[N-16] quick start не предлагает поднимать unified локально', () => {
+        // unified — боевой compose: внешние сети и сертификаты, локально он не поднимется.
+        expect(README).not.toMatch(/docker compose -f docker-compose\.unified\.yml up/);
     });
 });

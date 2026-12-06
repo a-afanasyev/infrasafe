@@ -28,9 +28,6 @@ describe('XSS Protection Tests', () => {
             
             expect(content).toContain('setSecureText');
             expect(content).toContain('setSecureHTML');
-            expect(content).toContain('showSecureErrorMessage');
-            expect(content).toContain('showSecureSuccessMessage');
-            expect(content).toContain('clearContainer');
             expect(content).toContain('escapeHTML');
         });
         
@@ -266,7 +263,7 @@ describe('XSS Protection Tests', () => {
             );
             const combined = `${html}\n${js}`;
 
-            const usesSafeDOM = combined.includes('textContent') || combined.includes('DOMSecurity.showSecureErrorMessage');
+            const usesSafeDOM = combined.includes('textContent');
             expect(usesSafeDOM).toBe(true);
             // Не должно быть innerHTML для пользовательских данных
             expect(combined).not.toMatch(/innerHTML\s*=\s*[^'"`]*message/);
