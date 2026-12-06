@@ -6,11 +6,21 @@
 'use strict';
 
 const MapLayerCounts = require('../models/MapLayerCounts');
+const cacheService = require('../services/cacheService');
 const logger = require('../utils/logger');
+
+// [S-AUTH-8] Публичный эндпоинт без кэша делал восемь count(*) на КАЖДЫЙ
+// запрос анонима. Счётчики слоёв меняются редко; 15 с — как у /buildings-metrics.
+const CACHE_KEY = 'map-layer-counts';
+const CACHE_TTL_SECONDS = 15;
 
 async function getMapLayerCounts(req, res, next) {
     try {
-        const data = await MapLayerCounts.getCounts();
+        let data = await cacheService.get(CACHE_KEY, { ttl: CACHE_TTL_SECONDS });
+        if (!data) {
+            data = await MapLayerCounts.getCounts();
+            await cacheService.set(CACHE_KEY, data, { ttl: CACHE_TTL_SECONDS });
+        }
         res.json({ data });
     } catch (error) {
         // [R2-05] Route through errorHandler for the canonical envelope
