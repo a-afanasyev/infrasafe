@@ -118,6 +118,27 @@
     </div>
 
     <script>
+      // [S-PERIM-13] Изменяющие запросы несут Bearer-токен генератора
+      // (GENERATOR_API_TOKEN). На 401 UI спрашивает его один раз и держит
+      // в sessionStorage вкладки.
+      async function apiMutate(url, options = {}) {
+        const send = () => {
+          const token = sessionStorage.getItem('generatorToken');
+          const headers = { ...(options.headers || {}) };
+          if (token) headers.Authorization = `Bearer ${token}`;
+          return fetch(url, { ...options, headers });
+        };
+        let resp = await send();
+        if (resp.status === 401) {
+          const token = (prompt('Токен генератора (GENERATOR_API_TOKEN):') || '').trim();
+          if (token) {
+            sessionStorage.setItem('generatorToken', token);
+            resp = await send();
+          }
+        }
+        return resp;
+      }
+
       // Глобальная переменная для хранения всех конфигураций
       let allRanges = {};
 
@@ -229,7 +250,7 @@
        */
       async function deleteConfig(buildingId) {
         try {
-          const resp = await fetch(`/api/ranges/${encodeURIComponent(buildingId)}`, {
+          const resp = await apiMutate(`/api/ranges/${encodeURIComponent(buildingId)}`, {
             method: 'DELETE'
           });
           
@@ -385,7 +406,7 @@
         };
 
         try {
-          const resp = await fetch(`/api/ranges/${encodeURIComponent(buildingId)}`, {
+          const resp = await apiMutate(`/api/ranges/${encodeURIComponent(buildingId)}`, {
             method: 'POST', 
             headers: { 'Content-Type': 'application/json' }, 
             body: JSON.stringify(payload)
@@ -414,7 +435,7 @@
       });
 
       document.getElementById('run').addEventListener('click', async () => {
-        const resp = await fetch('/api/generate/run-once', { method: 'POST' });
+        const resp = await apiMutate('/api/generate/run-once', { method: 'POST' });
         const json = await resp.json();
         document.getElementById('result').textContent = JSON.stringify(json, null, 2);
       });
@@ -644,7 +665,7 @@
           const requestBody = { ranges: rangesToImport };
           console.log('[Импорт] Размер данных для отправки:', JSON.stringify(requestBody).length, 'символов');
           
-          const resp = await fetch('/api/ranges/import', {
+          const resp = await apiMutate('/api/ranges/import', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestBody)

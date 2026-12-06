@@ -27,7 +27,18 @@ API_BASE_URL=http://localhost:8080/api
 # API_PASSWORD=admin123
 # cron для запуска
 # GENERATOR_CRON=*/2 * * * *
+# токен изменяющих эндпоинтов генератора (в production обязателен)
+GENERATOR_API_TOKEN=<openssl rand -hex 32>
+# CORS: список Origin через запятую; пусто — CORS выключен (UI same-origin)
+# GENERATOR_CORS_ORIGINS=
 ```
+
+`GENERATOR_API_TOKEN` защищает изменяющие эндпоинты (S-PERIM-13): без
+`Authorization: Bearer <токен>` они отвечают 401. При `NODE_ENV=production`
+(так стоит в `Dockerfile` и `docker-compose.generator.yml`) генератор без
+токена не стартует. Без токена в dev эндпоинты открыты, в лог идёт
+предупреждение. UI при первом 401 спрашивает токен и держит его в
+`sessionStorage` вкладки.
 
 ### Запуск локально
 ```
@@ -89,6 +100,8 @@ volumes:
 - `GET /health` — проверка работоспособности сервиса
 - `GET /api/ranges` — получить все сохранённые диапазоны (по всем зданиям)
 - `GET /api/ranges/:buildingId` — получить диапазоны конкретного здания
+Изменяющие эндпоинты (`POST`, `DELETE`) требуют `Authorization: Bearer <GENERATOR_API_TOKEN>`, если токен задан.
+
 - `POST /api/ranges/:buildingId` — сохранить диапазоны здания
   - Тело запроса:
     ```json
@@ -101,6 +114,8 @@ volumes:
       "leakProbability": 0.1
     }
     ```
+- `DELETE /api/ranges/:buildingId` — удалить диапазоны здания
+- `POST /api/ranges/import` — массовый импорт `{ "ranges": { "<buildingId>": {…} } }`
 - `POST /api/generate/run-once` — разовая генерация и отправка метрик для всех зданий, у которых есть сохранённые диапазоны
 
 ## Хранение и формат диапазонов
@@ -155,7 +170,8 @@ volumes:
 ## Безопасность
 - Генератор не имеет соединения с БД; взаимодействие только через HTTP API.
 - Токены храните в `.env`, не коммитьте секреты в репозиторий.
-- Рекомендуется ограничить доступ к UI и эндпоинтам генератора в production-среде сетью/ACL.
+- Изменяющие эндпоинты закрыты `GENERATOR_API_TOKEN`; CORS выключен, пока не задан `GENERATOR_CORS_ORIGINS`.
+- Порт опубликован только на loopback (`docker-compose.generator.yml`); сеть/ACL по-прежнему первый рубеж.
 
 ## Отладка и частые ошибки
 - 401 при отправке метрик: проверьте `API_STATIC_TOKEN` или пары `API_USERNAME`/`API_PASSWORD`.
