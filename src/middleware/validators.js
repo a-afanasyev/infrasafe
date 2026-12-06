@@ -76,7 +76,9 @@ const validateBatchIds = [
     body('ids')
         .isArray({ min: 1, max: BATCH_IDS_MAX })
         .withMessage(`ids: непустой массив не длиннее ${BATCH_IDS_MAX}`),
-    body('ids.*')
+    // [S-INJ-4, ревью #369] scalar: isInt проверяет элементы вложенного массива,
+    // и `[[1, …, 1500]]` проходил мимо потолка BATCH_IDS_MAX.
+    scalar(body('ids.*'))
         .isInt({ min: 1, max: PG_INT4_MAX })
         .withMessage('ids: только положительные целые'),
     handleValidationErrors

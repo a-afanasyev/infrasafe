@@ -31,6 +31,10 @@ describe('[C-3] validateBatchIds', () => {
         ['не массив', 'abc'],
         ['за пределами int4', [2147483648]],
         ['длиннее 1000', Array.from({ length: 1001 }, (_, i) => i + 1)],
+        // ревью #369: isInt проверяет элементы вложенного массива, и одна
+        // позиция [[…]] проносила сколько угодно id мимо потолка 1000
+        ['вложенный массив', [[1, 2, 3]]],
+        ['вложенный массив длиннее 1000', [Array.from({ length: 1500 }, (_, i) => i + 1)]],
     ])('%s → 400', async (_label, ids) => {
         const res = await request(app).post('/batch').send({ action: 'delete', ids });
         expect(res.status).toBe(400);
