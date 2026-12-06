@@ -223,16 +223,31 @@ async function resetTotpByUsername(username) {
  * [S-AUTH-6] Выдать ключ подключения 2FA: хэш и срок. Только аккаунту без
  * включённой 2FA; прежний ключ заменяется.
  *
- * @returns {Promise<{user_id:number, username:string, role:string, totp_enrollment_expires_at:Date}|null>}
- *          null — логина нет или 2FA уже включена.
+ * Тем же UPDATE:
+ *   - снимается отложенный секрет и коды начатой настройки — иначе секрет,
+ *     полученный посторонним до выдачи ключа, «продолжился» бы у владельца,
+ *     и тот включил бы 2FA на чужой аутентификатор;
+ *   - снимается блокировка учётной записи: выдача ключа оператором — она же
+ *     разблокировка (промахи ключа запирают только источник, а прежняя
+ *     блокировка могла остаться от промахов 2FA).
+ *
+ * @returns {Promise<{user_id:number, username:string, role:string,
+ *          totp_enrollment_expires_at:Date, was_locked_until:Date|null}|null>}
+ *          null — логина нет или 2FA уже включена. `was_locked_until` —
+ *          снятая действовавшая блокировка, иначе null.
  */
 async function setEnrollmentToken(username, tokenHash, ttlMs) {
     const { rows } = await db.query(
-        `UPDATE users
+        `UPDATE users u
             SET totp_enrollment_token_hash = $2,
-                totp_enrollment_expires_at = NOW() + ($3 || ' milliseconds')::interval
-          WHERE username = $1 AND totp_enabled = false
-      RETURNING user_id, username, role, totp_enrollment_expires_at`,
+                totp_enrollment_expires_at = NOW() + ($3 || ' milliseconds')::interval,
+                totp_secret = NULL,
+                recovery_codes = NULL,
+                account_locked_until = NULL
+           FROM (SELECT user_id, account_locked_until FROM users WHERE username = $1 FOR UPDATE) prev
+          WHERE u.user_id = prev.user_id AND u.totp_enabled = false
+      RETURNING u.user_id, u.username, u.role, u.totp_enrollment_expires_at,
+                CASE WHEN prev.account_locked_until > NOW() THEN prev.account_locked_until END AS was_locked_until`,
         [username, tokenHash, String(ttlMs)]
     );
     if (!rows.length) return null;

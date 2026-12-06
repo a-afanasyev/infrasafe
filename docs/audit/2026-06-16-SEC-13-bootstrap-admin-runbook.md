@@ -64,7 +64,10 @@ using the bootstrap CLI `src/cli/create-admin.js` (SEC-13).
    in at `/login.html`; the first login returns `requires2FASetup` → enter the
    enrollment token from step 2 → scan the QR (`/auth/setup-2fa`) → confirm a
    code (`/auth/confirm-2fa`). 2FA is now active and the token is consumed.
-   Five wrong tokens lock the account like five wrong 2FA codes.
+   Five wrong tokens lock only the source (client address) they came from,
+   not the account. Re-issuing a token (`issue-2fa-enrollment`) discards any
+   setup started earlier, clears the account's 2FA lock and prints the lock
+   state.
 
 4. **Rotate the bootstrap password.** Change the password from the one used
    here via the normal app flow. (The bootstrap password may have been typed on

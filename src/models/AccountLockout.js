@@ -175,6 +175,18 @@ async function clearAttempts(login) {
 }
 
 /**
+ * [S-AUTH-6] Снять счётчики субъекта со ВСЕХ источников (`src:<источник>|<субъект>`).
+ * Субъект сравнивается как суффикс строки, а не шаблоном LIKE по нему.
+ */
+async function clearSourceAttempts(subject) {
+    await db.query(
+        `DELETE FROM account_lockout
+          WHERE login LIKE 'src:%' AND right(login, length($1)) = $1`,
+        [`|${subject}`]
+    );
+}
+
+/**
  * Housekeeping: drop records whose lockout expired AND last attempt is older
  * than `staleAfterMs` (default 24h). Keeps the table small without exposing
  * a denial-of-service vector via infinite-login-name floods.
@@ -198,5 +210,6 @@ module.exports = {
     reserveAttempt,
     releaseAttempt,
     clearAttempts,
+    clearSourceAttempts,
     cleanup,
 };

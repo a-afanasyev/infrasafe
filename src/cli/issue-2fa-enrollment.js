@@ -6,7 +6,8 @@
  * первым предъявил пароль администратора без 2FA, привязывал бы свой
  * аутентификатор раньше владельца. Ключ выдают create-admin (новому админу) и
  * reset-2fa (после сброса); этот CLI — когда ключ истёк (24 ч) или потерян.
- * Прежний ключ при выдаче заменяется. Аккаунту с включённой 2FA ключ не
+ * Прежний ключ при выдаче заменяется, начатая настройка (отложенный секрет)
+ * сбрасывается, блокировки входа снимаются — выдача заодно и разблокировка. Аккаунту с включённой 2FA ключ не
  * выдаётся — сначала reset-2fa.
  *
  *   docker compose -f docker-compose.unified.yml exec app \
@@ -17,12 +18,25 @@
 
 const db = require('../config/database');
 const totpService = require('../services/totpService');
+const authService = require('../services/authService');
 
-/** @returns {Promise<{token:string, user:object, expiresAt:Date}|null>} */
+/**
+ * Выдать ключ и снять блокировки: выдача оператором — она же разблокировка.
+ * Отложенный секрет начатой настройки снимается (его мог получить посторонний),
+ * `users.account_locked_until`, счётчик промахов 2FA и счётчики ключа со всех
+ * источников — тоже. Без собственного init/close: зовёт и reset-2fa.
+ * @returns {Promise<{token:string, user:object, expiresAt:Date}|null>}
+ */
+async function issueAndUnlock(username) {
+    const issued = await totpService.issueEnrollmentToken(username);
+    if (issued) await authService.clearEnrollmentLocks(issued.user.user_id);
+    return issued;
+}
+
 async function issueEnrollment(username) {
     await db.init();
     try {
-        return await totpService.issueEnrollmentToken(username);
+        return await issueAndUnlock(username);
     } finally {
         await db.close();
     }
@@ -30,9 +44,14 @@ async function issueEnrollment(username) {
 
 /** Текст для оператора; общий с reset-2fa. */
 function formatEnrollment(issued) {
+    const lock = issued.user.was_locked_until
+        ? `Блокировка входа снята (действовала до ${new Date(issued.user.was_locked_until).toISOString()}).\n`
+        : 'Учётная запись не была заблокирована.\n';
     return `Ключ подключения 2FA для ${issued.user.username} (одноразовый, действует до ` +
         `${new Date(issued.expiresAt).toISOString()}):\n  ${issued.token}\n` +
-        'Передайте его владельцу учётной записи: он вводит ключ на шаге настройки 2FA после входа по паролю.\n';
+        lock +
+        'Начатая ранее настройка 2FA сброшена. Передайте ключ владельцу учётной записи: ' +
+        'он вводит его на шаге настройки 2FA после входа по паролю.\n';
 }
 
 async function main() {
@@ -64,4 +83,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = { issueEnrollment, formatEnrollment };
+module.exports = { issueEnrollment, issueAndUnlock, formatEnrollment };

@@ -85,6 +85,9 @@ async function issueEnrollmentToken(username) {
     const { token, hash } = newEnrollmentToken();
     const user = await User.setEnrollmentToken(username, hash, ENROLLMENT_TOKEN_TTL_MS);
     if (!user) return null;
+    // Отложенный секрет снят в базе — его открытые коды восстановления из кэша
+    // тоже: иначе confirm отдал бы коды от снятой настройки.
+    await cacheService.invalidate(recoverySetupCacheKey(user.user_id));
     logger.info(`TOTP enrollment token issued for user ${user.user_id}`);
     return { token, user, expiresAt: user.totp_enrollment_expires_at };
 }
@@ -93,8 +96,8 @@ async function issueEnrollmentToken(username) {
  * Сверить ключ подключения. Сравнение хэшей — за постоянное время, и оно
  * выполняется даже без выданного ключа. Отсутствие ключа в запросе — 400 (не
  * промах: так приходит старая закэшированная страница); неверный, истёкший
- * или погашенный — 403 ENROLLMENT_TOKEN_INVALID, его контроллер считает в
- * блокировке 2FA.
+ * или погашенный — 403 ENROLLMENT_TOKEN_INVALID, контроллер оставляет его
+ * промахом источника (authService.reserveEnrollmentAttempt).
  * @returns {Promise<string>} хэш предъявленного ключа (для погашения)
  */
 async function assertEnrollmentToken(userId, token) {
@@ -300,7 +303,8 @@ async function confirmSetup(userId, code, enrollmentToken) {
     }
 
     if (user.totp_enabled) {
-        throw new Error('2FA is already enabled');
+        // 409, не 500: повторный confirm (двойной клик) — не сбой сервера.
+        throw createError('2FA is already enabled', 409);
     }
     if (!user.totp_secret) {
         throw new Error('2FA setup not initiated');
@@ -324,6 +328,10 @@ async function confirmSetup(userId, code, enrollmentToken) {
     // [S-AUTH-6] Включение и погашение ключа — один условный UPDATE: ключ мог
     // истечь или быть погашен параллельным подтверждением после сверки выше.
     if (!(await User.enableTotp(userId, enrollmentTokenHash))) {
+        // Параллельный confirm успел включить 2FA этим же ключом — это не промах.
+        if ((await User.getTotpState(userId))?.totp_enabled) {
+            throw createError('2FA is already enabled', 409);
+        }
         throw enrollmentError('Ключ подключения 2FA неверен или истёк', 403, 'ENROLLMENT_TOKEN_INVALID');
     }
 

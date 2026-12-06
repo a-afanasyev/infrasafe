@@ -11,7 +11,9 @@ jest.mock('../../../src/services/authService', () => ({
     // [P1-V1] logout now best-effort blacklists the refresh token too
     blacklistToken: jest.fn(),
     recordFailed2FA: jest.fn(),
-    clearFailed2FA: jest.fn()
+    clearFailed2FA: jest.fn(),
+    reserveEnrollmentAttempt: jest.fn(),
+    releaseEnrollmentAttempt: jest.fn()
 }));
 
 jest.mock('../../../src/services/totpService', () => ({
@@ -794,56 +796,82 @@ describe('AuthController', () => {
         });
     });
 
-    // [S-AUTH-6] Ключ подключения 2FA: контроллер передаёт его в сервис и
-    // считает неверный/истёкший ключ промахом второго фактора.
+    // [S-AUTH-6] Ключ подключения 2FA: контроллер сверяет его под резервацией
+    // попытки для ИСТОЧНИКА. Неверный ключ оставляет резервацию промахом;
+    // любой другой исход её возвращает. Счётчик 2FA учётной записи не трогается.
     describe('2FA enrollment token', () => {
         const refusal = (code, statusCode) => Object.assign(new Error(code), { code, apiCode: code, statusCode });
 
         beforeEach(() => {
             req.tempUser = { user_id: 7, username: 'owner', role: 'admin' };
+            req.ip = '203.0.113.10';
+            authService.reserveEnrollmentAttempt.mockResolvedValue('src:203.0.113.10|enroll:uid:7');
+            authService.releaseEnrollmentAttempt.mockResolvedValue();
         });
 
-        test('setup2FA passes body.enrollmentToken to the service', async () => {
+        test('setup2FA: token passed to the service under a source reservation, returned on success', async () => {
             req.body = { enrollmentToken: 'tok' };
             totpService.generateSetup.mockResolvedValue({ qrCodeUrl: 'data:image/png;base64,x', secret: 'S' });
             await authController.setup2FA(req, res, next);
+            expect(authService.reserveEnrollmentAttempt).toHaveBeenCalledWith(7, '203.0.113.10');
             expect(totpService.generateSetup).toHaveBeenCalledWith(7, 'owner', 'tok');
+            expect(authService.releaseEnrollmentAttempt).toHaveBeenCalledWith('src:203.0.113.10|enroll:uid:7');
             expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ secret: 'S' }));
         });
 
         test.each([['setup2FA', 'generateSetup'], ['confirm2FA', 'confirmSetup']])(
-            '%s: invalid token → counted as a 2FA miss and forwarded (403)', async (handler, method) => {
+            '%s: invalid token → reservation kept (source miss), account counter untouched', async (handler, method) => {
                 req.body = { code: '123456', enrollmentToken: 'bad' };
                 const err = refusal('ENROLLMENT_TOKEN_INVALID', 403);
                 totpService[method].mockRejectedValue(err);
                 await authController[handler](req, res, next);
-                expect(authService.recordFailed2FA).toHaveBeenCalledWith(7);
+                expect(authService.releaseEnrollmentAttempt).not.toHaveBeenCalled();
+                expect(authService.recordFailed2FA).not.toHaveBeenCalled();
                 expect(next).toHaveBeenCalledWith(err);
             });
 
+        test.each([
+            ['setup2FA', 'generateSetup', '2FA is already enabled for this account', 409],
+            ['confirm2FA', 'confirmSetup', '2FA is already enabled', 409],
+        ])('%s: 2FA already enabled (double submit) → reservation returned', async (handler, method, msg, status) => {
+            req.body = { code: '123456', enrollmentToken: 'tok' };
+            totpService[method].mockRejectedValue(Object.assign(new Error(msg), { statusCode: status }));
+            await authController[handler](req, res, next);
+            expect(authService.releaseEnrollmentAttempt).toHaveBeenCalled();
+        });
+
+        test('confirm2FA: wrong TOTP code with a valid token → reservation returned, 400', async () => {
+            req.body = { code: '000000', enrollmentToken: 'tok' };
+            totpService.confirmSetup.mockRejectedValue(new Error('Invalid TOTP code'));
+            await authController.confirm2FA(req, res, next);
+            expect(authService.releaseEnrollmentAttempt).toHaveBeenCalled();
+            expect(res.status).toHaveBeenCalledWith(400);
+        });
+
         test.each([['setup2FA', 'generateSetup'], ['confirm2FA', 'confirmSetup']])(
-            '%s: missing token → not counted', async (handler, method) => {
+            '%s: missing token → nothing reserved', async (handler, method) => {
                 req.body = { code: '123456' };
                 totpService[method].mockRejectedValue(refusal('ENROLLMENT_TOKEN_REQUIRED', 400));
                 await authController[handler](req, res, next);
-                expect(authService.recordFailed2FA).not.toHaveBeenCalled();
+                expect(authService.reserveEnrollmentAttempt).not.toHaveBeenCalled();
             });
 
-        test('a failing lockout write does not turn the refusal into a 500', async () => {
+        test('locked source: reservation refuses before the service is called', async () => {
+            req.body = { enrollmentToken: 'tok' };
             const err = refusal('ENROLLMENT_TOKEN_INVALID', 403);
-            totpService.generateSetup.mockRejectedValue(err);
-            authService.recordFailed2FA.mockRejectedValue(new Error('db down'));
+            authService.reserveEnrollmentAttempt.mockRejectedValue(err);
             await authController.setup2FA(req, res, next);
+            expect(totpService.generateSetup).not.toHaveBeenCalled();
             expect(next).toHaveBeenCalledWith(err);
         });
 
-        test('confirm2FA success passes the token and clears the 2FA miss counter', async () => {
+        test('a failing release does not turn success into an error', async () => {
             req.body = { code: '123456', enrollmentToken: 'tok' };
             totpService.confirmSetup.mockResolvedValue(['AAAA-BBBB-CCCC-DDDD']);
             authService.generateTokens.mockReturnValue({ accessToken: 'a', refreshToken: 'r' });
+            authService.releaseEnrollmentAttempt.mockRejectedValue(new Error('db down'));
             await authController.confirm2FA(req, res, next);
             expect(totpService.confirmSetup).toHaveBeenCalledWith(7, '123456', 'tok');
-            expect(authService.clearFailed2FA).toHaveBeenCalledWith(7);
             expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
         });
     });

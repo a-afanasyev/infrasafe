@@ -35,8 +35,7 @@
 
 const db = require('../config/database');
 const User = require('../models/User');
-const totpService = require('../services/totpService');
-const { formatEnrollment } = require('./issue-2fa-enrollment');
+const { issueAndUnlock, formatEnrollment } = require('./issue-2fa-enrollment');
 
 /**
  * @param {string} username
@@ -49,8 +48,12 @@ async function resetTwoFactor(username) {
         if (!user) return { status: 'not-found' };
         // [S-AUTH-6] После сброса 2FA настраивается заново — только с ключом
         // подключения, иначе её занял бы первый, кто знает пароль.
-        const enrollment = await totpService.issueEnrollmentToken(username);
-        return { status: 'reset', user, enrollment };
+        // Сбой выдачи не должен выглядеть как сбой сброса: сброс уже состоялся.
+        try {
+            return { status: 'reset', user, enrollment: await issueAndUnlock(username) };
+        } catch (err) {
+            return { status: 'reset', user, enrollment: null, enrollmentError: err.message };
+        }
     } finally {
         await db.close();
     }
@@ -78,7 +81,8 @@ async function main() {
             `2FA сброшена: ${result.user.username} (user_id=${result.user.user_id}, role=${result.user.role}). ` +
             'Все сессии отозваны. Следующий вход потребует пройти настройку 2FA заново.\n' +
             (result.enrollment ? formatEnrollment(result.enrollment)
-                : 'Ключ подключения 2FA не выдан — node src/cli/issue-2fa-enrollment.js <username>.\n')
+                : `Ключ подключения 2FA НЕ выдан${result.enrollmentError ? ` (${result.enrollmentError})` : ''} — ` +
+                  `выдайте его: node src/cli/issue-2fa-enrollment.js ${username}\n`)
         );
         process.exit(0);
     } catch (err) {
