@@ -103,7 +103,7 @@ describe('[C-2] uk-synthetic: dry-run по умолчанию, --send явно',
         const lines = [];
         await run(parseArgs(['reopen', '--wait', '0']), (l) => lines.push(l));
         expect(UkOutbox.enqueue).not.toHaveBeenCalled();
-        expect(lines.join('\n')).toMatch(/uk\.example\.com/);
+        expect(lines).toContain('цель: uk.example.com');
     });
 
     test('--send: хост цели печатается до постановки в outbox', async () => {
@@ -113,7 +113,7 @@ describe('[C-2] uk-synthetic: dry-run по умолчанию, --send явно',
             return { id: 1 };
         });
         await run(parseArgs(['reopen', '--send', '--wait', '0']), (l) => lines.push(l));
-        const target = lines.findIndex((l) => l.includes('uk.example.com'));
+        const target = lines.indexOf('цель: uk.example.com');
         expect(target).toBeGreaterThanOrEqual(0);
         expect(target).toBeLessThan(lines.indexOf('<enqueue>'));
     });
