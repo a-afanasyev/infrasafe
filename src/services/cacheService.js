@@ -169,7 +169,20 @@ class CacheService {
     }
 
     async set(key, data, options = {}) {
-        const ttl = options.ttl || this.defaultTTL;
+        const hasTtl = options.ttl !== undefined && options.ttl !== null;
+        // Явный TTL <= 0 (или не число) — кэшировать нечего, например токен уже
+        // истёк. Раньше 0 молча превращался в TTL по умолчанию. Прежняя копия
+        // снимается, чтобы не пережить новое значение.
+        if (hasTtl && !(options.ttl > 0)) {
+            await this.invalidate(key);
+            return;
+        }
+        // [QA #363] Redis SETEX принимает только целые секунды: дробный TTL
+        // (blacklistToken считает его до истечения токена) давал «ERR value is
+        // not an integer or out of range», и запись в Redis не появлялась.
+        // Округление вверх: запись не исчезает раньше срока. L1 ниже держит
+        // точный TTL в миллисекундах.
+        const ttl = hasTtl ? Math.max(1, Math.ceil(options.ttl)) : this.defaultTTL;
 
         // [S-INJ-2] Предел L1 держится синхронно, а не раз в минуту таймером:
         // между двумя тиками cleanupMemoryCache сюда можно было положить

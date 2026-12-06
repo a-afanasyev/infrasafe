@@ -210,4 +210,38 @@ describe('telemetryHmac', () => {
             expect(next).not.toHaveBeenCalled();
         });
     });
+
+    // [ревью #363] При noeviction переполненный Redis отвечает OOM даже на
+    // SET NX существующего ключа. Прежний catch уходил в Map процесса, которая
+    // подписей, принятых через Redis, не видела, — реплей проходил. Теперь
+    // подпись пишется в Map всегда, и Map проверяется первой.
+    describe('dedup не открывается при сбое Redis', () => {
+        let redisClient, set;
+
+        beforeEach(() => {
+            redisClient = require('../../../src/utils/redisClient');
+            set = jest.fn().mockResolvedValue('OK');
+            redisClient.getClient.mockReturnValue({ set });
+            redisClient.isReady.mockReturnValue(true);
+        });
+
+        test('подпись, принятая через Redis, после сбоя Redis повторно не проходит', async () => {
+            const t = Math.floor(Date.now() / 1000);
+            const header = sign(t, req.rawBody);
+
+            await expect(telemetryHmac.verifyTelemetrySignature(SECRET, req.rawBody, header)).resolves.toBe(true);
+            set.mockRejectedValue(new Error('OOM command not allowed when used memory > maxmemory'));
+
+            await expect(telemetryHmac.verifyTelemetrySignature(SECRET, req.rawBody, header)).resolves.toBe(false);
+        });
+
+        test('при сбое Redis новая подпись принимается (дедуп процесса)', async () => {
+            set.mockRejectedValue(new Error('OOM'));
+            const t = Math.floor(Date.now() / 1000);
+            const header = sign(t, req.rawBody);
+
+            await expect(telemetryHmac.verifyTelemetrySignature(SECRET, req.rawBody, header)).resolves.toBe(true);
+            await expect(telemetryHmac.verifyTelemetrySignature(SECRET, req.rawBody, header)).resolves.toBe(false);
+        });
+    });
 });

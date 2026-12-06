@@ -153,7 +153,8 @@ _verify_one() {
   built="$(sha256sum "$f" | awk '{print $1}')"
   for attempt in $(seq 1 "$VERIFY_ATTEMPTS"); do
     set +e
-    code="$(curl -sk -m "$VERIFY_CURL_TIMEOUT" -o "$tmp" -w '%{http_code}' "$VERIFY_URL_BASE/public/$rel")"; crc=$?
+    # TLS is verified (no -k): VERIFY_URL_BASE must be the real hostname with a valid certificate, not an IP/internal host.
+    code="$(curl -s -m"$VERIFY_CURL_TIMEOUT" -o "$tmp" -w '%{http_code}' "$VERIFY_URL_BASE/public/$rel")"; crc=$?
     set -e
     size="$(wc -c <"$tmp" 2>/dev/null | tr -d ' ')"
     served="$(sha256sum "$tmp" 2>/dev/null | awk '{print $1}')"

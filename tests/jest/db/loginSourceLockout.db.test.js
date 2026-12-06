@@ -64,6 +64,10 @@ const login = (name, password, source) => authService.authenticateUser(name, pas
 const miss = (name, source) => expect(login(name, 'WrongPass1', source)).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
 const missTimes = async (n, name, source) => { for (let i = 0; i < n; i++) await miss(name, source); };
 
+// Сдвинуть начало окна счёта в прошлое — как будто первый промах был давно.
+const ageWindow = (key, by = '25 hours') => db.query(
+    `UPDATE account_lockout SET first_attempt_at = NOW() - $2::interval WHERE login = $1`, [key, by]);
+
 const sessionLock = async () => {
     const { rows } = await db.query('SELECT account_locked_until FROM users WHERE user_id = $1', [userId]);
     return rows[0].account_locked_until;
@@ -152,6 +156,14 @@ describe('перебор блокирует источник', () => {
         await expect(login('victim', PASSWORD, A)).resolves.toMatchObject({ user_id: userId });
     });
 
+    test('промахи источника старше окна 24 ч не складываются со свежими', async () => {
+        await missTimes(4, 'victim', A);
+        await ageWindow(`src:${A}|uid:${userId}`);
+        await missTimes(4, 'victim', A);
+
+        await expect(login('victim', PASSWORD, A)).resolves.toMatchObject({ user_id: userId });
+    });
+
     test('вызов без источника не падает и считается общим «неизвестным» источником', async () => {
         await missTimes(5, 'victim', undefined);
 
@@ -195,6 +207,55 @@ describe('общий тормоз на учётную запись', () => {
 
         await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
         expect(await sessionLock()).toBeNull();
+    }, 60000);
+
+    // [R-11] Успешный вход владельца раньше стирал тормоз целиком: 49 промахов,
+    // вход владельца — и у распределённого перебора снова 50 попыток. Тормоз
+    // уходит только по времени (окно счёта 24 ч или истечение блокировки), а
+    // успех возвращает лишь резервацию самого этого входа.
+    test('успешный вход не обнуляет тормоз: промахи до и после входа складываются', async () => {
+        for (const source of sources.slice(0, 9)) await missTimes(5, 'victim', source);
+        await missTimes(4, 'victim', sources[9]); // 49 промахов
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+
+        const brake = await AccountLockout.get(`acct:uid:${userId}`);
+        expect(brake.failed_attempts).toBe(49);
+
+        await miss('victim', sources[9]); // 50-й
+        await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    }, 60000);
+
+    // [R-11, окно счёта] Каждая резервация, включая успешные входы владельца,
+    // двигает last_attempt_at, и cleanup (сутки тишины) строку тормоза у
+    // ежедневно входящего владельца не удалял бы никогда. Редкие промахи
+    // (по одному в день с разных адресов) копились бы бессрочно и через ~50
+    // закрыли вход. Счёт живёт окно 24 ч от первого промаха.
+    test('промахи, разнесённые больше чем на сутки, в тормоз не складываются', async () => {
+        for (const source of sources.slice(0, 9)) await missTimes(5, 'victim', source); // 45
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+        await ageWindow(`acct:uid:${userId}`);
+
+        for (const source of sources.slice(0, 2)) await missTimes(5, 'victim', `${source}0`); // ещё 10
+
+        expect((await AccountLockout.get(`acct:uid:${userId}`)).failed_attempts).toBe(10);
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+    }, 60000);
+
+    test('та же пачка в пределах окна по-прежнему запирает на 50-м', async () => {
+        for (const source of sources.slice(0, 9)) await missTimes(5, 'victim', source); // 45
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+        await ageWindow(`acct:uid:${userId}`, '23 hours');
+
+        for (const source of sources.slice(0, 1)) await missTimes(5, 'victim', `${source}0`); // 50
+
+        await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    }, 60000);
+
+    test('собственные успешные входы владельца в тормоз не копятся', async () => {
+        for (let i = 0; i < 55; i++) await login('victim', PASSWORD, B);
+
+        expect(await AccountLockout.get(`acct:uid:${userId}`)).toMatchObject({ failed_attempts: 0, locked_until: null });
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
     }, 60000);
 
     test('49 промахов — ещё не тормоз', async () => {
@@ -241,16 +302,17 @@ describe('[Q-11] параллельная пачка не обгоняет сч�
         expect(count(codes, 'ACCOUNT_LOCKED')).toBe(10);
     }, 120000);
 
-    test('верный пароль среди параллельных попыток в пределах порога проходит и обнуляет счётчики', async () => {
+    test('верный пароль среди параллельных попыток в пределах порога проходит; счётчики не держат его попытку', async () => {
         const wrong = Array.from({ length: 4 }, () => login('victim', 'WrongPass1', A));
         const [right] = await Promise.allSettled([login('victim', PASSWORD, A), ...wrong]);
 
         expect(right.status).toBe('fulfilled');
         // Исход проигравших гонку промахов не важен; важно, что после успеха
-        // ни один счётчик не держит потраченную верным входом попытку.
+        // ни один счётчик не держит потраченную верным входом попытку:
+        // источник снят, а в тормозе [R-11] остаются только сами промахи.
         await login('victim', PASSWORD, A);
-        const { rows } = await db.query('SELECT login FROM account_lockout');
-        expect(rows).toEqual([]);
+        const { rows } = await db.query('SELECT login, failed_attempts FROM account_lockout');
+        expect(rows).toEqual([{ login: `acct:uid:${userId}`, failed_attempts: 4 }]);
     }, 60000);
 
     test('верный пароль пятой попыткой проходит', async () => {

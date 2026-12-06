@@ -112,6 +112,30 @@ describe('[Sprint 4] SimpleRateLimiter — Redis path', () => {
         expect(limiter.store.size).toBe(1); // memory fallback used
     });
 
+    // [ревью #363] ioredis отдаёт ошибку отдельной команды MULTI не исключением,
+    // а парой [err, undefined] в результате exec. hits тогда не число, и
+    // `hits > max` ложно всегда — лимитер пропускал бы всё. Такой ответ обязан
+    // уводить на запасной путь в памяти, как и брошенная ошибка.
+    test.each([
+        ['SimpleRateLimiter', { max: 3, windowMs: 1000, namespace: 'test5' }],
+        ['SimpleSlowDown', { delayAfter: 3, windowMs: 1000, namespace: 'test6' }],
+    ])('%s: ошибка команды в результате exec — запасной путь в памяти', async (cls, opts) => {
+        const oom = new Error('OOM command not allowed when used memory > maxmemory');
+        redisClient._setClientForTest({
+            status: 'ready',
+            pexpire: jest.fn().mockResolvedValue(1),
+            multi: jest.fn().mockReturnValue({
+                incr: jest.fn().mockReturnThis(),
+                pttl: jest.fn().mockReturnThis(),
+                exec: jest.fn().mockResolvedValue([[oom, undefined], [null, -2]]),
+            }),
+        });
+        const Limiter = require('../../../src/middleware/rateLimiter')[cls];
+        const limiter = new Limiter(opts);
+
+        await expect(limiter._redisIncrement('4.4.4.4', Date.now())).resolves.toBeNull();
+    });
+
     test('namespace prevents key collisions across instances', () => {
         const a = new SimpleRateLimiter({ namespace: 'aaa' });
         const b = new SimpleRateLimiter({ namespace: 'bbb' });

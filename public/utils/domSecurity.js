@@ -58,7 +58,9 @@ function escapeHTML(text) {
     
     const div = document.createElement('div');
     setSecureText(div, text);
-    return div.innerHTML;
+    // [S-PERIM-14] Сериализация текстового узла экранирует только & < >, а
+    // результат вставляют и в значения атрибутов (`value="${…}"`).
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /**

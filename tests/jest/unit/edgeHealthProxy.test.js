@@ -60,3 +60,23 @@ describe.each(CONFIGS)('[L-5] %s: /health проксируется в прило
         expect(block).toMatch(/proxy_read_timeout\s+[1-9]s/);
     });
 });
+
+// [CO-11-tail] У /health своих add_header нет — серверный набор edge
+// наследуется, а helmet приложения ставит часть тех же заголовков ещё раз.
+// Живой периметр отдавал две CSP, два Referrer-Policy и два nosniff. Копии
+// апстрима обязаны сниматься; HSTS и XFO повторяются, потому что свой
+// proxy_hide_header отменяет серверный (Q-26).
+describe.each(CONFIGS.slice(0, 2))('[CO-11-tail] %s: /health не дублирует заголовки helmet', (file) => {
+    const block = healthLocation(fs.readFileSync(path.join(__dirname, '../../../nginx-config', file), 'utf8'));
+
+    test.each([
+        'Content-Security-Policy',
+        'Referrer-Policy',
+        'X-Content-Type-Options',
+        'X-XSS-Protection',
+        'Strict-Transport-Security',
+        'X-Frame-Options',
+    ])('%s апстрима снимается', (header) => {
+        expect(block).toMatch(new RegExp(`proxy_hide_header\\s+${header};`));
+    });
+});
