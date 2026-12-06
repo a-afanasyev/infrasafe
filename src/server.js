@@ -335,6 +335,9 @@ const gracefulShutdown = async (signal, exitCode = 0) => {
         try { await require(mod).stop(); } catch (e) { logger.error(`${label} stop error: ${e.message}`); }
     }));
     await Promise.all([httpClosed, workersStopped]);
+    // [N-58] Запрос, закончившийся после остановки воркеров, мог успеть
+    // запустить проверку алерта (LEAK_CHECK и т. п.) — её тоже ждём до пула.
+    await require('./utils/workerStop').waitForIdle({}, 'Фоновые обработчики событий');
 
     // Очистка таймеров и ресурсов — после воркеров: идущий тик мог ещё ходить в кэш.
     try { destroyAllLimiters(); } catch (e) { logger.error('Rate limiter cleanup error:', e.message); }

@@ -19,17 +19,38 @@ const logger = require('./logger');
 const STOP_WAIT_MS = 5000;
 const POLL_MS = 25;
 
+// [N-58] Работа, которую запускают слушатели событий (переоткрытие в
+// alertVerificationService, проверки alertService), идёт мимо `_running`
+// любого воркера. Набор общий, а не по воркеру: цепочки пересекают сервисы
+// (тик верификатора → VERIFY_* → проверка alertService → ALERT_REOPENED →
+// переоткрытие), а следующее звено регистрируется синхронно, пока предыдущее
+// ещё не завершилось, — набор не пустеет посреди цепочки.
+const inflight = new Set();
+
+/**
+ * Зарегистрировать фоновую работу, которую остановка должна дождаться.
+ * Ошибки обрабатывает вызывающий: сюда передаётся цепочка с собственным catch.
+ * @param {Promise} promise
+ * @returns {Promise}
+ */
+function trackInflight(promise) {
+    inflight.add(promise);
+    const done = () => inflight.delete(promise);
+    promise.then(done, done);
+    return promise;
+}
+
 /**
  * @param {{ _running: boolean }} worker — воркер с флагом идущего тика
  * @param {string} name — имя для лога
  * @param {number} [timeoutMs=STOP_WAIT_MS]
- * @returns {Promise<boolean>} true — тик закончился (или его не было)
+ * @returns {Promise<boolean>} true — тик и фоновая работа закончились (или их не было)
  */
 async function waitForIdle(worker, name, timeoutMs = STOP_WAIT_MS) {
     const deadline = Date.now() + timeoutMs;
-    while (worker._running) {
+    while (worker._running || inflight.size > 0) {
         if (Date.now() >= deadline) {
-            logger.warn(`${name}: остановка не дождалась идущего тика за ${timeoutMs} мс`);
+            logger.warn(`${name}: остановка не дождалась идущего тика или фоновой работы за ${timeoutMs} мс`);
             return false;
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -37,4 +58,4 @@ async function waitForIdle(worker, name, timeoutMs = STOP_WAIT_MS) {
     return true;
 }
 
-module.exports = { waitForIdle, STOP_WAIT_MS };
+module.exports = { waitForIdle, trackInflight, STOP_WAIT_MS };

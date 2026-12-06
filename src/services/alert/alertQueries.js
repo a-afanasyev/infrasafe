@@ -30,6 +30,15 @@ const { alertTypeFamily } = require('./alertConstants');
 //                        controller without such a pair is left out.
 // Only rows that carry current (a leak-only row is not "0 A").
 // Returns null when no controller contributes.
+//
+// [R-22] Because a silent controller drops out of the sum, the sum alone can't
+// tell "healthy" from "partial": 3 × 400 A on 500 kVA is 96 %, and with one
+// controller silent it reads 64 %. So the result also carries
+//   expected_controllers     — primary-fed controllers that carried current in
+//                              the last 24 h (or contribute now);
+//   contributing_controllers — those that made it into the sum.
+// contributing < expected → the sum is a lower bound: valid evidence of
+// overload, not of health (see checkTransformerLoad).
 async function getTransformerLoadSince(transformerId, observationSince, holdSeconds = null) {
     const result = await db.query(
         `SELECT
@@ -40,7 +49,17 @@ async function getTransformerLoadSince(transformerId, observationSince, holdSeco
              MAX(m.ts) AS last_metric_time,
              CASE WHEN t.power_kva > 0 THEN
                  LEAST(100, SUM(m.total) FILTER (WHERE m.ts IS NOT NULL) * 0.4 / t.power_kva * 100)
-             ELSE 0 END AS load_percent
+             ELSE 0 END AS load_percent,
+             COUNT(DISTINCT c.controller_id) FILTER (WHERE m.ts IS NOT NULL) AS contributing_controllers,
+             COUNT(DISTINCT c.controller_id) FILTER (
+                 WHERE b.primary_transformer_id = t.transformer_id
+                   AND (m.ts IS NOT NULL OR EXISTS (
+                       SELECT 1 FROM metrics h
+                       WHERE h.controller_id = c.controller_id
+                         AND h.timestamp > NOW() - INTERVAL '24 hours'
+                         AND (h.amperage_ph1 IS NOT NULL OR h.amperage_ph2 IS NOT NULL OR h.amperage_ph3 IS NOT NULL)
+                   ))
+             ) AS expected_controllers
          FROM transformers t
          LEFT JOIN buildings b
              ON (t.transformer_id = b.primary_transformer_id OR t.transformer_id = b.backup_transformer_id)
@@ -77,7 +96,8 @@ async function getTransformerLoadSince(transformerId, observationSince, holdSeco
         buildings_count: parseInt(row.buildings_count, 10),
         load_percent: parseFloat(row.load_percent),
         last_metric_time: row.last_metric_time,
-        active_controllers_count: null
+        expected_controllers: parseInt(row.expected_controllers, 10),
+        contributing_controllers: parseInt(row.contributing_controllers, 10)
     };
 }
 
@@ -270,9 +290,12 @@ async function hasRecentHeatingAnomaly(controllerId) {
 // это время алертов не создаёт: переоткрытием владеет верификатор (grace, квота,
 // цепочка). В обеих таблицах infrastructure_id — INTEGER, в алертах — varchar:
 // нечисловой id там встретиться не может, поэтому в SQL его не шлём вовсе.
-// [R-03] Тип сопоставляется по семейству: закрытый TRANSFORMER_CRITICAL_OVERLOAD
-// на верификации глушит и TRANSFORMER_OVERLOAD того же трансформатора (на
-// стенде новый алерт приходил именно другим типом). Подавление — тоже.
+// [R-03] Верификация сопоставляется по семейству: закрытый
+// TRANSFORMER_CRITICAL_OVERLOAD на верификации глушит и TRANSFORMER_OVERLOAD
+// того же трансформатора (на стенде новый алерт приходил именно другим типом).
+// [R-21] Подавление — по ТОЧНОМУ типу, как и проверка верификатора
+// (AlertSuppression.isActive): оператор, заглушивший OVERLOAD на сутки, не
+// должен молча заглушить и CRITICAL_OVERLOAD, который больше никто не покажет.
 // [R-08] Строка верификации остаётся pending и после window_until, пока жив
 // lease отправки (dispatch_lease_until, миграция 034, до 240 с): поздний
 // переоткрывающий алерт верификатора привяжется к ней — значит, и обычный путь
@@ -286,15 +309,15 @@ async function isTupleMutedOrVerifying(infraType, infraId, alertType) {
     const result = await db.query(
         `SELECT EXISTS (
                     SELECT 1 FROM alert_suppressions
-                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = ANY($3)
+                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = $3
                       AND cleared_at IS NULL AND suppress_until > NOW()
                 ) OR EXISTS (
                     SELECT 1 FROM alert_verifications
-                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = ANY($3)
+                    WHERE infrastructure_type = $1 AND infrastructure_id = $2 AND alert_type = ANY($4)
                       AND status = 'pending'
                       AND (window_until > NOW() OR dispatch_lease_until > NOW())
                 ) AS owned`,
-        [infraType, id, alertTypeFamily(alertType)]
+        [infraType, id, alertType, alertTypeFamily(alertType)]
     );
     return result.rows[0].owned === true;
 }

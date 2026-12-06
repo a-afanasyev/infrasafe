@@ -53,6 +53,76 @@ describe.each(WORKERS)('[N-22] %s.stop()', (_name, mod) => {
     });
 });
 
+// [N-58] Работа, запущенная слушателями событий, идёт мимо `_running`:
+// переоткрытие (ALERT_REOPENED → _handleReopen, транзакция под advisory-локом) и
+// проверки alertService (LEAK/VOLTAGE/HEATING_CHECK, VERIFY_*). SIGTERM посреди
+// неё закрывал пул под открытой транзакцией.
+describe('[N-58] stop() дожидается работы слушателей событий', () => {
+    const alertEvents = require('../../../src/events/alertEvents');
+    const db = require('../../../src/config/database');
+    const verificationService = require('../../../src/services/alertVerificationService');
+    const alertService = require('../../../src/services/alertService');
+
+    function deferred() {
+        let resolve, reject;
+        const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+        return { promise, resolve, reject };
+    }
+
+    afterEach(() => jest.useRealTimers());
+
+    test('ждёт идущего переоткрытия', async () => {
+        const connect = deferred();
+        db.getPool.mockReturnValue({ connect: () => connect.promise });
+        alertEvents.emit(alertEvents.EVENTS.ALERT_REOPENED, { alertId: 7, reopenChainId: 'chain-n58' });
+
+        let stopped = false;
+        const stopping = verificationService.stop().then(() => { stopped = true; });
+        await new Promise((r) => setTimeout(r, 120));
+        expect(stopped).toBe(false);
+
+        connect.reject(new Error('pool closed'));
+        await stopping;
+        expect(stopped).toBe(true);
+    });
+
+    test('ждёт проверки, запущенной событием телеметрии', async () => {
+        const check = deferred();
+        const spy = jest.spyOn(alertService, 'checkLeak').mockReturnValue(check.promise);
+        alertEvents.emit(alertEvents.EVENTS.LEAK_CHECK, { controllerId: 3 });
+
+        let stopped = false;
+        const stopping = verificationService.stop().then(() => { stopped = true; });
+        await new Promise((r) => setTimeout(r, 120));
+        expect(stopped).toBe(false);
+
+        check.resolve(null);
+        await stopping;
+        expect(stopped).toBe(true);
+        spy.mockRestore();
+    });
+
+    test('зависшая работа не держит остановку дольше бюджета', async () => {
+        jest.useFakeTimers();
+        const hang = deferred();
+        const spy = jest.spyOn(alertService, 'checkHeating').mockReturnValue(hang.promise);
+        alertEvents.emit(alertEvents.EVENTS.HEATING_CHECK, { controllerId: 4 });
+
+        let stopped = false;
+        const stopping = verificationService.stop().then(() => { stopped = true; });
+        await jest.advanceTimersByTimeAsync(STOP_WAIT_MS - 100);
+        expect(stopped).toBe(false);
+        await jest.advanceTimersByTimeAsync(200);
+        await stopping;
+        expect(stopped).toBe(true);
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('alertVerificationService'));
+
+        hang.resolve(null); // не оставлять висящую работу следующим тестам
+        await jest.advanceTimersByTimeAsync(0);
+        spy.mockRestore();
+    });
+});
+
 describe('[N-22] waitForIdle', () => {
     test('не ждёт дольше бюджета и говорит об этом в логе', async () => {
         const stuck = { _running: true };

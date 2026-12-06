@@ -39,7 +39,7 @@
 
 const db = require('../config/database');
 const logger = require('../utils/logger');
-const { waitForIdle } = require('../utils/workerStop');
+const { waitForIdle, trackInflight } = require('../utils/workerStop');
 const { unlockAdvisory } = require('../utils/pgClient');
 const envFlags = require('../utils/envFlags');
 const metrics = require('../observability/metrics');   // [AR-2]
@@ -766,9 +766,11 @@ const singleton = new AlertVerificationService();
 // this ephemeral event is ever lost (process crash between createAlert's emit
 // and this handler).
 //
-// Fire-and-forget: errors are logged but don't propagate.
+// Fire-and-forget: errors are logged but don't propagate. [N-58] Tracked, so
+// stop() waits for it instead of letting shutdown close the pool mid-transaction.
 alertEvents.on(alertEvents.EVENTS.ALERT_REOPENED, (payload) => {
-    void singleton._handleReopen(payload);
+    trackInflight(singleton._handleReopen(payload)
+        .catch(err => logger.error(`alertVerificationService: ALERT_REOPENED handler failed: ${err.message}`)));
 });
 
 module.exports = singleton;

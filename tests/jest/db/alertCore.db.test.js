@@ -502,6 +502,109 @@ describe('[R-03/R-08] глушение по семейству типов и п�
     });
 });
 
+describe('[R-21] подавление глушит точный тип, верификация — семейство', () => {
+    const suppress = (tid, alertType) => AlertSuppression.create({
+        infrastructure_type: 'transformer', infrastructure_id: tid, alert_type: alertType,
+        duration_hours: 24, reason: 'planned_maintenance'
+    });
+
+    test('подавлен OVERLOAD, загрузка ≥ критической → CRITICAL создаётся', async () => {
+        const { tid, controllers } = await newFeeder('R21-warn', 500, 3);
+        await eachSample(controllers, 200, 500);
+        await eachSample(controllers, 140, 500);
+        await suppress(tid, 'TRANSFORMER_OVERLOAD');
+
+        expect(await alertService.checkTransformerLoad(tid)).not.toBeNull();
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(1);
+    });
+
+    test('подавлен CRITICAL → CRITICAL заглушён', async () => {
+        const { tid, controllers } = await newFeeder('R21-crit', 500, 3);
+        await eachSample(controllers, 200, 500);
+        await eachSample(controllers, 140, 500);
+        await suppress(tid, 'TRANSFORMER_CRITICAL_OVERLOAD');
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(0);
+    });
+});
+
+describe('[R-22/R-23] неполная сумма загрузки не выдаётся за здоровую', () => {
+    const metrics = require('../../../src/observability/metrics');
+    let outcomes;
+    beforeEach(() => {
+        outcomes = jest.spyOn(metrics, 'recordAlertCheck');
+    });
+    afterEach(() => outcomes.mockRestore());
+    const outcomesFor = () => outcomes.mock.calls
+        .filter(([type]) => type === 'TRANSFORMER_OVERLOAD').map(([, o]) => o);
+    const verify = (tid) => alertService.checkTransformerLoad(tid, {
+        bypassCooldown: true,
+        reopenContext: {
+            chainId: '00000000-0000-4000-8000-000000000022', sequence: 2,
+            previousAlertId: null, previousUkRequestNumber: null,
+            observationSince: new Date(Date.now() - 5 * 60 * 1000),
+        },
+    });
+
+    // Три дома, у всех есть история за сутки; `silent` последних в окне не прислал.
+    async function feeder(tag, amps, silent) {
+        const f = await newFeeder(tag, 500, 3);
+        await eachSample(f.controllers, 3600, amps);
+        await eachSample(f.controllers.slice(silent), 90, amps);
+        await eachSample(f.controllers.slice(silent), 30, amps);
+        return f;
+    }
+
+    test('3 × 400 А на 500 кВА, один замолчал: 64 % — не «здоров», verify не может заключить', async () => {
+        const { tid } = await feeder('R22-silent', 400, 1);
+
+        const load = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(load.load_percent).toBeCloseTo(64, 5);
+        expect(load.expected_controllers).toBe(3);
+        expect(load.contributing_controllers).toBe(2);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(outcomesFor()).toEqual(['incomplete']);
+        expect(await verify(tid)).toEqual({ checked: false, alert: null });
+    });
+
+    test('двое прислали и уже выше порога — алерт создаётся (сумма — нижняя граница)', async () => {
+        const { tid } = await feeder('R22-lower', 600, 1);
+
+        const created = await alertService.checkTransformerLoad(tid);
+        expect(created).not.toBeNull();
+        expect(created.data.active_controllers).toBe(2);
+        expect(await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid)).toHaveLength(1);
+    });
+
+    test('все прислали: 96 % — алерт, как прежде', async () => {
+        const { tid } = await feeder('R22-all', 400, 0);
+
+        const load = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(load.expected_controllers).toBe(3);
+        expect(load.contributing_controllers).toBe(3);
+        const created = await alertService.checkTransformerLoad(tid);
+        expect(created).not.toBeNull();
+        expect(created.data.active_controllers).toBe(3);
+    });
+
+    test('все прислали, загрузка низкая — здоров: verify checked:true, исход «healthy»', async () => {
+        const { tid } = await feeder('R22-healthy', 100, 0);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(await verify(tid)).toEqual({ checked: true, alert: null });
+        expect(outcomesFor()).toEqual(['healthy', 'healthy']);
+    });
+
+    test('ни одного сэмпла в окне — исход «no_data»', async () => {
+        const { tid } = await feeder('R22-dead', 400, 3);
+
+        expect(await alertService.checkTransformerLoad(tid)).toBeNull();
+        expect(outcomesFor()).toEqual(['no_data']);
+    });
+});
+
 describe('[R-04] течь терпит одиночный здоровый сэмпл; напряжение и отопление — нет', () => {
     const gate = (type, severity, c, since) => alertGates.checkPersistenceGate(
         { type, severity, infrastructure_type: 'controller', infrastructure_id: c },
