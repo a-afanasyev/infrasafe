@@ -67,6 +67,7 @@ docker exec infrasafe-nginx-1 nginx -s reload
 
 # 6. Verify
 log "Verifying InfraSafe health"
+# TLS is verified (no -k): the probe needs the real hostname with a valid certificate, not an IP/internal host.
 curl -s https://infrasafe.uz/health | grep -q healthy && log "InfraSafe /health OK" || \
     log "WARN: /health did not return 'healthy'"
 
