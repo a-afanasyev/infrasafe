@@ -29,6 +29,7 @@ const {
     optionalPositiveNumber,
     optionalCoordinates,
     optionalEndpointCoordinates,
+    optionalLineGeometry,
     optionalNonNegativeNumber,
     optionalIntInRange,
     optionalEnum,
@@ -91,6 +92,7 @@ const validateLineCreate = [
     ...optionalIntInRange('commissioning_year', 'Год ввода в эксплуатацию', YEAR_RANGE),
     ...optionalText('cable_type', 'Тип кабеля'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
     handleValidationErrors,
 ];
 
@@ -104,6 +106,7 @@ const validateLineUpdate = [
     ...optionalIntInRange('commissioning_year', 'Год ввода в эксплуатацию', YEAR_RANGE),
     ...optionalText('cable_type', 'Тип кабеля'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
     handleValidationErrors,
 ];
 
@@ -130,6 +133,7 @@ const WATER_LINE_OPTIONAL_FIELDS = [
     ...optionalEnum('status', 'Статус', WATER_LINE_STATUSES),
     ...optionalDate('installation_date', 'Дата установки'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
 ];
 
 const validateWaterLineCreate = [

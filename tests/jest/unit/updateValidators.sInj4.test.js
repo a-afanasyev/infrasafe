@@ -26,6 +26,7 @@ const stubController = () => new Proxy({}, {
 });
 jest.mock('../../../src/controllers/transformerController', () => stubController());
 jest.mock('../../../src/controllers/waterLineController', () => stubController());
+jest.mock('../../../src/controllers/lineController', () => stubController());
 jest.mock('../../../src/controllers/waterSupplierController', () => stubController());
 jest.mock('../../../src/controllers/coldWaterSourceController', () => stubController());
 jest.mock('../../../src/controllers/heatSourceController', () => stubController());
@@ -216,6 +217,45 @@ describe('[QA #369] поставщики воды: поля таблицы и р
         const res = await put({ contract_date: 'вчера' });
         expect(res.status).toBe(400);
         expect(fields(res)).toContain('contract_date');
+    });
+});
+
+describe('[QA #369] геометрия линий: main_path и branches', () => {
+    const P = { lat: 41.31, lng: 69.24 };
+    const routes = [
+        ['/api/lines', '../../../src/routes/lineRoutes'],
+        ['/api/water-lines', '../../../src/routes/waterLineRoutes'],
+    ];
+
+    test.each(routes)('%s: мусор в геометрии → 400', async (base, file) => {
+        const bad = [
+            { main_path: 'not-an-array' },
+            { main_path: [{ lat: 'x', lng: {} }] },
+            { main_path: [{ lat: 91, lng: 69 }] },
+            { main_path: [{ lat: 41, lng: 181 }] },
+            { main_path: [[41.3, 69.2]] },
+            { main_path: [P, null] },
+            { main_path: Array.from({ length: 1001 }, () => P) },
+            { branches: [[{ lat: 'x', lng: 1 }]] },
+            { branches: [P] },
+            { branches: 'x' },
+        ];
+        for (const body of bad) {
+            const res = await request(buildApp(base, file)).put(`${base}/1`).send(body);
+            expect([JSON.stringify(body).slice(0, 60), res.status]).toEqual([JSON.stringify(body).slice(0, 60), 400]);
+        }
+    });
+
+    test.each(routes)('%s: корректная геометрия и null проходят', async (base, file) => {
+        for (const body of [
+            { main_path: [P, { lat: '41.32', lng: 69.25, order: 1 }] },
+            { main_path: [], branches: [] },
+            { branches: [[P, P]] },
+            { main_path: null, branches: null },
+        ]) {
+            const res = await request(buildApp(base, file)).put(`${base}/1`).send(body);
+            expect([JSON.stringify(body), res.status]).toEqual([JSON.stringify(body), 200]);
+        }
     });
 });
 

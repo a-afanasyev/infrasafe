@@ -110,6 +110,42 @@ const optionalEndpointCoordinates = () => [
 ];
 
 /**
+ * [QA #369] Геометрия линии (`main_path`, `branches` — jsonb). Без проверки
+ * строка давала 500, а `[{lat:"x", lng:{}}]` сохранялся мусором и ломал
+ * отрисовку карты. Точка — объект с lat/lng в диапазоне (число или числовая
+ * строка, как у isFloat; прочие ключи вроде `order` из триггера допустимы).
+ */
+const MAX_PATH_POINTS = 1000;
+const MAX_BRANCHES = 100;
+
+const inRange = (v, min, max) => {
+    if (typeof v !== 'number' && (typeof v !== 'string' || v.trim() === '')) return false;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max;
+};
+
+const isPath = (value) => Array.isArray(value) && value.length <= MAX_PATH_POINTS
+    && value.every((p) => p !== null && typeof p === 'object' && !Array.isArray(p)
+        && inRange(p.lat, -90, 90) && inRange(p.lng, -180, 180));
+
+const optionalLineGeometry = () => [
+    body('main_path').optional({ nullable: true })
+        .custom((value) => {
+            if (!isPath(value)) {
+                throw new Error(`Поле «Трасса линии»: ожидается список точек {lat, lng} в допустимом диапазоне, не больше ${MAX_PATH_POINTS}`);
+            }
+            return true;
+        }),
+    body('branches').optional({ nullable: true })
+        .custom((value) => {
+            if (!Array.isArray(value) || value.length > MAX_BRANCHES || !value.every(isPath)) {
+                throw new Error(`Поле «Ответвления»: ожидается список (не больше ${MAX_BRANCHES}) списков точек {lat, lng}`);
+            }
+            return true;
+        }),
+];
+
+/**
  * Обязательные координаты — там, где колонки NOT NULL.
  *
  * Отдельно от `optionalCoordinates`, а не флагом: у источников воды и тепла
@@ -200,6 +236,7 @@ module.exports = {
     optionalPositiveNumber,
     optionalCoordinates,
     optionalEndpointCoordinates,
+    optionalLineGeometry,
     optionalNonNegativeNumber,
     optionalIntInRange,
     optionalEnum,
