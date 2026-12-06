@@ -84,7 +84,15 @@ BEGIN
         -- [1A-FU2-DB-H2] USAGE+SELECT only for future sequences.
         ALTER DEFAULT PRIVILEGES FOR ROLE infrasafe_app IN SCHEMA public
             GRANT USAGE, SELECT                  ON SEQUENCES TO infrasafe_runtime;
-        -- [1A-FU2-DB-H1] No EXECUTE auto-grant. Each future function explicit.
+        -- [1A-FU2-DB-H1] No EXECUTE default privilege for infrasafe_runtime.
+        -- NOTE: PostgreSQL itself still grants EXECUTE to PUBLIC on every new
+        -- function, and the runtime role is a member of PUBLIC — so a new
+        -- function IS callable by runtime unless its migration revokes PUBLIC.
+        -- For SECURITY DEFINER functions migration 049 and the CI check in
+        -- tests/migrate/fresh-bootstrap-check.sh enforce it (R-24). A
+        -- default-privilege REVOKE from PUBLIC is not
+        -- used: where this role owns PostGIS, extension updates would create
+        -- ST_* functions the runtime role cannot call.
     ELSE
         RAISE NOTICE '09_runtime_role: role infrasafe_app absent (dev bootstrap) — skipping default-privilege grants';
     END IF;
@@ -99,10 +107,12 @@ BEGIN
         WHERE n.nspname = 'public'
           AND p.proname = 'refresh_transformer_analytics'
     ) THEN
+        -- [R-24 / 049] pg_temp явно последним (не названная, она ищется
+        -- первой) и без PUBLIC EXECUTE — DEFINER зовёт только рантайм.
         ALTER FUNCTION public.refresh_transformer_analytics()
             SECURITY DEFINER
-            SET search_path = pg_catalog, public;
-        -- [1A-FU-S-L2] canonical pg_catalog-first ordering
+            SET search_path = pg_catalog, public, pg_temp;
+        REVOKE ALL ON FUNCTION public.refresh_transformer_analytics() FROM PUBLIC;
     END IF;
 END
 $sec_def_09$;
