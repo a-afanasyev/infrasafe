@@ -39,8 +39,18 @@ using the bootstrap CLI `src/cli/create-admin.js` (SEC-13).
 
    Expected output:
    ```
-   Admin created: <username> <<email>> (user_id=N). Log in, complete 2FA setup, then change the password.
+   Admin created: <username> <<email>> (user_id=N).
+   2FA enrollment token (one-time, valid until <ISO time>):
+     <32 hex chars>
+   Log in, enter this token on the 2FA setup step, then change the password.
    ```
+
+   [S-AUTH-6] The token is shown once; only its SHA-256 is stored. Without it
+   the 2FA setup step refuses (otherwise whoever knew the password first could
+   enrol their own authenticator). Lost or expired (24 h) →
+   `node src/cli/issue-2fa-enrollment.js <username>` issues a new one (also for
+   any existing admin without 2FA). `src/cli/reset-2fa.js` prints a fresh
+   token after the reset.
 
    Outcomes & exit codes:
    - `0` — admin **created**.
@@ -51,9 +61,13 @@ using the bootstrap CLI `src/cli/create-admin.js` (SEC-13).
      concurrent runs cannot both insert.
 
 3. **Verify login + complete mandatory 2FA.** Admin accounts require TOTP. Log
-   in at `/login.html`; the first login returns `requires2FASetup` → scan the
-   QR (`/auth/setup-2fa`) → confirm a code (`/auth/confirm-2fa`). 2FA is now
-   active for the account.
+   in at `/login.html`; the first login returns `requires2FASetup` → enter the
+   enrollment token from step 2 → scan the QR (`/auth/setup-2fa`) → confirm a
+   code (`/auth/confirm-2fa`). 2FA is now active and the token is consumed.
+   Five wrong tokens lock only the source (client address) they came from,
+   not the account. Re-issuing a token (`issue-2fa-enrollment`) discards any
+   setup started earlier, clears the account's 2FA lock and prints the lock
+   state.
 
 4. **Rotate the bootstrap password.** Change the password from the one used
    here via the normal app flow. (The bootstrap password may have been typed on

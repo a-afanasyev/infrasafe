@@ -305,6 +305,8 @@ column	users.recovery_codes	jsonb	null
 column	users.role	character varying(20)	null	'user'::character varying
 column	users.sessions_revoked_at	timestamp with time zone	null	
 column	users.totp_enabled	boolean	not null	false
+column	users.totp_enrollment_expires_at	timestamp with time zone	null	
+column	users.totp_enrollment_token_hash	character varying(64)	null	
 column	users.totp_secret	character varying(255)	null	
 column	users.updated_at	timestamp with time zone	null	now()
 column	users.user_id	integer	not null	nextval('users_user_id_seq'::regclass)
@@ -697,6 +699,7 @@ migration	047_transformer_load_sum.sql	2f2319d2938c5c83bff4977900afb0ed2133a83d2
 migration	048_telemetry_received_at.sql	8468d65d8a8373d04c6d58ad233c1af543884d40309eab98c014448e8d9a2f24
 migration	049_security_definer_hardening.sql	f397983ee4cd3277c6cda1908618d7e1910b3655904a3b76bdb2c89347fc6e66
 migration	050_legacy_schema_convergence.sql	bfe515614a98528df04f7e966f60788c71e450e581378f1882803090566ebd85
+migration	051_totp_enrollment_token.sql	0273c13f2fda54616532b5782813936ed10b4dea8d5a0a0fd3445ecebdc8d921
 partition	analytics_history_current	analytics_history
 partition	analytics_history_prev	analytics_history
 relation	account_lockout	r

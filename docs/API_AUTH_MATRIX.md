@@ -94,6 +94,7 @@ Route-level `authenticateJWT` удалён из всех файлов (глоб�
 | `/power-analytics/refresh` (POST) | JWT+Admin | C |
 | `/controllers/update-status-by-activity` (POST) | JWT+Admin | C |
 | `/admin/*` | JWT+Admin | S |
+| `/integration/*` (все, включая `request-counts`, `building-requests/:externalId`) | JWT+Admin (S-AUTH-9) | — |
 
 ---
 

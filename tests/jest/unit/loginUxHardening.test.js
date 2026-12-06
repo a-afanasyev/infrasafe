@@ -109,3 +109,33 @@ describe('[1A-FU-C-L2] login.js normalizes server error messages', () => {
         expect(LOGIN_JS).toMatch(/\[\\w\.\+-\]\+@\[\\w-\]\+/);                  // email
     });
 });
+
+// [S-AUTH-6] Шаг настройки 2FA спрашивает ключ подключения и шлёт его в оба
+// вызова (setup-2fa и confirm-2fa) — и на странице входа, и в модалке карты.
+describe('[S-AUTH-6] enrollment token on the 2FA setup step', () => {
+    const read = (rel) => fs.readFileSync(path.resolve(__dirname, '../../../', rel), 'utf8');
+    const SCRIPT_JS = read('public/script.js');
+
+    test.each([
+        ['public/login.js', LOGIN_JS],
+        ['public/script.js', SCRIPT_JS],
+    ])('%s sends enrollmentToken to setup2fa and confirm2fa', (_name, src) => {
+        expect(src).toMatch(/AUTH_ENDPOINTS\.setup2fa,\s*\{\s*enrollmentToken/);
+        expect(src).toMatch(/AUTH_ENDPOINTS\.confirm2fa,\s*\{\s*code,\s*enrollmentToken/);
+        expect(src).not.toMatch(/AUTH_ENDPOINTS\.setup2fa,\s*\{\s*\}/);
+    });
+
+    test.each([
+        ['frontend-html/login.html', 'enrollment-token'],
+        ['frontend-html/index.html', 'map-enroll-token'],
+    ])('%s has the token input #%s', (file, id) => {
+        expect(read(file)).toContain(`id="${id}"`);
+    });
+
+    test('token errors are not rewritten into "session expired"', () => {
+        expect(LOGIN_JS.indexOf('match: /ключ подключения 2FA неверен'))
+            .toBeGreaterThan(-1);
+        expect(LOGIN_JS.indexOf('match: /ключ подключения 2FA неверен'))
+            .toBeLessThan(LOGIN_JS.indexOf("message: 'Сессия истекла"));
+    });
+});

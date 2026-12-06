@@ -171,7 +171,21 @@ async function releaseAttempt(login, maxAttempts) {
  * и так — все проверки сравнивают её с NOW().
  */
 async function clearAttempts(login) {
-    await db.query('DELETE FROM account_lockout WHERE login = $1', [login]);
+    const { rowCount } = await db.query('DELETE FROM account_lockout WHERE login = $1', [login]);
+    return rowCount;
+}
+
+/**
+ * [S-AUTH-6] Снять счётчики субъекта со ВСЕХ источников (`src:<источник>|<субъект>`).
+ * Субъект сравнивается как суффикс строки, а не шаблоном LIKE по нему.
+ */
+async function clearSourceAttempts(subject) {
+    const { rowCount } = await db.query(
+        `DELETE FROM account_lockout
+          WHERE login LIKE 'src:%' AND right(login, length($1)) = $1`,
+        [`|${subject}`]
+    );
+    return rowCount;
 }
 
 /**
@@ -198,5 +212,6 @@ module.exports = {
     reserveAttempt,
     releaseAttempt,
     clearAttempts,
+    clearSourceAttempts,
     cleanup,
 };

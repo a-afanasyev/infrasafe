@@ -54,6 +54,67 @@ const RECOVERY_SETUP_CACHE_TTL_SECONDS = 900; // 15 min
 // что набор сокращается и больше трёх подряд — это уже не гонка, а шторм.
 const RECOVERY_CONSUME_ATTEMPTS = 3;
 
+// [S-AUTH-6] Ключ подключения 2FA. Без него знания пароля хватало, чтобы
+// привязать свой аутентификатор к админу без 2FA раньше владельца. Ключ
+// выдаёт CLI на хосте (create-admin, reset-2fa, issue-2fa-enrollment); в базе —
+// только SHA-256 и срок. 128 бит случайности: медленный хэш не нужен.
+const ENROLLMENT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const ENROLLMENT_TOKEN_BYTES = 16;
+const hashEnrollmentToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const ZERO_HASH = Buffer.alloc(32);
+
+function enrollmentError(message, statusCode, code) {
+    const error = createError(message, statusCode);
+    error.code = code;
+    error.apiCode = code;
+    return error;
+}
+
+/** Новый ключ и его хэш (create-admin кладёт хэш в свой INSERT). */
+function newEnrollmentToken() {
+    const token = crypto.randomBytes(ENROLLMENT_TOKEN_BYTES).toString('hex');
+    return { token, hash: hashEnrollmentToken(token) };
+}
+
+/**
+ * Выдать ключ подключения 2FA для логина. Прежний ключ заменяется.
+ * @returns {Promise<{token:string, user:object, expiresAt:Date}|null>} null —
+ *          логина нет или 2FA уже включена.
+ */
+async function issueEnrollmentToken(username) {
+    const { token, hash } = newEnrollmentToken();
+    const user = await User.setEnrollmentToken(username, hash, ENROLLMENT_TOKEN_TTL_MS);
+    if (!user) return null;
+    // Отложенный секрет снят в базе — его открытые коды восстановления из кэша
+    // тоже: иначе confirm отдал бы коды от снятой настройки.
+    await cacheService.invalidate(recoverySetupCacheKey(user.user_id));
+    logger.info(`TOTP enrollment token issued for user ${user.user_id}`);
+    return { token, user, expiresAt: user.totp_enrollment_expires_at };
+}
+
+/**
+ * Сверить ключ подключения. Сравнение хэшей — за постоянное время, и оно
+ * выполняется даже без выданного ключа. Отсутствие ключа в запросе — 400 (не
+ * промах: так приходит старая закэшированная страница); неверный, истёкший
+ * или погашенный — 403 ENROLLMENT_TOKEN_INVALID, контроллер оставляет его
+ * промахом источника (authService.reserveEnrollmentAttempt).
+ * @returns {Promise<string>} хэш предъявленного ключа (для погашения)
+ */
+async function assertEnrollmentToken(userId, token) {
+    const candidate = typeof token === 'string' ? token.trim() : '';
+    if (!candidate) {
+        throw enrollmentError('Нужен ключ подключения 2FA — его выдаёт администратор системы', 400, 'ENROLLMENT_TOKEN_REQUIRED');
+    }
+    const providedHash = hashEnrollmentToken(candidate);
+    const state = await User.getEnrollmentToken(userId);
+    const stored = /^[0-9a-f]{64}$/.test(state?.token_hash || '') ? Buffer.from(state.token_hash, 'hex') : null;
+    const equal = crypto.timingSafeEqual(stored || ZERO_HASH, Buffer.from(providedHash, 'hex'));
+    if (!equal || !stored || state.active !== true) {
+        throw enrollmentError('Ключ подключения 2FA неверен или истёк', 403, 'ENROLLMENT_TOKEN_INVALID');
+    }
+    return providedHash;
+}
+
 // SEC-106: anti-replay — track used TOTP codes to prevent reuse within validity window
 const usedCodes = new Map();
 
@@ -153,7 +214,7 @@ async function hashRecoveryCodes(codes) {
     return hashed;
 }
 
-async function generateSetup(userId, username) {
+async function generateSetup(userId, username, enrollmentToken) {
     // Reuse the pending secret if setup is in-flight.
     // Without this guard a user who opens the QR, refreshes, or re-logs-in
     // before scanning ends up with a fresh overwritten secret and the first
@@ -175,6 +236,10 @@ async function generateSetup(userId, username) {
     if (existing.totp_enabled) {
         throw createError('2FA is already enabled for this account', 409);
     }
+
+    // [S-AUTH-6] Секрет (в том числе отложенный секрет начатой настройки)
+    // выдаётся только предъявившему ключ подключения.
+    await assertEnrollmentToken(userId, enrollmentToken);
 
     const isResume = Boolean(existing.totp_secret);
 
@@ -230,7 +295,7 @@ async function generateSetup(userId, username) {
     };
 }
 
-async function confirmSetup(userId, code) {
+async function confirmSetup(userId, code, enrollmentToken) {
     const user = await User.getTotpState(userId);
 
     if (!user) {
@@ -238,11 +303,13 @@ async function confirmSetup(userId, code) {
     }
 
     if (user.totp_enabled) {
-        throw new Error('2FA is already enabled');
+        // 409, не 500: повторный confirm (двойной клик) — не сбой сервера.
+        throw createError('2FA is already enabled', 409);
     }
     if (!user.totp_secret) {
         throw new Error('2FA setup not initiated');
     }
+    const enrollmentTokenHash = await assertEnrollmentToken(userId, enrollmentToken);
 
     // [N-19] Формат проверяется ДО otplib, как в verifyCode (A-11): на
     // нешестизначном значении библиотека бросает, и ответ был 500 вместо 400.
@@ -258,7 +325,15 @@ async function confirmSetup(userId, code) {
         throw new Error('TOTP code already used');
     }
 
-    await User.enableTotp(userId);
+    // [S-AUTH-6] Включение и погашение ключа — один условный UPDATE: ключ мог
+    // истечь или быть погашен параллельным подтверждением после сверки выше.
+    if (!(await User.enableTotp(userId, enrollmentTokenHash))) {
+        // Параллельный confirm успел включить 2FA этим же ключом — это не промах.
+        if ((await User.getTotpState(userId))?.totp_enabled) {
+            throw createError('2FA is already enabled', 409);
+        }
+        throw enrollmentError('Ключ подключения 2FA неверен или истёк', 403, 'ENROLLMENT_TOKEN_INVALID');
+    }
 
     // [M-4] Коды восстановления показываются ЗДЕСЬ — один раз, в момент, когда
     // 2FA действительно включилась. Берём отложенный при setup открытый набор.
@@ -304,7 +379,9 @@ async function verifyCode(userId, code) {
 
     const user = state;
     if (!user.totp_enabled || !user.totp_secret) {
-        throw new Error('2FA is not enabled for this user');
+        // 400, не 500: так приходит verify-2fa от админа, которому положена
+        // настройка (requires2FASetup), — ошибка клиента, а не сервера.
+        throw createError('2FA is not enabled for this user', 400);
     }
 
     // [A-11] Ветка выбирается ПО ФОРМАТУ, до обращения к otplib. Прежний код
@@ -391,6 +468,9 @@ async function disable(userId) {
 }
 
 module.exports = {
+    issueEnrollmentToken,
+    newEnrollmentToken,
+    ENROLLMENT_TOKEN_TTL_MS,
     generateSetup,
     confirmSetup,
     verifyCode,

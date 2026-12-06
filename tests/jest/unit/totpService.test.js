@@ -38,6 +38,12 @@ const otplib = require('otplib');
 const db = require('../../../src/config/database');
 const cacheService = require('../../../src/services/cacheService');
 const totpService = require('../../../src/services/totpService');
+const User = require('../../../src/models/User');
+
+// [S-AUTH-6] Ключ подключения 2FA здесь принят заранее: сверка, срок и
+// погашение проверяются на живой базе (tests/jest/db/totpEnrollmentToken.db.test.js).
+const ENROLL = 'e'.repeat(32);
+const ENROLL_STATE = { token_hash: require('crypto').createHash('sha256').update(ENROLL).digest('hex'), active: true };
 
 // [A-11] Уникальный шестизначный код на вызов: verifyCode отбивает всё, что не
 // похоже на TOTP или на XXXX-XXXX, ещё до обращения к библиотеке, а
@@ -48,7 +54,10 @@ const sixDigits = () => String(sixDigitsCounterSeed++).slice(-6).padStart(6, '0'
 // [N-38] `clearAllMocks` в блоках ниже не снимает очередь `mockResolvedValueOnce`:
 // тест, упавший посреди сценария, оставлял свои ответы БД следующему, и одно
 // падение превращалось в каскад. Сброс здесь идёт раньше блочных beforeEach.
-beforeEach(() => db.query.mockReset());
+beforeEach(() => {
+    db.query.mockReset();
+    jest.spyOn(User, 'getEnrollmentToken').mockResolvedValue(ENROLL_STATE);
+});
 
 describe('totpService — encryption primitives', () => {
     beforeEach(() => jest.clearAllMocks());
@@ -152,7 +161,7 @@ describe('totpService — generateSetup', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        const result = await totpService.generateSetup(42, 'alice');
+        const result = await totpService.generateSetup(42, 'alice', ENROLL);
 
         expect(result.qrCodeUrl).toMatch(/^data:image\/png;base64,/);
         expect(typeof result.secret).toBe('string');
@@ -180,13 +189,13 @@ describe('totpService — generateSetup', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        await totpService.generateSetup(99, 'bob');
+        await totpService.generateSetup(99, 'bob', ENROLL);
         expect(cacheService.invalidate).toHaveBeenCalledWith('auth:user:99');
     });
 
     test('throws "User not found" when user row missing', async () => {
         db.query.mockResolvedValueOnce({ rows: [] });
-        await expect(totpService.generateSetup(404, 'ghost'))
+        await expect(totpService.generateSetup(404, 'ghost', ENROLL))
             .rejects.toThrow('User not found');
     });
 });
@@ -199,7 +208,7 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        const first = await totpService.generateSetup(77, 'carol');
+        const first = await totpService.generateSetup(77, 'carol', ENROLL);
 
         // Second generateSetup: prior encrypted secret present, still not enabled
         // → must reuse the SAME plaintext secret (otherwise user-perceived "different OTPs" bug)
@@ -207,7 +216,7 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedPending, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        const second = await totpService.generateSetup(77, 'carol');
+        const second = await totpService.generateSetup(77, 'carol', ENROLL);
 
         expect(second.secret).toBe(first.secret);
     });
@@ -225,7 +234,7 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        const first = await totpService.generateSetup(78, 'dave');
+        const first = await totpService.generateSetup(78, 'dave', ENROLL);
         const firstSet = cachedSet(78, 0);
 
         const encryptedPending = totpService.encrypt(first.secret);
@@ -233,7 +242,7 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedPending, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        await totpService.generateSetup(78, 'dave');
+        await totpService.generateSetup(78, 'dave', ENROLL);
 
         expect(cachedSet(78, 1)).toEqual(firstSet);
         expect(firstSet).toHaveLength(8);
@@ -243,7 +252,7 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        await totpService.generateSetup(81, 'frank');
+        await totpService.generateSetup(81, 'frank', ENROLL);
 
         expect(cacheService.set).toHaveBeenCalledWith(
             'totp:setup:recovery:81',
@@ -257,14 +266,14 @@ describe('totpService — generateSetup idempotency', () => {
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: null, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        const first = await totpService.generateSetup(83, 'grace');
+        const first = await totpService.generateSetup(83, 'grace', ENROLL);
 
         const encryptedPending = totpService.encrypt(first.secret);
         cacheService.get.mockResolvedValueOnce(null); // cache expired / restart
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedPending, totp_enabled: false }] })
             .mockResolvedValueOnce({ rows: [] });
-        await totpService.generateSetup(83, 'grace');
+        await totpService.generateSetup(83, 'grace', ENROLL);
 
         expect(cachedSet(83, 1)).not.toEqual(cachedSet(83, 0));
         expect(cachedSet(83, 1)).toHaveLength(8);
@@ -285,7 +294,7 @@ describe('totpService — generateSetup idempotency', () => {
         const oldEncrypted = totpService.encrypt('OLDSECRETBASE32');
         db.query.mockResolvedValueOnce({ rows: [{ totp_secret: oldEncrypted, totp_enabled: true }] });
 
-        await expect(totpService.generateSetup(79, 'erin'))
+        await expect(totpService.generateSetup(79, 'erin', ENROLL))
             .rejects.toMatchObject({ statusCode: 409 });
 
         // И ничего не записано: единственный запрос — чтение состояния.
@@ -305,18 +314,21 @@ describe('totpService — confirmSetup', () => {
         const encryptedSecret = totpService.encrypt('JBSWY3DPEHPK3PXP');
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedSecret, totp_enabled: false }] })
-            .mockResolvedValueOnce({ rows: [] });
+            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
         otplib.verifySync = jest.fn().mockReturnValue({ valid: true });
 
         // [M-4] confirmSetup теперь ВОЗВРАЩАЕТ коды восстановления: это
         // единственный момент, когда их показывают, — 2FA уже включена и
         // человек доказал, что аутентификатор у него в руках.
-        const codes = await totpService.confirmSetup(1, '123456');
+        const codes = await totpService.confirmSetup(1, '123456', ENROLL);
         expect(Array.isArray(codes)).toBe(true);
         expect(codes.length).toBeGreaterThan(0);
 
         const enableCall = db.query.mock.calls[1];
         expect(enableCall[0]).toMatch(/UPDATE users SET totp_enabled = true/);
+        // [S-AUTH-6] Включение гасит ключ подключения тем же UPDATE.
+        expect(enableCall[0]).toMatch(/totp_enrollment_token_hash = \$2/);
+        expect(enableCall[1]).toEqual([1, ENROLL_STATE.token_hash]);
         expect(cacheService.invalidate).toHaveBeenCalledWith('auth:user:1');
     });
 
@@ -324,13 +336,13 @@ describe('totpService — confirmSetup', () => {
         const encryptedSecret = totpService.encrypt('JBSWY3DPEHPK3PXP');
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedSecret, totp_enabled: false }] })
-            .mockResolvedValueOnce({ rows: [] });
+            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
         otplib.verifySync = jest.fn().mockReturnValue({ valid: true });
 
         // [N-19] Шестизначный код: confirmSetup, как и verifyCode, отсекает
         // мусорный формат ДО otplib — прежняя строка проходила лишь потому, что
         // verifySync подменена и принимает что угодно (форма A-11).
-        await totpService.confirmSetup(82, sixDigits());
+        await totpService.confirmSetup(82, sixDigits(), ENROLL);
 
         expect(cacheService.invalidate).toHaveBeenCalledWith('totp:setup:recovery:82');
     });
@@ -340,12 +352,12 @@ describe('totpService — confirmSetup', () => {
         db.query.mockResolvedValue({ rows: [{ totp_secret: encryptedSecret, totp_enabled: false }] });
         otplib.verifySync = jest.fn().mockReturnValue({ valid: false });
 
-        await expect(totpService.confirmSetup(2, '000000')).rejects.toThrow('Invalid TOTP code');
+        await expect(totpService.confirmSetup(2, '000000', ENROLL)).rejects.toThrow('Invalid TOTP code');
     });
 
     test('throws "User not found" when row missing', async () => {
         db.query.mockResolvedValue({ rows: [] });
-        await expect(totpService.confirmSetup(999, '123456')).rejects.toThrow('User not found');
+        await expect(totpService.confirmSetup(999, '123456', ENROLL)).rejects.toThrow('User not found');
     });
 
     test('throws "2FA is already enabled" when user already set up', async () => {
@@ -353,14 +365,14 @@ describe('totpService — confirmSetup', () => {
         db.query.mockResolvedValue({ rows: [{ totp_secret: encryptedSecret, totp_enabled: true }] });
         otplib.verifySync = jest.fn().mockReturnValue({ valid: true });
 
-        await expect(totpService.confirmSetup(3, '111111')).rejects.toThrow('2FA is already enabled');
+        await expect(totpService.confirmSetup(3, '111111', ENROLL)).rejects.toThrow('2FA is already enabled');
     });
 
     test('throws "2FA setup not initiated" when totp_secret null', async () => {
         db.query.mockResolvedValue({ rows: [{ totp_secret: null, totp_enabled: false }] });
         otplib.verifySync = jest.fn().mockReturnValue({ valid: true });
 
-        await expect(totpService.confirmSetup(4, '111111')).rejects.toThrow('2FA setup not initiated');
+        await expect(totpService.confirmSetup(4, '111111', ENROLL)).rejects.toThrow('2FA setup not initiated');
     });
 
     test('anti-replay: same (userId, code) rejected via "TOTP code already used"', async () => {
@@ -375,17 +387,17 @@ describe('totpService — confirmSetup', () => {
         // First call succeeds
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedSecret, totp_enabled: false }] })
-            .mockResolvedValueOnce({ rows: [] });
+            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
         // [M-4] Возврат — массив кодов, а не true; тест здесь про анти-реплей,
         // поэтому проверяем лишь то, что первый вызов прошёл.
-        await expect(totpService.confirmSetup(userA, code)).resolves.toEqual(expect.any(Array));
+        await expect(totpService.confirmSetup(userA, code, ENROLL)).resolves.toEqual(expect.any(Array));
 
         // Second call: same user + same code. confirmSetup will re-read the
         // row (we return totp_enabled=false again — simulating a caller that
         // retried before the UPDATE landed). markCodeUsed should catch it.
         db.query
             .mockResolvedValueOnce({ rows: [{ totp_secret: encryptedSecret, totp_enabled: false }] });
-        await expect(totpService.confirmSetup(userA, code))
+        await expect(totpService.confirmSetup(userA, code, ENROLL))
             .rejects.toThrow('TOTP code already used');
     });
 });
@@ -490,7 +502,9 @@ describe('totpService — verifyCode', () => {
 
     test('throws "2FA is not enabled" when user has no secret', async () => {
         db.query.mockResolvedValue({ rows: [{ totp_enabled: false, totp_secret: null }] });
-        await expect(totpService.verifyCode(14, '111111')).rejects.toThrow('2FA is not enabled');
+        // Клиентская ошибка (вход админа без 2FA шлёт verify-2fa), а не 500.
+        await expect(totpService.verifyCode(14, '111111'))
+            .rejects.toMatchObject({ message: expect.stringContaining('2FA is not enabled'), statusCode: 400 });
     });
 });
 

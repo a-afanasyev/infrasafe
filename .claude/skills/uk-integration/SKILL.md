@@ -80,8 +80,8 @@ B-011, и только потом обсуждайте общую сеть.
   (`UK_USE_NEXT_SECRET`).
 - `src/routes/webhookRoutes.js` — POST `/webhooks/uk/building` и
   `/webhooks/uk/request` (полная валидация, TOCTOU-безопасно).
-- `src/routes/integrationRoutes.js` — админский API + эндпоинты для любого
-  авторизованного: config, logs, rules, request-counts, building-requests.
+- `src/routes/integrationRoutes.js` — админский API (весь, S-AUTH-9): config,
+  logs, rules, request-counts, building-requests.
 - `src/utils/webhookValidation.js` — хелперы валидации входа.
 - `src/models/IntegrationConfig.js` — key-value конфиг в БД.
 - `src/models/IntegrationLog.js` — журнал событий синхронизации с пагинацией и фильтрами.
@@ -147,11 +147,12 @@ B-011, и только потом обсуждайте общую сеть.
 
 ## Эндпоинты (фаза 5)
 
-- `GET /integration/request-counts` — любой авторизованный (не только админ),
-  кэш 60 с, Sprint 9: SQL из `alert_request_map`.
-- `GET /integration/building-requests/:externalId` — любой авторизованный,
-  UUID валидируется, Sprint 9: SQL из `alert_request_map`.
-- Оба смонтированы ДО `router.use(isAdmin)` в `integrationRoutes.js`.
+- `GET /integration/request-counts` — только админ, кэш 60 с, Sprint 9: SQL
+  из `alert_request_map`.
+- `GET /integration/building-requests/:externalId` — только админ, UUID
+  валидируется, Sprint 9: SQL из `alert_request_map`.
+- Оба под `router.use(isAdmin)` (S-AUTH-9; раньше стояли выше и читались
+  любой ролью).
 
 ## Состояние фаз
 

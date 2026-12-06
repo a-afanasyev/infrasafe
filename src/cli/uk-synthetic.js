@@ -30,6 +30,7 @@
  *   --wait <сек>      дождаться отправки и ответных вебхуков (по умолчанию 120, 0 — не ждать)
  */
 
+require('./cliStdio'); // первым: stdout — только результат
 const crypto = require('crypto');
 const db = require('../config/database');
 

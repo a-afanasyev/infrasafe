@@ -78,7 +78,9 @@ below for the one-time cutover (host-build remains the break-glass path).
    docker compose -f docker-compose.unified.yml -f docker-compose.profk.yml exec \
      -e ADMIN_PASSWORD='<strong password>' app node src/cli/create-admin.js <username> <email>
    ```
-   Run it after step 10 has started `app`. Log in, complete 2FA setup, change the password.
+   Run it after step 10 has started `app`. It prints a one-time 2FA enrollment token (24 h, S-AUTH-6):
+   log in, enter the token on the 2FA setup step, change the password. Expired/lost token →
+   `app node src/cli/issue-2fa-enrollment.js <username>`.
 10. **App + edge**: `up -d redis app`; extract dist (`scripts/rebuild-frontend.sh prepare && publish`);
     `certbot certonly --standalone -d profk.uz` (then switch renewal to **webroot** — authenticator +
     `webroot_path=/opt/infrasafe/certbot-webroot`, which nginx serves at `/.well-known/acme-challenge/`);

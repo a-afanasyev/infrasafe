@@ -9,6 +9,7 @@ const db = require('../config/database');
 const { CircuitBreakerFactory } = require('../utils/circuitBreaker');
 const AccountLockout = require('../models/AccountLockout');
 const { normalizeSource } = require('../utils/clientSource');
+const metrics = require('../observability/metrics');
 
 // Phase 13: clock-skew tolerance for JWT-cutoff comparison
 const JWT_CUTOFF_SKEW_MS = 5000;
@@ -71,6 +72,11 @@ const LOCKOUT_KEY_PREFIX_RE = /^(src|acct|2fa|reauth):/i;
 const loginKeyHash = (login) => crypto.createHash('sha256').update(String(login)).digest('hex').slice(0, 32);
 const lockoutSubject = (user, login) => (user ? `uid:${user.user_id}` : `login:${loginKeyHash(login)}`);
 const sourceLockoutKey = (source, subject) => `src:${source}|${subject}`;
+// [S-AUTH-6] Промахи ключа подключения 2FA — по ИСТОЧНИКУ, как парольные: знающий
+// пароль иначе запирал бы ещё не подключившего 2FA владельца пятью промахами
+// раз в 15 минут. Субъект `enroll:uid:<id>` не совпадает ни с одним парольным
+// (`uid:`/`login:`), поэтому успешный вход по паролю этот счётчик не сбрасывает.
+const enrollmentSubject = (userId) => `enroll:uid:${userId}`;
 const accountBrakeKey = (subject) => `acct:${subject}`;
 
 // [S-INJ-1] Границы нового пароля и email. 72 байта — предел bcrypt; 254 — RFC 5321.
@@ -119,7 +125,10 @@ class AuthService {
         this.maxLoginAttempts = 5;
         this.lockoutDuration = 15 * 60 * 1000; // 15 минут
 
-        // ARCH-102: circuit breaker for blacklist DB lookups — fail-open on DB outage
+        // ARCH-102: circuit breaker for blacklist DB lookups. [N-24] Ни сбой БД,
+        // ни открытый предохранитель (CIRCUIT_OPEN, fallback не задан) не дают
+        // «не в списке»: в production — отказ (fail-closed, 503), в dev/test и
+        // при AUTH_BLACKLIST_FAIL_OPEN=true — пропуск с warn. См. isTokenBlacklisted.
         this.blacklistBreaker = CircuitBreakerFactory.createDatabaseBreaker('BlacklistDB');
 
         // Periodic cleanup of expired blacklisted tokens (every hour)
@@ -810,10 +819,24 @@ class AuthService {
             return this._rejectLocked(sourceKey);
         }
         const brake = await AccountLockout.reserveAttempt(brakeKey, ACCOUNT_BRAKE_MAX_ATTEMPTS, this._lockoutDurationMs());
+        if (brake.failed_attempts === ACCOUNT_BRAKE_MAX_ATTEMPTS) {
+            this._reportBrakeTrip(brakeKey);
+        }
         if (brake.failed_attempts > ACCOUNT_BRAKE_MAX_ATTEMPTS) {
             await AccountLockout.releaseAttempt(sourceKey, this.maxLoginAttempts);
             return this._rejectLocked(brakeKey);
         }
+    }
+
+    // [Q-14] Тормоз закрывает новые входы владельцу со всех адресов — это
+    // надо видеть, а не узнавать от него. Ровно на резервации, поставившей
+    // блокировку (номер == порогу); отбитые следом попытки не повторяют.
+    // В лог — только user_id: логин (и его хэш) сюда не пишем.
+    _reportBrakeTrip(brakeKey) {
+        const uid = /^acct:uid:(\d+)$/.exec(brakeKey);
+        logger.warn(`Общий тормоз входа сработал: ${ACCOUNT_BRAKE_MAX_ATTEMPTS} парольных промахов, ` +
+            `новые входы приостановлены (${uid ? `user_id=${uid[1]}` : 'несуществующий логин'})`);
+        metrics.incAuthAccountBrakeTripped();
     }
 
     // [1A-FU2-S-M1] Сообщение без времени разблокировки — оно только в логе.
@@ -870,6 +893,45 @@ class AuthService {
      */
     async recordFailed2FA(userId) {
         await this.recordFailedAttempt(twoFaLockoutKey(userId), userId);
+    }
+
+    /**
+     * [S-AUTH-6] Зарезервировать попытку ключа подключения 2FA для источника
+     * ДО сверки (как reserveLoginAttempt): параллельная пачка не обгонит
+     * счётчик. Запертый источник получает ENROLLMENT_TOKEN_INVALID — тот же
+     * ответ, что неверный ключ. Учётную запись это не запирает.
+     * @returns {Promise<string>} ключ счётчика — для releaseEnrollmentAttempt
+     */
+    async reserveEnrollmentAttempt(userId, clientIp) {
+        const key = sourceLockoutKey(normalizeSource(clientIp), enrollmentSubject(userId));
+        const r = await AccountLockout.reserveAttempt(key, this.maxLoginAttempts, this._lockoutDurationMs());
+        if (r.failed_attempts > this.maxLoginAttempts) {
+            logger.warn(`Ключ подключения 2FA: источник заперт для user_id=${userId}`);
+            const error = new Error('Ключ подключения 2FA неверен или истёк');
+            error.statusCode = 403;
+            error.code = 'ENROLLMENT_TOKEN_INVALID';
+            error.apiCode = 'ENROLLMENT_TOKEN_INVALID';
+            throw error;
+        }
+        return key;
+    }
+
+    /** [S-AUTH-6] Вернуть резервацию: ключ сошёлся или до сверки не дошло. */
+    async releaseEnrollmentAttempt(key) {
+        await AccountLockout.releaseAttempt(key, this.maxLoginAttempts);
+    }
+
+    /**
+     * [S-AUTH-6] Выдача ключа оператором — она же разблокировка: снимает
+     * счётчик промахов 2FA учётной записи и счётчики ключа со всех источников.
+     * (`users.account_locked_until` снимает сам User.setEnrollmentToken.)
+     * @returns {Promise<{twoFaCounter:number, enrollmentSources:number}>} сколько
+     *          строк снято — для отчёта CLI
+     */
+    async clearEnrollmentLocks(userId) {
+        const twoFaCounter = await AccountLockout.clearAttempts(twoFaLockoutKey(userId));
+        const enrollmentSources = await AccountLockout.clearSourceAttempts(enrollmentSubject(userId));
+        return { twoFaCounter: twoFaCounter || 0, enrollmentSources: enrollmentSources || 0 };
     }
 
     /** [N-03] Второй фактор пройден — счётчик промахов 2FA снимается. */

@@ -136,7 +136,11 @@ describe('[M-4] коды восстановления выдаются на по
         }));
         jest.doMock('../../../src/models/User', () => ({
             getTotpState: jest.fn(),
-            enableTotp: jest.fn().mockResolvedValue(undefined),
+            enableTotp: jest.fn().mockResolvedValue(true),
+            // [S-AUTH-6] ключ подключения принят (сверка — в db-тесте)
+            getEnrollmentToken: jest.fn().mockResolvedValue({
+                token_hash: require('crypto').createHash('sha256').update('e'.repeat(32)).digest('hex'), active: true
+            }),
             setTotpSecret: jest.fn().mockResolvedValue(undefined),
             setRecoveryCodes: jest.fn().mockResolvedValue(undefined)
         }));
@@ -159,7 +163,7 @@ describe('[M-4] коды восстановления выдаются на по
         pendingSetup();
         cacheService.get.mockResolvedValue(['AAAA-1111', 'BBBB-2222']);
 
-        const codes = await totpService.confirmSetup(5, '123456');
+        const codes = await totpService.confirmSetup(5, '123456', 'e'.repeat(32));
 
         expect(codes).toEqual(['AAAA-1111', 'BBBB-2222']);
         // Набор уже сохранён хэшами на шаге setup — перезаписывать нечего.
@@ -170,7 +174,7 @@ describe('[M-4] коды восстановления выдаются на по
         pendingSetup();
         cacheService.get.mockResolvedValue(null);
 
-        const codes = await totpService.confirmSetup(6, '123456');
+        const codes = await totpService.confirmSetup(6, '123456', 'e'.repeat(32));
 
         // Отдать пользователю пустоту нельзя: перевыпустить коды ему нечем, и
         // он остался бы с включённой 2FA без единого запасного ключа.
@@ -183,7 +187,7 @@ describe('[M-4] коды восстановления выдаются на по
         pendingSetup();
         cacheService.get.mockResolvedValue(['AAAA-1111']);
 
-        await totpService.confirmSetup(7, '123456');
+        await totpService.confirmSetup(7, '123456', 'e'.repeat(32));
 
         expect(cacheService.invalidate).toHaveBeenCalledWith('totp:setup:recovery:7');
     });

@@ -219,10 +219,73 @@ async function resetTotpByUsername(username) {
     return rows[0];
 }
 
-/** Включить 2FA — подтверждение настройки. */
-async function enableTotp(userId) {
-    await db.query('UPDATE users SET totp_enabled = true WHERE user_id = $1', [userId]);
-    await invalidateCache(userId);
+/**
+ * [S-AUTH-6] Выдать ключ подключения 2FA: хэш и срок. Только аккаунту без
+ * включённой 2FA; прежний ключ заменяется.
+ *
+ * Тем же UPDATE:
+ *   - снимается отложенный секрет и коды начатой настройки — иначе секрет,
+ *     полученный посторонним до выдачи ключа, «продолжился» бы у владельца,
+ *     и тот включил бы 2FA на чужой аутентификатор;
+ *   - снимается блокировка учётной записи: выдача ключа оператором — она же
+ *     разблокировка (промахи ключа запирают только источник, а прежняя
+ *     блокировка могла остаться от промахов 2FA).
+ *
+ * @returns {Promise<{user_id:number, username:string, role:string,
+ *          totp_enrollment_expires_at:Date, was_locked_until:Date|null}|null>}
+ *          null — логина нет или 2FA уже включена. `was_locked_until` —
+ *          снятая действовавшая блокировка, иначе null.
+ */
+async function setEnrollmentToken(username, tokenHash, ttlMs) {
+    const { rows } = await db.query(
+        `UPDATE users u
+            SET totp_enrollment_token_hash = $2,
+                totp_enrollment_expires_at = NOW() + ($3 || ' milliseconds')::interval,
+                totp_secret = NULL,
+                recovery_codes = NULL,
+                account_locked_until = NULL
+           FROM (SELECT user_id, account_locked_until FROM users WHERE username = $1 FOR UPDATE) prev
+          WHERE u.user_id = prev.user_id AND u.totp_enabled = false
+      RETURNING u.user_id, u.username, u.role, u.totp_enrollment_expires_at,
+                CASE WHEN prev.account_locked_until > NOW() THEN prev.account_locked_until END AS was_locked_until`,
+        [username, tokenHash, String(ttlMs)]
+    );
+    if (!rows.length) return null;
+    await invalidateCache(rows[0].user_id);
+    return rows[0];
+}
+
+/** [S-AUTH-6] Хэш ключа подключения и действует ли он (срок — по часам БД). */
+async function getEnrollmentToken(userId) {
+    const { rows } = await db.query(
+        `SELECT totp_enrollment_token_hash AS token_hash,
+                COALESCE(totp_enrollment_expires_at > NOW(), false) AS active
+           FROM users WHERE user_id = $1`,
+        [userId]
+    );
+    return rows[0] || null;
+}
+
+/**
+ * Включить 2FA — подтверждение настройки. [S-AUTH-6] Только с действующим
+ * ключом подключения, и тем же UPDATE ключ гасится: проверка и погашение не
+ * разделены окном, повторно ключ не сработает.
+ *
+ * @returns {Promise<boolean>} включена ли (false — ключ не тот, истёк или
+ *          уже погашен)
+ */
+async function enableTotp(userId, enrollmentTokenHash) {
+    const { rowCount } = await db.query(
+        `UPDATE users SET totp_enabled = true,
+                totp_enrollment_token_hash = NULL,
+                totp_enrollment_expires_at = NULL
+          WHERE user_id = $1 AND totp_enabled = false
+            AND totp_enrollment_token_hash = $2
+            AND totp_enrollment_expires_at > NOW()`,
+        [userId, enrollmentTokenHash]
+    );
+    if (rowCount > 0) await invalidateCache(userId);
+    return rowCount > 0;
 }
 
 /**
@@ -277,6 +340,8 @@ module.exports = {
     updateLastLogin,
     setTotpSecret,
     resetTotpByUsername,
+    setEnrollmentToken,
+    getEnrollmentToken,
     enableTotp,
     setRecoveryCodes,
     consumeRecoveryCode,

@@ -330,8 +330,8 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 
 | Метод | Путь | Авторизация | Описание |
 |-------|------|------------|----------|
-| GET | `/request-counts` | JWT | Статистика заявок (60s кеш) |
-| GET | `/building-requests/:externalId` | JWT | Заявки по зданию (UUID) |
+| GET | `/request-counts` | JWT+Admin | Статистика заявок (60s кеш) |
+| GET | `/building-requests/:externalId` | JWT+Admin | Заявки по зданию (UUID) |
 | GET | `/config` | JWT+Admin | Конфигурация (маскированные секреты) |
 | PUT | `/config` | JWT+Admin | Обновление конфигурации |
 | GET | `/logs` | JWT+Admin | Логи интеграции (фильтры) |

@@ -12,12 +12,13 @@ const { isAdmin } = require('../middleware/auth');
 const { validateIntParam } = require('../middleware/validators');
 const integrationController = require('../controllers/integrationController');
 
-// --- Routes accessible to any authenticated user (JWT, no admin) ---
+// [S-AUTH-9] Все маршруты интеграции — только admin. request-counts и
+// building-requests раньше стояли выше и читались любой ролью; фронт их не
+// вызывает.
+router.use(isAdmin);
+
 router.get('/request-counts', integrationController.getRequestCounts);
 router.get('/building-requests/:externalId', integrationController.getBuildingRequests);
-
-// All remaining integration routes require admin access
-router.use(isAdmin);
 
 // Route definitions
 router.get('/config', integrationController.getConfig);
