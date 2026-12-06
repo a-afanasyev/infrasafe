@@ -12,9 +12,16 @@
 # Persistence
 appendonly yes
 
-# Memory cap + eviction (mirrors the previous inline command flags)
+# Memory cap, NO eviction (S-PERIM-15).
+# Besides the response cache this Redis holds rate-limiter counters and the
+# replay-dedup keys of signed telemetry and UK webhooks. allkeys-lru could
+# silently evict those under memory pressure (a reset limiter, an accepted
+# replay). volatile-lru would not help: every key the app writes carries a TTL.
+# With noeviction a full Redis rejects writes with OOM; the app catches that
+# and falls back to its per-process in-memory limiter / dedup / no cache, and
+# the TTLs free the memory on their own.
 maxmemory 256mb
-maxmemory-policy allkeys-lru
+maxmemory-policy noeviction
 
 # Authentication — REQUIRED in production.
 # Use a 64-char hex secret (openssl rand -hex 32): hex avoids URL-encoding

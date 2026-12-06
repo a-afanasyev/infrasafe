@@ -67,7 +67,7 @@ docker exec infrasafe-nginx-1 nginx -s reload
 
 # 6. Verify
 log "Verifying InfraSafe health"
-curl -sk https://infrasafe.uz/health | grep -q healthy && log "InfraSafe /health OK" || \
+curl -s https://infrasafe.uz/health | grep -q healthy && log "InfraSafe /health OK" || \
     log "WARN: /health did not return 'healthy'"
 
 log "Rollback complete. InfraSafe back to InfraSafe-only mode."
