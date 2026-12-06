@@ -10,7 +10,7 @@
 ## Технологический стек
 
 ### Бэкенд
-- **Платформа:** Node.js 20+ / Express.js
+- **Платформа:** Node.js 22+ / Express.js
 - **База данных:** PostgreSQL 15+ с PostGIS
 - **Авторизация:** JWT (access + refresh tokens, blacklist, account locking)
 - **API документация:** Swagger/OpenAPI 3.0 — **только dev**: `src/server.js:138` монтирует `/api-docs` при `NODE_ENV !== 'production'`, в прод-образе пакетов нет (AUD-042)
@@ -132,7 +132,7 @@
 │   ├── init/
 │   │   ├── 01_init_database.sql       # Схема БД (PostGIS, все таблицы)
 │   │   └── 02_seed_data.sql           # Тестовые данные (17 зданий, Ташкент)
-│   └── migrations/                    # Миграции 003-044 + раннер (scripts/migrate.sh, AUD-002)
+│   └── migrations/                    # Миграции 003–047 + раннер (scripts/migrate.sh, AUD-002)
 ├── generator/                         # Сервис генерации метрик (отдельный package.json)
 ├── tests/
 │   ├── jest/
@@ -141,11 +141,11 @@
 │   │   └── security/                  # Тесты безопасности (SQL injection, XSS)
 │   └── orchestrator/                  # Unified test runner (bash)
 ├── docker-compose.dev.yml             # Docker для разработки
-├── docker-compose.unified.yml         # Единое развертывание (прод + локально)
+├── docker-compose.unified.yml         # Боевые площадки (локально не поднимается)
 ├── docker-compose.generator.yml       # Генератор метрик
 ├── index.html                         # Главная страница (карта)
 ├── admin.html                         # Административная панель
-├── about.html, contacts.html          # Информационные страницы
+├── about.html                         # Информационная страница
 ├── documentation.html                 # Страница документации
 ├── nginx.conf                         # Конфигурация Nginx
 ├── CLAUDE.md                          # Контекст для Claude Code
@@ -178,15 +178,13 @@ openssl rand -base64 32    # → TOTP_ENCRYPTION_KEY
 # Сборка фронтенд-бандлов (postinstall собирает public/dist)
 npm ci
 
-# Для разработки
+# Для разработки. docker-compose.unified.yml — боевой: ему нужны внешние
+# сети и сертификаты, локально он не поднимется.
 docker compose -f docker-compose.dev.yml up --build -d
-
-# Или единое развертывание
-docker compose -f docker-compose.unified.yml up --build -d
 
 # [A-15] ОБЯЗАТЕЛЬНЫЙ шаг на чистом томе — иначе схема отстанет от кода.
 # database/init/ доводит базу только до миграции 017; всё, что появилось
-# позже (018–043+), применяет раннер. Пропустив его, вы получите стек,
+# позже (018–047), применяет раннер. Пропустив его, вы получите стек,
 # который поднимается и тут же шумит ошибками: нет uk_outbox, нет
 # alert_verifications, нет сезонных колонок, а вход ломается на
 # sessions_revoked_at из миграции 043 — колонке, которую читает

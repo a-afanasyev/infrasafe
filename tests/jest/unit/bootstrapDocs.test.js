@@ -59,4 +59,23 @@ describe('[A-15] инструкция подъёма с нуля не теряе
         const latest = latestMigrationNumber();
         expect(latest).toBeGreaterThan(baseline);
     });
+
+    test('номер миграции, до которой доводит init, совпадает с baseline', () => {
+        const m = README.match(/только до миграции (\d{3})/);
+        expect(m).not.toBeNull();
+        expect(parseInt(m[1], 10)).toBe(initBaselineNumber());
+    });
+
+    test('[N-16] диапазоны миграций в README не отстают от каталога', () => {
+        // «003-044», «018–043+» пережили миграции 045–047: закрытый диапазон
+        // обязан кончаться последней миграцией каталога.
+        const latest = latestMigrationNumber();
+        const uppers = [...README.matchAll(/\b\d{3}\s*[-–]\s*(\d{3})\b/g)].map((m) => parseInt(m[1], 10));
+        uppers.forEach((upper) => expect(upper).toBe(latest));
+    });
+
+    test('[N-16] quick start не предлагает поднимать unified локально', () => {
+        // unified — боевой compose: внешние сети и сертификаты, локально он не поднимется.
+        expect(README).not.toMatch(/docker compose -f docker-compose\.unified\.yml up/);
+    });
 });
