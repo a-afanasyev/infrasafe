@@ -46,4 +46,14 @@ describe.each(Object.entries(CONFIGS))('[аудит 06.12] %s', (slug, rel) => {
         for (const v of tlsVhosts(raw)) bare = bare.replace(v.body, '');
         expect(bare).not.toMatch(/proxy_cookie_path/);
     });
+
+    test('[Q-27] старое имя infrasafe.aisolutions.uz не доверено ни в CSP, ни в CORS', () => {
+        const src = stripComments(raw) + stripComments(read(`nginx-config/security-headers.${slug}.conf`));
+        for (const csp of src.match(/Content-Security-Policy\s+"[^"]*"/g) || []) {
+            expect(csp).not.toMatch(/aisolutions/);
+        }
+        const cors = src.match(/map\s+\$http_origin\s+\$cors_origin\s*\{([^}]*)\}/);
+        expect(cors).not.toBeNull();
+        expect(cors[1]).not.toMatch(/aisolutions/);
+    });
 });

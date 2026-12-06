@@ -44,7 +44,7 @@ JWT_SECRET=$(openssl rand -base64 64)
 JWT_REFRESH_SECRET=$(openssl rand -base64 64)
 
 # CORS — указать домен production
-CORS_ORIGINS=https://infrasafe.aisolutions.uz
+CORS_ORIGINS=https://infrasafe.uz
 
 # UK Integration
 UK_WEBHOOK_SECRET=$(openssl rand -hex 32)

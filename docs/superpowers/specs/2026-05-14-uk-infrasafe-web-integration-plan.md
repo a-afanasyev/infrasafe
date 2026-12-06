@@ -840,7 +840,7 @@ REDIS_URL=redis://:<random>@uk-redis:6379/0
 TELEGRAM_BOT_TOKEN=<from BotFather>
 
 FRONTEND_URL=https://infrasafe.uz
-CORS_ORIGINS=https://infrasafe.uz,https://infrasafe.aisolutions.uz,https://web.telegram.org
+CORS_ORIGINS=https://infrasafe.uz,https://web.telegram.org
 
 INFRASAFE_WEBHOOK_ENABLED=true
 INFRASAFE_WEBHOOK_URL=http://infrasafe-app:3000/api/webhooks/uk
