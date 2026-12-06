@@ -29,7 +29,7 @@ detect_api_configuration() {
         return 0
     fi
     
-    # Проверяем порт 8080 (frontend + proxy)
+    # Проверяем порт 8080 (локальный прокси, если поднят)
     if curl -s --connect-timeout 2 "http://localhost:8080/api" >/dev/null 2>&1; then
         export TEST_CONFIG_API_PORT="8080"
         export TEST_CONFIG_API_URL="http://localhost:8080"

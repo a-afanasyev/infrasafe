@@ -632,7 +632,7 @@ Express → metricController.receiveTelemetry → DB insert + Controller.recordT
 
 | Сервис | Порт | Образ | Ресурсы (prod) |
 |--------|------|-------|---------------|
-| frontend | 8088 (dev) / 8080 (prod) | Nginx Alpine | 0.5 CPU, 128M RAM |
+| frontend (только dev) | 8088 | Nginx Alpine | - |
 | app | 3000 | Node.js 20 | 1 CPU, 512M RAM |
 | postgres | 5435 (dev) / 5432 | PostGIS 15 | 2 CPU, 1G RAM |
 | nginx proxy | 80/443 | Nginx Alpine | - |
@@ -823,7 +823,7 @@ npm run test:watch           # Watch mode
 │   │   └── e2e/ (13 files)
 │   ├── smoke/, load/, orchestrator/
 │   └── config/
-├── nginx.conf, nginx.production.conf
+├── nginx-config/ (nginx.production.conf, nginx.profk.conf, nginx.dev.conf)
 ├── docker-compose.dev.yml, docker-compose.prod.yml, docker-compose.unified.yml
 ├── Dockerfile.*, Dockerfile.frontend.*
 ├── swagger/                   # API documentation

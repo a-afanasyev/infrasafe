@@ -147,7 +147,6 @@
 ├── admin.html                         # Административная панель
 ├── about.html                         # Информационная страница
 ├── documentation.html                 # Страница документации
-├── nginx.conf                         # Конфигурация Nginx
 ├── CLAUDE.md                          # Контекст для Claude Code
 └── package.json                       # v1.0.1, Apache-2.0
 ```

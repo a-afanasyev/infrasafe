@@ -152,18 +152,17 @@ describe('A12-15 — литерал старого пароля БД тольк�
     });
 });
 
-describe('#13 — frontend, redis и postgres под no-new-privileges и cap_drop', () => {
+describe('#13 — redis и postgres под no-new-privileges и cap_drop', () => {
     const unified = compose('docker-compose.unified.yml');
 
-    test.each(['frontend', 'redis', 'postgres'])('%s: cap_drop ALL + no-new-privileges', (name) => {
+    test.each(['redis', 'postgres'])('%s: cap_drop ALL + no-new-privileges', (name) => {
         const service = unified.services[name];
         expect(service.cap_drop).toEqual(['ALL']);
         expect(service.security_opt).toContain('no-new-privileges:true');
     });
 
     test('возвращены только привилегии, без которых entrypoint не стартует', () => {
-        // frontend работает от непривилегированного пользователя на 8080.
-        expect(unified.services.frontend.cap_add).toBeUndefined();
+        // [Q-32] сервис frontend удалён — см. unifiedNoDeadFrontend.test.js.
         // Entrypoint'ы redis и postgres стартуют от root, чинят владельца тома и
         // сбрасывают привилегии — ровно на это и возвращён набор. Подобран
         // запуском: без DAC_READ_SEARCH оба стартуют на пустом томе и падают на

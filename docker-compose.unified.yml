@@ -1,53 +1,4 @@
 services:
-  # Фронтенд на Nginx
-  frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile.unified
-      target: frontend
-    ports:
-      # [P-PENTEST-1] Bind to loopback only. The TLS-terminating prod nginx is
-      # the sole internet-facing edge and reaches this service via docker-DNS
-      # over leaflet-network (proxy_pass http://frontend in nginx config), NOT
-      # via the host-published port. Loopback-binding keeps :8080 off the
-      # public interface without breaking the edge.
-      - "127.0.0.1:8080:8080"
-    depends_on:
-      - app
-    networks:
-      - leaflet-network
-    restart: unless-stopped
-    # [аудит #12, п. 13] Процесс и так непривилегированный (nginx-user, порт
-    # 8080), поэтому capabilities не нужны вовсе — ни одна не возвращается.
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    # [Sprint 6 / P1-V13] Hardening ported from the now-deprecated
-    # docker-compose.prod.yml — resource caps, healthcheck, log rotation.
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 128M
-        reservations:
-          cpus: '0.1'
-          memory: 64M
-    healthcheck:
-      # [B-014] Use 127.0.0.1 instead of `localhost`: alpine resolves localhost
-      # to ::1 (IPv6) first, but nginx binds only to 0.0.0.0 (IPv4). Result was
-      # `Connection refused` on every health probe — FailingStreak=1560 (~13ч)
-      # despite the public site working fine.
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
   # Бэкенд API
   app:
     build:
@@ -110,7 +61,7 @@ services:
       # infrasafe-network — где живёт postgres на проде (наследие prod.yml топологии).
       # Объявлен как external ниже чтобы compose не пересоздавал существующую сеть.
       - infrasafe-network
-      # leaflet-network — общая шина с frontend / redis / nginx.
+      # leaflet-network — общая шина с redis / nginx.
       - leaflet-network
     restart: unless-stopped
     # [S-PERIM-10, аудит 05.11.2026] Базовый hardening контейнера приложения:
@@ -139,8 +90,8 @@ services:
           cpus: '0.5'
           memory: 256M
     healthcheck:
-      # [B-014] Same IPv6/IPv4 fix as frontend — use 127.0.0.1 explicitly so
-      # we don't depend on the resolver's default v6/v4 preference.
+      # [B-014] 127.0.0.1, not localhost — alpine resolves localhost to ::1 first;
+      # this way we don't depend on the resolver's default v6/v4 preference.
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 5s
@@ -276,7 +227,7 @@ services:
     # [B-016] postgres lives on infrasafe-network — the shared app↔DB bus and the
     # network the prod container actually runs in. The earlier `leaflet-network`
     # declaration was drift vs runtime (app reaches the DB over infrasafe-network,
-    # which both share; leaflet is the nginx/frontend edge bus). Declaration-only
+    # which both share; leaflet is the nginx edge bus). Declaration-only
     # alignment — prod runtime already matches, so no recreate is required.
     networks:
       - infrasafe-network
@@ -400,7 +351,7 @@ services:
 
   # Nginx Production - Reverse Proxy с SSL
   # Подключён к двум сетям:
-  #   - leaflet-network: app, frontend, postgres (InfraSafe stack)
+  #   - leaflet-network: app, redis (InfraSafe stack)
   #   - uk-network: uk-frontend, uk-management-api (UK stack, external)
   nginx:
     image: nginx:1.31-alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2
@@ -441,7 +392,6 @@ services:
       - ./data:/usr/share/nginx/html/data:ro
     depends_on:
       - app
-      - frontend
     networks:
       - leaflet-network
       - uk-network
