@@ -204,6 +204,37 @@ describe('graceful shutdown and process handlers', () => {
     });
 });
 
+// [N-58] Каждый stop() воркера ждёт общий набор фоновой работы до STOP_WAIT_MS;
+// последнее ожидание в gracefulShutdown не должно начинать свои 5 с заново:
+// вместе это 10 с, и forceExit выходил с кодом 1, не закрыв пул и Redis.
+describe('[N-58] зависший слушатель не доводит остановку до forceExit', () => {
+    const { trackInflight, STOP_WAIT_MS } = require('../../../src/utils/workerStop');
+
+    afterEach(() => {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+    });
+
+    it('пул закрывается и выход с кодом 0 по общему сроку STOP_WAIT_MS', async () => {
+        jest.useFakeTimers();
+        const exit = jest.spyOn(process, 'exit').mockImplementation(() => {});
+        const onSigterm = process.listeners('SIGTERM').find((l) => String(l).includes('gracefulShutdown'));
+        let release;
+        trackInflight(new Promise((r) => { release = r; }));
+
+        onSigterm();
+        await jest.advanceTimersByTimeAsync(STOP_WAIT_MS + 500);
+
+        expect(db.close).toHaveBeenCalled();
+        expect(exit).toHaveBeenCalledWith(0);
+        expect(exit).not.toHaveBeenCalledWith(1);
+
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        exit.mockRestore();
+    });
+});
+
 describe('database initialization', () => {
     it('db.init mock was called during module load (verified before clearAllMocks)', () => {
         // db.init() is called at module load time by server.js.

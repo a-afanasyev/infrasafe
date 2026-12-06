@@ -8,6 +8,7 @@
 
 const express = require('express');
 const { getMapLayerCounts } = require('../controllers/mapLayerCountsController');
+const { applyMapDataRateLimit } = require('../middleware/rateLimiter');
 
 const router = express.Router();
 
@@ -41,6 +42,8 @@ const router = express.Router();
  *                     heat_sources:  { type: integer }
  *                     alerts_active: { type: integer }
  */
-router.get('/', getMapLayerCounts);
+// [S-AUTH-8] Публичный маршрут — тот же лимитер данных карты, что у
+// /buildings-metrics (общий бакет на IP).
+router.get('/', applyMapDataRateLimit, getMapLayerCounts);
 
 module.exports = router;

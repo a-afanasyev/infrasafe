@@ -105,7 +105,9 @@ updates:
           - "*"
 
   - package-ecosystem: docker
-    directory: /
+    # [N-12] generator/Dockerfile закреплён digest-ом — без этого каталога
+    # Dependabot его не видит, и закреплённое застыло бы.
+    directories: ["/", "/generator"]
     schedule:
       interval: weekly
       day: monday
@@ -155,6 +157,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: redis
         update-types: ["version-update:semver-major"]
+      # [N-50] Та же LTS-линия node, что в блоке docker выше: без этого
+      # отклонения сюда пришёл node 25 для стенда миграций (PR #310).
+      - dependency-name: node
+        versions: [">= 23, < 24", ">= 25, < 26", ">= 27, < 28"]
     labels:
       - dependencies
       - docker

@@ -38,7 +38,8 @@ const SEEN_SIGNATURE_MAX_ENTRIES = 10000;
 const DEDUP_KEY_PREFIX = 'ukwh:nonce:';
 
 class UKWebhookVerifier {
-    // [P0-2] sigHash → expireAt(ms). All-in-memory; single-replica today.
+    // [P0-2] sigHash → expireAt(ms). Process-local dedup, written on every
+    // accepted signature (with or without Redis) — see verifyWebhookSignature.
     _seenSignatures = new Map();
 
     /**
@@ -149,11 +150,33 @@ class UKWebhookVerifier {
             // Track sig hashes with TTL; reject if seen before.
             //
             // [Sprint 4] Redis-backed when available — multi-replica safe.
-            // SET NX EX is atomic: returns OK only on first insert, nil
-            // otherwise. If Redis is degraded, fall through to Map.
+            // SET NX EX is atomic: returns OK only on first insert, nil otherwise.
+            //
+            // [ревью #363] Map процесса пишется ВСЕГДА и проверяется первой:
+            // раньше она была только запасным путём, а при noeviction
+            // переполненный Redis отвечает OOM даже на SET NX существующего
+            // ключа — catch уходил в Map, которая подписей, принятых через
+            // Redis, не видела, и реплей проходил. Запись стоит ДО await, так
+            // что параллельный дубль в этом процессе её увидит.
             const nowMs = Date.now();
             // [A-12] Ключ — от КАНОНИЧЕСКОЙ подписи, а не от строки заголовка.
             const sigHash = crypto.createHash('sha256').update(canonical).digest('hex');
+            // [CodeQL js/log-injection] timestamp originates from the webhook
+            // header but the HMAC check above has already proven the entire
+            // signed payload is authentic — so `timestamp` cannot be
+            // attacker-shaped here. Still, cast to integer + truncate hash so a
+            // corrupt branch cannot land newlines in logs.
+            const tsInt = Number.parseInt(timestamp, 10) || 0;
+
+            const prevExpireAt = this._seenSignatures.get(sigHash);
+            if (prevExpireAt !== undefined && prevExpireAt > nowMs) {
+                logger.warn(
+                    'ukWebhookVerifier.verifyWebhookSignature: replay attempt detected ' +
+                    `(memory) for signature ${sigHash.slice(0, 16)}... (timestamp ${tsInt})`
+                );
+                return false;
+            }
+            this._rememberSignature(sigHash, nowMs);
 
             const client = redisClient.getClient();
             if (client && redisClient.isReady()) {
@@ -166,60 +189,49 @@ class UKWebhookVerifier {
                         'NX'
                     );
                     if (setResult === null) {
-                        // [CodeQL js/log-injection] timestamp originates from the
-                        // webhook header but the HMAC check above has already
-                        // proven the entire signed payload is authentic — so
-                        // `timestamp` cannot be attacker-shaped here. Still,
-                        // cast to integer + truncate hash so a corrupt branch
-                        // cannot land newlines in logs.
-                        const tsInt = Number.parseInt(timestamp, 10) || 0;
                         logger.warn(
                             'ukWebhookVerifier.verifyWebhookSignature: replay attempt detected ' +
                             `(Redis) for signature ${sigHash.slice(0, 16)}... (timestamp ${tsInt})`
                         );
                         return false;
                     }
-                    return true;
                 } catch (err) {
-                    logger.warn(`ukWebhookVerifier.verifyWebhookSignature: Redis dedup failed, using memory fallback: ${err.message}`);
+                    // [ревью #363] Redis есть, но дедуп не записался — отказ
+                    // (fail-closed): другая реплика могла этот вебхук уже
+                    // принять. УК повторит доставку; запись в Map снимается,
+                    // иначе повтор тем же вебхуком упёрся бы в «реплей».
+                    this._seenSignatures.delete(sigHash);
+                    logger.error(`ukWebhookVerifier.verifyWebhookSignature: Redis dedup failed, rejecting (fail-closed): ${err.message}`);
+                    return false;
                 }
             }
-
-            // In-memory fallback (single-replica only).
-            const prevExpireAt = this._seenSignatures.get(sigHash);
-            if (prevExpireAt !== undefined && prevExpireAt > nowMs) {
-                const tsInt = Number.parseInt(timestamp, 10) || 0;
-                logger.warn(
-                    'ukWebhookVerifier.verifyWebhookSignature: replay attempt detected ' +
-                    `(memory) for signature ${sigHash.slice(0, 16)}... (timestamp ${tsInt})`
-                );
-                return false;
-            }
-
-            // Lazy cleanup when the map grows past the soft cap.
-            if (this._seenSignatures.size >= SEEN_SIGNATURE_MAX_ENTRIES) {
-                for (const [k, v] of this._seenSignatures) {
-                    if (v <= nowMs) this._seenSignatures.delete(k);
-                }
-                if (this._seenSignatures.size >= SEEN_SIGNATURE_MAX_ENTRIES) {
-                    const oldestKey = this._seenSignatures.keys().next().value;
-                    if (oldestKey !== undefined) {
-                        this._seenSignatures.delete(oldestKey);
-                        logger.warn(
-                            `ukWebhookVerifier.verifyWebhookSignature: nonce map at hard cap ` +
-                            `(${SEEN_SIGNATURE_MAX_ENTRIES}); evicted oldest entry. ` +
-                            `Configure REDIS_URL to switch to multi-replica-safe dedup.`
-                        );
-                    }
-                }
-            }
-
-            this._seenSignatures.set(sigHash, nowMs + SEEN_SIGNATURE_TTL_MS);
             return true;
         } catch (error) {
             logger.error(`ukWebhookVerifier.verifyWebhookSignature error: ${error.message}`);
             return false;
         }
+    }
+
+    // Запомнить подпись в Map процесса; мягкий предел — сначала истёкшие,
+    // затем самая старая запись.
+    _rememberSignature(sigHash, nowMs) {
+        if (this._seenSignatures.size >= SEEN_SIGNATURE_MAX_ENTRIES) {
+            for (const [k, v] of this._seenSignatures) {
+                if (v <= nowMs) this._seenSignatures.delete(k);
+            }
+            if (this._seenSignatures.size >= SEEN_SIGNATURE_MAX_ENTRIES) {
+                const oldestKey = this._seenSignatures.keys().next().value;
+                if (oldestKey !== undefined) {
+                    this._seenSignatures.delete(oldestKey);
+                    logger.warn(
+                        `ukWebhookVerifier.verifyWebhookSignature: nonce map at hard cap ` +
+                        `(${SEEN_SIGNATURE_MAX_ENTRIES}); evicted oldest entry. ` +
+                        `Without REDIS_URL dedup beyond this cap is not guaranteed.`
+                    );
+                }
+            }
+        }
+        this._seenSignatures.set(sigHash, nowMs + SEEN_SIGNATURE_TTL_MS);
     }
 
     /** Log an integration event. Thin pass-through. */

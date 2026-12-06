@@ -119,6 +119,12 @@ class SimpleRateLimiter {
             pipeline.pttl(fullKey);
             const results = await pipeline.exec();
             const hits = results && results[0] ? results[0][1] : null;
+            // [ревью #363] Ошибка отдельной команды (OOM при noeviction)
+            // приходит парой [err, undefined], а не исключением. С не-числом
+            // `hits > max` ложно всегда — лимитер пропускал бы всё.
+            if (typeof hits !== 'number') {
+                throw (results && results[0] && results[0][0]) || new Error('INCR returned no count');
+            }
             let pttl = results && results[1] ? results[1][1] : -1;
             if (hits === 1 || pttl < 0) {
                 await client.pexpire(fullKey, this.windowMs);
@@ -319,6 +325,12 @@ class SimpleSlowDown {
             pipeline.pttl(fullKey);
             const results = await pipeline.exec();
             const hits = results && results[0] ? results[0][1] : null;
+            // [ревью #363] Ошибка отдельной команды (OOM при noeviction)
+            // приходит парой [err, undefined], а не исключением. С не-числом
+            // `hits > max` ложно всегда — лимитер пропускал бы всё.
+            if (typeof hits !== 'number') {
+                throw (results && results[0] && results[0][0]) || new Error('INCR returned no count');
+            }
             let pttl = results && results[1] ? results[1][1] : -1;
             if (hits === 1 || pttl < 0) {
                 await client.pexpire(fullKey, this.windowMs);

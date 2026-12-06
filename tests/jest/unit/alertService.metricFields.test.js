@@ -156,7 +156,7 @@ describe('[FE-119] TRANSFORMER_OVERLOAD metric context', () => {
             capacity_kva: 800,
             name: 'Олмазор-1',
             buildings_count: 3,
-            active_controllers_count: 5,
+            contributing_controllers: 5, expected_controllers: 5,
             last_metric_time: '2026-06-13T10:00:00Z',
         });
         const createSpy = jest.spyOn(alertService, 'createAlert').mockResolvedValue({ alert_id: 9 });
