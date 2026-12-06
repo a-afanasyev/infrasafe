@@ -90,7 +90,8 @@ async function recordFailedAttempt(login, maxAttempts, lockoutMs, userId = null)
  * попытку к bcrypt, только если `failed_attempts <= maxAttempts`, — поэтому
  * параллельная пачка не может обогнать счётчик, как при «прочитал → сверил →
  * записал». На `maxAttempts`-й резервации ставится блокировка; успешный вход
- * снимает её через clearAttempts.
+ * снимает её через clearAttempts (счётчик источника) или возвращает свою
+ * резервацию через releaseAttempt (общий тормоз, R-11).
  *
  * Отличия от recordFailedAttempt: действующая блокировка НЕ продлевается
  * (иначе отбитые попытки держали бы её вечно — для общего тормоза это

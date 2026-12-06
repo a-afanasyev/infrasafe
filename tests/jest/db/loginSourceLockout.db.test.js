@@ -197,6 +197,29 @@ describe('общий тормоз на учётную запись', () => {
         expect(await sessionLock()).toBeNull();
     }, 60000);
 
+    // [R-11] Успешный вход владельца раньше стирал тормоз целиком: 49 промахов,
+    // вход владельца — и у распределённого перебора снова 50 попыток. Тормоз
+    // уходит только по времени (истечение блокировки или cleanup после суток
+    // тишины), а успех возвращает лишь резервацию самого этого входа.
+    test('успешный вход не обнуляет тормоз: промахи до и после входа складываются', async () => {
+        for (const source of sources.slice(0, 9)) await missTimes(5, 'victim', source);
+        await missTimes(4, 'victim', sources[9]); // 49 промахов
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+
+        const brake = await AccountLockout.get(`acct:uid:${userId}`);
+        expect(brake.failed_attempts).toBe(49);
+
+        await miss('victim', sources[9]); // 50-й
+        await expect(login('victim', PASSWORD, B)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    }, 60000);
+
+    test('собственные успешные входы владельца в тормоз не копятся', async () => {
+        for (let i = 0; i < 55; i++) await login('victim', PASSWORD, B);
+
+        expect(await AccountLockout.get(`acct:uid:${userId}`)).toMatchObject({ failed_attempts: 0, locked_until: null });
+        await expect(login('victim', PASSWORD, B)).resolves.toMatchObject({ user_id: userId });
+    }, 60000);
+
     test('49 промахов — ещё не тормоз', async () => {
         for (const source of sources.slice(0, 9)) await missTimes(5, 'victim', source);
         await missTimes(4, 'victim', sources[9]);
@@ -241,16 +264,17 @@ describe('[Q-11] параллельная пачка не обгоняет сч�
         expect(count(codes, 'ACCOUNT_LOCKED')).toBe(10);
     }, 120000);
 
-    test('верный пароль среди параллельных попыток в пределах порога проходит и обнуляет счётчики', async () => {
+    test('верный пароль среди параллельных попыток в пределах порога проходит; счётчики не держат его попытку', async () => {
         const wrong = Array.from({ length: 4 }, () => login('victim', 'WrongPass1', A));
         const [right] = await Promise.allSettled([login('victim', PASSWORD, A), ...wrong]);
 
         expect(right.status).toBe('fulfilled');
         // Исход проигравших гонку промахов не важен; важно, что после успеха
-        // ни один счётчик не держит потраченную верным входом попытку.
+        // ни один счётчик не держит потраченную верным входом попытку:
+        // источник снят, а в тормозе [R-11] остаются только сами промахи.
         await login('victim', PASSWORD, A);
-        const { rows } = await db.query('SELECT login FROM account_lockout');
-        expect(rows).toEqual([]);
+        const { rows } = await db.query('SELECT login, failed_attempts FROM account_lockout');
+        expect(rows).toEqual([{ login: `acct:uid:${userId}`, failed_attempts: 4 }]);
     }, 60000);
 
     test('верный пароль пятой попыткой проходит', async () => {

@@ -420,7 +420,11 @@ describe('AuthService', () => {
             expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
         });
 
-        test('success clears the source counter (with user_id) and the account brake', async () => {
+        // [R-11] Успех снимает только свой источник; из общего тормоза
+        // возвращается лишь резервация самого этого входа. Раньше тормоз
+        // стирался целиком, и распределённый перебор получал свежие 50 попыток
+        // после каждого входа владельца.
+        test('success clears the source counter and returns only its own brake reservation', async () => {
             cacheService.get.mockResolvedValue(null);
             db.query
                 .mockResolvedValueOnce({
@@ -437,8 +441,8 @@ describe('AuthService', () => {
 
             await authService.authenticateUser('admin', 'StrongPass1', '203.0.113.10');
 
-            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('src:203.0.113.10|uid:9');
-            expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('acct:uid:9');
+            expect(AccountLockout.clearAttempts.mock.calls).toEqual([['src:203.0.113.10|uid:9']]);
+            expect(AccountLockout.releaseAttempt.mock.calls).toEqual([['acct:uid:9', 50]]);
         });
 
         // [аудит #12, п. 8] Вход не различает существующий и несуществующий
