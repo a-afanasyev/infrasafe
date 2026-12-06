@@ -15,11 +15,15 @@ appendonly yes
 # Memory cap, NO eviction (S-PERIM-15).
 # Besides the response cache this Redis holds rate-limiter counters and the
 # replay-dedup keys of signed telemetry and UK webhooks. allkeys-lru could
-# silently evict those under memory pressure (a reset limiter, an accepted
-# replay). volatile-lru would not help: every key the app writes carries a TTL.
-# With noeviction a full Redis rejects writes with OOM; the app catches that
-# and falls back to its per-process in-memory limiter / dedup / no cache, and
-# the TTLs free the memory on their own.
+# silently evict those under memory pressure. volatile-lru would not help:
+# every key the app writes carries a TTL.
+# What noeviction guarantees: no dedup or limiter key is ever dropped silently.
+# What it does NOT: when Redis is full every write fails with OOM. The rate
+# limiter then counts in process memory, starting from zero, per replica.
+# Replay dedup keeps a per-process copy (telemetry is accepted, UK webhooks are
+# rejected and retried by UK). The response cache is bypassed.
+# TTLs free the memory on their own, but a full Redis is an incident: keep a
+# memory alert on Redis (used_memory close to maxmemory).
 maxmemory 256mb
 maxmemory-policy noeviction
 
