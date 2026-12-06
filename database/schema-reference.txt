@@ -130,6 +130,8 @@ column	cold_water_sources.source_type	character varying(50)	not null
 column	cold_water_sources.status	character varying(20)	null	'active'::character varying
 column	cold_water_sources.updated_at	timestamp with time zone	null	now()
 column	controllers.building_id	integer	null	
+column	controllers.clock_skew_observed_at	timestamp with time zone	null	
+column	controllers.clock_skew_seconds	integer	null	
 column	controllers.controller_id	integer	not null	nextval('controllers_controller_id_seq'::regclass)
 column	controllers.installed_at	timestamp with time zone	null	now()
 column	controllers.last_heartbeat	timestamp with time zone	null	
@@ -222,6 +224,7 @@ column	metrics.hot_water_out_temp	numeric(5,2)	null
 column	metrics.humidity	numeric(5,2)	null	
 column	metrics.leak_sensor	boolean	null	
 column	metrics.metric_id	bigint	not null	nextval('metrics_metric_id_seq'::regclass)
+column	metrics.received_at	timestamp with time zone	not null	now()
 column	metrics.timestamp	timestamp with time zone	not null	
 column	migrate_lock.id	integer	not null	
 column	migrate_lock.locked_at	timestamp with time zone	not null	now()
@@ -440,7 +443,6 @@ function	convert_line_endpoints_to_path()	94ace2d6d7c12f5a1b69e6333c4fe60a
 function	find_nearest_buildings_to_transformer(transformer_id_param integer, radius_meters integer, limit_count integer)	68ca96f8f73844e6e5e23b60b3f294ad
 function	refresh_mv_transformer_load()	7f3f509aedfa95c9df7fc64a36069088
 function	refresh_transformer_analytics()	cb5c7e834bd3771a82f572d9780616a5
-function	update_controller_heartbeat()	05e51a0a216d0aa086f1b15e7b65a684
 function	update_geom_on_coordinates_change()	6208ad76215c7cd22a8a45fc54b44265
 function	update_line_geom_from_path()	f7cea115178e47c99ef038a2fcde4ab4
 function	update_transformers_geom()	b1230dd09b5da79ba8eac59ba475b282
@@ -499,8 +501,6 @@ grant	uk_outbox	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	uk_outbox_id_seq	infrasafe_runtime	SELECT,USAGE
 grant	uk_requests	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	uk_requests_id_seq	infrasafe_runtime	SELECT,USAGE
-grant	update_controller_heartbeat()	PUBLIC	EXECUTE
-grant	update_controller_heartbeat()	infrasafe_runtime	EXECUTE
 grant	update_geom_on_coordinates_change()	PUBLIC	EXECUTE
 grant	update_geom_on_coordinates_change()	infrasafe_runtime	EXECUTE
 grant	update_line_geom_from_path()	PUBLIC	EXECUTE
@@ -695,6 +695,7 @@ migration	044_token_blacklist_reason.sql	18d90f2939354465565b8ab1fe04b23d90bfcba
 migration	045_lines_transformer_required.sql	16f752d6f8f9bf33811101f1ae93609813a5b0bec0cffdd28ebf3cf432e82377
 migration	046_alert_rule_changes_append_only.sql	00f009eaec3bd552722a1bd6029a293a4dee07d66fb5adb4c6df08d7c568a61c
 migration	047_transformer_load_sum.sql	2f2319d2938c5c83bff4977900afb0ed2133a83d20247032eee1d29d9040abde
+migration	048_telemetry_received_at.sql	8468d65d8a8373d04c6d58ad233c1af543884d40309eab98c014448e8d9a2f24
 partition	analytics_history_current	analytics_history
 partition	analytics_history_prev	analytics_history
 relation	account_lockout	r
@@ -756,7 +757,6 @@ trigger	CREATE TRIGGER trig_heat_sources_geom BEFORE INSERT OR UPDATE OF latitud
 trigger	CREATE TRIGGER trig_lines_convert_endpoints BEFORE INSERT OR UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION convert_line_endpoints_to_path()
 trigger	CREATE TRIGGER trig_lines_update_geom BEFORE INSERT OR UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION update_line_geom_from_path()
 trigger	CREATE TRIGGER trig_transformers_geom BEFORE INSERT OR UPDATE OF latitude, longitude ON public.transformers FOR EACH ROW WHEN (((new.latitude IS NOT NULL) AND (new.longitude IS NOT NULL))) EXECUTE FUNCTION update_transformers_geom()
-trigger	CREATE TRIGGER trig_update_heartbeat AFTER INSERT ON public.metrics FOR EACH ROW EXECUTE FUNCTION update_controller_heartbeat()
 trigger	CREATE TRIGGER trig_water_lines_geom_from_coordinates BEFORE INSERT OR UPDATE OF latitude_start, longitude_start, latitude_end, longitude_end ON public.water_lines FOR EACH ROW EXECUTE FUNCTION update_water_lines_geom_from_coordinates()
 trigger	CREATE TRIGGER trigger_lines_updated_at BEFORE UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()
 trigger	CREATE TRIGGER trigger_transformers_updated_at BEFORE UPDATE ON public.transformers FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()
