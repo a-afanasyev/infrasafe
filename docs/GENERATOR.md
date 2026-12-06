@@ -27,18 +27,19 @@ API_BASE_URL=http://localhost:8080/api
 # API_PASSWORD=admin123
 # cron для запуска
 # GENERATOR_CRON=*/2 * * * *
-# токен изменяющих эндпоинтов генератора (в production обязателен)
+# токен изменяющих эндпоинтов генератора (обязателен всегда)
 GENERATOR_API_TOKEN=<openssl rand -hex 32>
 # CORS: список Origin через запятую; пусто — CORS выключен (UI same-origin)
 # GENERATOR_CORS_ORIGINS=
 ```
 
 `GENERATOR_API_TOKEN` защищает изменяющие эндпоинты (S-PERIM-13): без
-`Authorization: Bearer <токен>` они отвечают 401. При `NODE_ENV=production`
-(так стоит в `Dockerfile` и `docker-compose.generator.yml`) генератор без
-токена не стартует. Без токена в dev эндпоинты открыты, в лог идёт
-предупреждение. UI при первом 401 спрашивает токен и держит его в
-`sessionStorage` вкладки.
+`Authorization: Bearer <токен>` они отвечают 401. Без токена (или с заглушкой
+`CHANGE_ME`) генератор не стартует в любом режиме, не только в production —
+**существующий `generator/.env` без `GENERATOR_API_TOKEN` перестаёт работать**.
+Для локальных опытов без входа есть явный обход `GENERATOR_ALLOW_NO_AUTH=true`
+(буквально `true`): эндпоинты открыты, в лог идёт громкое предупреждение. UI
+при первом 401 спрашивает токен и держит его в `sessionStorage` вкладки.
 
 ### Запуск локально
 ```
@@ -100,7 +101,7 @@ volumes:
 - `GET /health` — проверка работоспособности сервиса
 - `GET /api/ranges` — получить все сохранённые диапазоны (по всем зданиям)
 - `GET /api/ranges/:buildingId` — получить диапазоны конкретного здания
-Изменяющие эндпоинты (`POST`, `DELETE`) требуют `Authorization: Bearer <GENERATOR_API_TOKEN>`, если токен задан.
+Изменяющие эндпоинты (`POST`, `DELETE`) требуют `Authorization: Bearer <GENERATOR_API_TOKEN>` (кроме режима `GENERATOR_ALLOW_NO_AUTH=true`).
 
 - `POST /api/ranges/:buildingId` — сохранить диапазоны здания
   - Тело запроса:

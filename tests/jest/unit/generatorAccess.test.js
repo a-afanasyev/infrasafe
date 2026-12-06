@@ -11,7 +11,7 @@ const express = require('express');
 const cors = require('cors');
 const request = require('supertest');
 
-const { parseOrigins, requireToken, assertStartup } = require('../../../generator/src/access.cjs');
+const { parseOrigins, requireToken, resolveApiToken } = require('../../../generator/src/access.cjs');
 
 function makeApp({ origins = [], token = '' } = {}) {
     const app = express();
@@ -51,15 +51,24 @@ describe('[S-PERIM-13] доступ к генератору', () => {
         expect((await request(app).get('/api/ranges')).status).toBe(200);
     });
 
-    test('без токена (dev) изменяющий запрос проходит', async () => {
+    test('без токена (только при GENERATOR_ALLOW_NO_AUTH) изменяющий запрос проходит', async () => {
         expect((await request(makeApp()).post('/api/ranges/1')).status).toBe(200);
     });
 
-    test('assertStartup: production без токена — отказ старта', () => {
-        expect(() => assertStartup({ NODE_ENV: 'production' })).toThrow(/GENERATOR_API_TOKEN/);
-        expect(() => assertStartup({ NODE_ENV: 'production', GENERATOR_API_TOKEN: '  ' })).toThrow(/GENERATOR_API_TOKEN/);
-        expect(() => assertStartup({ NODE_ENV: 'production', GENERATOR_API_TOKEN: 'CHANGE_ME' })).toThrow(/GENERATOR_API_TOKEN/);
-        expect(() => assertStartup({ NODE_ENV: 'production', GENERATOR_API_TOKEN: 'x' })).not.toThrow();
-        expect(() => assertStartup({ NODE_ENV: 'development' })).not.toThrow();
+    test('resolveApiToken: токен обязателен всегда, не только в production', () => {
+        for (const NODE_ENV of ['production', 'development', undefined]) {
+            expect(() => resolveApiToken({ NODE_ENV })).toThrow(/GENERATOR_API_TOKEN/);
+            expect(() => resolveApiToken({ NODE_ENV, GENERATOR_API_TOKEN: '  ' })).toThrow(/GENERATOR_API_TOKEN/);
+            expect(() => resolveApiToken({ NODE_ENV, GENERATOR_API_TOKEN: 'CHANGE_ME' })).toThrow(/GENERATOR_API_TOKEN/);
+            expect(resolveApiToken({ NODE_ENV, GENERATOR_API_TOKEN: ' tok ' })).toBe('tok');
+        }
+    });
+
+    test('resolveApiToken: явный GENERATOR_ALLOW_NO_AUTH=true снимает требование, токен при этом главнее', () => {
+        expect(resolveApiToken({ GENERATOR_ALLOW_NO_AUTH: 'true' })).toBe('');
+        expect(resolveApiToken({ GENERATOR_ALLOW_NO_AUTH: 'true', GENERATOR_API_TOKEN: 'CHANGE_ME' })).toBe('');
+        expect(resolveApiToken({ GENERATOR_ALLOW_NO_AUTH: 'true', GENERATOR_API_TOKEN: 'tok' })).toBe('tok');
+        // только буквальное true
+        expect(() => resolveApiToken({ GENERATOR_ALLOW_NO_AUTH: '1' })).toThrow(/GENERATOR_API_TOKEN/);
     });
 });

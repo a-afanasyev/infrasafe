@@ -24,12 +24,18 @@ function requireToken(token) {
   };
 }
 
-/** В production генератор без токена (или с заглушкой из .env.example) не стартует. */
-function assertStartup(env) {
+/**
+ * Токен изменяющих эндпоинтов — обязателен ВСЕГДА (не только в production).
+ * Пусто или заглушка из .env.example — отказ старта. Единственный обход —
+ * явный GENERATOR_ALLOW_NO_AUTH=true для локальных опытов: тогда '' и
+ * эндпоинты открыты (вызывающий обязан громко об этом сказать в лог).
+ */
+function resolveApiToken(env) {
   const token = String(env.GENERATOR_API_TOKEN || '').trim();
-  if (env.NODE_ENV === 'production' && (!token || token === 'CHANGE_ME')) {
-    throw new Error('GENERATOR_API_TOKEN не задан: в production генератор без токена не запускается');
-  }
+  if (token && token !== 'CHANGE_ME') return token;
+  if (env.GENERATOR_ALLOW_NO_AUTH === 'true') return '';
+  throw new Error('GENERATOR_API_TOKEN не задан (или заглушка CHANGE_ME): генератор без токена не запускается; '
+    + 'для локальных опытов без входа — GENERATOR_ALLOW_NO_AUTH=true');
 }
 
-module.exports = { parseOrigins, requireToken, assertStartup };
+module.exports = { parseOrigins, requireToken, resolveApiToken };

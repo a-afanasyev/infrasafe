@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { getAllRanges, setBuildingRange, deleteBuildingRange, loadConfig } from './store.js';
 import { startScheduler, runOnce } from './scheduler.js';
-import { parseOrigins, requireToken, assertStartup } from './access.cjs';
+import { parseOrigins, requireToken, resolveApiToken } from './access.cjs';
 
 // Инициализация переменных окружения
 dotenv.config();
@@ -14,12 +14,12 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-// [S-PERIM-13] В production без GENERATOR_API_TOKEN — отказ старта.
-assertStartup(process.env);
-const API_TOKEN = (process.env.GENERATOR_API_TOKEN || '').trim();
+// [S-PERIM-13] Без GENERATOR_API_TOKEN — отказ старта (кроме явного
+// GENERATOR_ALLOW_NO_AUTH=true для локальных опытов).
+const API_TOKEN = resolveApiToken(process.env);
 const auth = requireToken(API_TOKEN);
 if (!API_TOKEN) {
-  console.warn('[generator] GENERATOR_API_TOKEN не задан — изменяющие эндпоинты открыты (только для dev)');
+  console.warn('[generator] !!! GENERATOR_ALLOW_NO_AUTH=true: ВХОДА НЕТ — изменяющие эндпоинты открыты любому, кто достучится до порта. Только для локальных опытов !!!');
 }
 
 const app = express();
