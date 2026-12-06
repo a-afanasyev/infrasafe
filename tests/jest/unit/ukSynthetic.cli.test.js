@@ -2,12 +2,12 @@
 // две вещи: разбор аргументов отклоняет мусор до похода в БД, и payload
 // собирается БОЕВЫМ builder'ом с полями, которые УК проверяет в сценариях.
 
-jest.mock('../../../src/config/database', () => ({ query: jest.fn() }));
+jest.mock('../../../src/config/database', () => ({ query: jest.fn(), init: jest.fn(), close: jest.fn() }));
 jest.mock('../../../src/utils/logger', () => ({
     info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn()
 }));
 
-const { parseArgs, buildAlertData } = require('../../../src/cli/uk-synthetic');
+const { parseArgs, buildAlertData, run } = require('../../../src/cli/uk-synthetic');
 const forwarder = require('../../../src/services/uk/alertForwarder');
 
 const CHAIN = '11111111-2222-4333-8444-555555555555';
@@ -25,7 +25,7 @@ const body = (scenario, extra = []) => {
 describe('uk-synthetic parseArgs', () => {
     test('defaults per scenario', () => {
         expect(parseArgs(['reopen'])).toMatchObject({
-            building: 14, type: 'LEAK_DETECTED', severity: 'CRITICAL', sequence: 2, dryRun: false, wait: 120
+            building: 14, type: 'LEAK_DETECTED', severity: 'CRITICAL', sequence: 2, dryRun: true, wait: 120
         });
         expect(parseArgs(['engineer']).sequence).toBe(3);
         expect(parseArgs(['reopen']).chain).toMatch(/^[0-9a-f-]{36}$/);
@@ -39,7 +39,8 @@ describe('uk-synthetic parseArgs', () => {
         [['reopen', '--sequence', '0']],
         [['reopen', '--building', '-1']],
         [['reopen', '--wat', '1']],
-        [['reopen', '--building']]
+        [['reopen', '--building']],
+        [['reopen', '--send', '--dry-run']]
     ])('rejects %j', (argv) => {
         expect(() => parseArgs(argv)).toThrow();
     });
@@ -70,5 +71,57 @@ describe('uk-synthetic payload (real builder)', () => {
 
     test('synthetic alert_id stays above the real-id range', () => {
         expect(buildAlertData(parseArgs(['reopen'])).alert_id).toBeGreaterThanOrEqual(900000000);
+    });
+});
+
+// [C-2] Синтетика уходит в живую УК — по умолчанию она только печатает payload,
+// отправка требует явного --send, а цель печатается ДО постановки в outbox.
+describe('[C-2] uk-synthetic: dry-run по умолчанию, --send явно', () => {
+    const db = require('../../../src/config/database');
+    const AlertRule = require('../../../src/models/AlertRule');
+    const UkOutbox = require('../../../src/models/UkOutbox');
+    const ORIGINAL_URL = process.env.UK_API_URL;
+
+    beforeEach(() => {
+        process.env.UK_API_URL = 'https://uk.example.com';
+        db.query.mockResolvedValue({ rows: [{ building_id: 14, name: 'QA', external_id: BUILDING.external_id }] });
+        jest.spyOn(AlertRule, 'findByTypeAndSeverity').mockResolvedValue(RULE);
+        jest.spyOn(UkOutbox, 'enqueue').mockResolvedValue({ id: 1 });
+    });
+    afterEach(() => {
+        jest.restoreAllMocks();
+        if (ORIGINAL_URL === undefined) delete process.env.UK_API_URL;
+        else process.env.UK_API_URL = ORIGINAL_URL;
+    });
+
+    test('--send включает отправку, --dry-run принимается как явный no-op', () => {
+        expect(parseArgs(['reopen', '--send']).dryRun).toBe(false);
+        expect(parseArgs(['reopen', '--dry-run']).dryRun).toBe(true);
+    });
+
+    test('без --send в outbox ничего не кладётся, но цель напечатана', async () => {
+        const lines = [];
+        await run(parseArgs(['reopen', '--wait', '0']), (l) => lines.push(l));
+        expect(UkOutbox.enqueue).not.toHaveBeenCalled();
+        expect(lines).toContain('цель: uk.example.com');
+    });
+
+    test('--send: хост цели печатается до постановки в outbox', async () => {
+        const lines = [];
+        UkOutbox.enqueue.mockImplementation(async () => {
+            lines.push('<enqueue>');
+            return { id: 1 };
+        });
+        await run(parseArgs(['reopen', '--send', '--wait', '0']), (l) => lines.push(l));
+        const target = lines.indexOf('цель: uk.example.com');
+        expect(target).toBeGreaterThanOrEqual(0);
+        expect(target).toBeLessThan(lines.indexOf('<enqueue>'));
+    });
+
+    test('--send без UK_API_URL — отказ до outbox', async () => {
+        delete process.env.UK_API_URL;
+        await expect(run(parseArgs(['reopen', '--send', '--wait', '0']), () => {}))
+            .rejects.toThrow(/UK_API_URL/);
+        expect(UkOutbox.enqueue).not.toHaveBeenCalled();
     });
 });

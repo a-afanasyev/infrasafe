@@ -40,10 +40,24 @@ const primitiveArgsToMessage = winston.format((info) => {
 // рисовал в `docker logs` вторую, фальшивую строку. Стоит ПОСЛЕ splat(): именно
 // splat подставляет `%s`-аргументы, и фильтр раньше него обходился
 // `logger.warn('auth %s', 'x\nFORGED')`.
+//
+// [Q-24] Заменяются ВСЕ управляющие символы, а не только CR/LF: ESC и C1-CSI
+// дают терминалу команды (перекраска, стирание экрана), U+2028/2029 часть
+// просмотрщиков рисует как перевод строки. Табуляция заменяется тоже: подделать
+// запись она не может, но в однострочном сообщении ей незачем быть, а одно
+// правило «никаких управляющих» проще проверить, чем список исключений.
+// Длина сообщения ограничена: значение от клиента не должно раздувать запись.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+const MAX_MESSAGE_LENGTH = 4096;
 const stripLineBreaks = winston.format((info) => {
-    if (typeof info.message === 'string' && /[\r\n]/.test(info.message)) {
-        info.message = info.message.replace(/[\r\n]+/g, ' ');
+    if (typeof info.message !== 'string') return info;
+    let message = info.message.replace(CONTROL_CHARS, ' ');
+    if (message.length > MAX_MESSAGE_LENGTH) {
+        const cut = message.length - MAX_MESSAGE_LENGTH;
+        message = `${message.slice(0, MAX_MESSAGE_LENGTH)}…[обрезано ${cut} симв.]`;
     }
+    info.message = message;
     return info;
 });
 

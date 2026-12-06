@@ -285,28 +285,6 @@ class AnalyticsController {
         }
     }
 
-    // Обновление порогов алертов
-    static async updateThresholds(req, res, next) {
-        try {
-            const { thresholds } = req.body;
-
-            if (!thresholds || typeof thresholds !== 'object') {
-                return sendError(res, 400, 'Некорректные данные порогов');
-            }
-
-            analyticsService.updateThresholds(thresholds);
-
-            res.json({
-                success: true,
-                message: 'Пороги алертов обновлены',
-                data: thresholds
-            });
-
-        } catch (error) {
-            next(error);
-        }
-    }
-
     // [AUD-039] Transformer CRUD removed from /api/analytics — it operated on the
     // legacy power_transformers table and duplicated /api/transformers (the canonical
     // transformers CRUD). The frontend only ever called the GET analytics endpoints.

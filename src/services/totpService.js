@@ -140,6 +140,9 @@ function recoverySetupCacheKey(userId) {
 
 // AES-256-GCM encryption for TOTP secrets
 const ALGORITHM = 'aes-256-gcm';
+// [S-INJ-7] Без явной длины decipher принимает и усечённый тег (префикс
+// настоящего, 4–15 байт), что удешевляет подделку шифротекста.
+const AUTH_TAG_LENGTH = 16;
 
 // SEC-104: use HKDF for proper key derivation instead of raw SHA-256
 function getEncryptionKey() {
@@ -155,7 +158,7 @@ function getEncryptionKey() {
 function encrypt(text) {
     const key = getEncryptionKey();
     const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+    const cipher = crypto.createCipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
     let encrypted = cipher.update(text, 'utf8', 'hex');
     encrypted += cipher.final('hex');
     const authTag = cipher.getAuthTag().toString('hex');
@@ -167,7 +170,7 @@ function decrypt(encryptedText) {
     const [ivHex, authTagHex, encrypted] = encryptedText.split(':');
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
     decipher.setAuthTag(authTag);
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
     decrypted += decipher.final('utf8');

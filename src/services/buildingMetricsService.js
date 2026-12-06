@@ -177,7 +177,13 @@ const parseLimit = (raw) => {
 
 const getBuildingsWithMetrics = async (isAuthenticated, options = {}) => {
     const { bbox = null, limit = DEFAULT_LIMIT } = options;
-    const cacheKey = isAuthenticated ? null : buildCacheKey(bbox, limit);
+    // [Q-21] Кэшируется только выдача по умолчанию (без bbox, limit по
+    // умолчанию) — её и запрашивает карта. Ключ из сырых bbox/limit отдавал
+    // анониму управление числом ключей: каждый новый bbox обходил кэш и
+    // вытеснял чужие записи. Остальные варианты идут в БД под лимитером
+    // map-data, ключ теперь один.
+    const cacheable = !isAuthenticated && !bbox && limit === DEFAULT_LIMIT;
+    const cacheKey = cacheable ? buildCacheKey(bbox, limit) : null;
 
     // Кэш — ускоритель, а не зависимость: его отказ переводит запрос в БД,
     // а не в 500. Карта — публичная страница, падение Redis не должно её гасить.

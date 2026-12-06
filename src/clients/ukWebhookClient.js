@@ -53,6 +53,11 @@ const { validateUKApiUrl } = require('../utils/urlValidation');
 const ENDPOINT_PATH = '/api/v2/webhooks/infrasafe/alert';
 const SIGNATURE_HEADER = 'x-webhook-signature';
 const DEFAULT_TIMEOUT_MS = 5000;
+// [Q-22] Ответ УК — короткий JSON. Без потолка скомпрометированный или
+// сломанный приёмник мог отдать сколь угодно большое тело в память процесса.
+const MAX_HTTP_BYTES = 64 * 1024;
+// [Q-22] Деталь ошибки УК пишется в журнал и в notification_failures.
+const MAX_ERROR_DETAIL = 200;
 
 const SUCCESS_CODES = new Set([202, 409]);
 const DEAD_CODES = new Set([401, 422]);
@@ -153,6 +158,8 @@ class UKWebhookClient {
                 // редирект становится обычным неуспешным кодом, который дальше
                 // разбирает штатная логика retry/dead.
                 maxRedirects: 0,
+                maxContentLength: MAX_HTTP_BYTES,
+                maxBodyLength: MAX_HTTP_BYTES,
                 // Accept any status; we decide the outcome below.
                 validateStatus: () => true
             });
@@ -162,9 +169,9 @@ class UKWebhookClient {
                 return { outcome: 'success', code };
             }
             if (DEAD_CODES.has(code)) {
-                const detail = response.data && typeof response.data === 'object'
-                    ? response.data.detail || JSON.stringify(response.data)
-                    : String(response.data || '').slice(0, 200);
+                const data = response.data;
+                const raw = data && typeof data === 'object' ? (data.detail || data) : (data || '');
+                const detail = (typeof raw === 'string' ? raw : JSON.stringify(raw)).slice(0, MAX_ERROR_DETAIL);
                 return { outcome: 'dead', code, error: `UK ${code}: ${detail}` };
             }
             if (RETRY_CODES.has(code)) {

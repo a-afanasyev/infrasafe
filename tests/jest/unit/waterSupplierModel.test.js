@@ -21,16 +21,14 @@ describe('WaterSupplier Model', () => {
         supplier_id: 1,
         name: 'Supplier 1',
         supplier_type: 'cold_water',
-        company_name: 'AquaCo',
         contact_person: 'John',
         phone: '+998901234567',
         email: 'john@aquaco.com',
         address: '123 Water St',
         contract_number: 'C-001',
-        service_area: 'Zone A',
+        contract_date: '2024-01-15',
         tariff_per_m3: 2.5,
         status: 'active',
-        notes: 'Test supplier',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
         connected_buildings: ['Building A']
@@ -181,7 +179,7 @@ describe('WaterSupplier Model', () => {
             const params = db.query.mock.calls[0][1];
             expect(params).toContain('Supplier 1');
             expect(params).toContain('cold_water');
-            expect(params).toContain('AquaCo');
+            expect(params).toContain('2024-01-15');
             expect(params).toContain(2.5);
         });
 
@@ -237,7 +235,7 @@ describe('WaterSupplier Model', () => {
             const query = db.query.mock.calls[0][0];
             const params = db.query.mock.calls[0][1];
             expect(query).toContain('name = $1');
-            expect(query).not.toContain('company_name =');
+            expect(query).not.toContain('phone =');
             expect(params).toEqual(['Renamed', 1]);
         });
 

@@ -85,7 +85,6 @@ Route-level `authenticateJWT` удалён из всех файлов (глоб�
 | `/water-suppliers` (GET) | JWT · (POST/PUT/DELETE) **JWT+Admin** | C |
 | `/alerts` (GET) | JWT | A |
 | `/alerts` (POST/PATCH) | JWT | C |
-| `/alerts/thresholds` (PUT) | JWT+Admin | Ad |
 | `/alerts/check/*` (POST) | JWT+Admin | Ad |
 | `/analytics` (GET) | JWT | A |
 | `/analytics/transformers` (POST/PUT/DELETE) | JWT+Admin | C |

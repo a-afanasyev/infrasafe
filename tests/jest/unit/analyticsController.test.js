@@ -10,8 +10,7 @@ jest.mock('../../../src/services/analyticsService', () => ({
     refreshTransformerAnalytics: jest.fn(),
     invalidateTransformerCaches: jest.fn(),
     getCircuitBreakerStatus: jest.fn(),
-    resetCircuitBreakers: jest.fn(),
-    updateThresholds: jest.fn()
+    resetCircuitBreakers: jest.fn()
 }));
 
 jest.mock('../../../src/utils/logger', () => ({
@@ -475,49 +474,6 @@ describe('AnalyticsController', () => {
             });
 
             await AnalyticsController.resetCircuitBreakers(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-        });
-    });
-
-    describe('updateThresholds', () => {
-        test('updates thresholds with valid data', async () => {
-            req.body = { thresholds: { warning: 70, critical: 90 } };
-            analyticsService.updateThresholds.mockReturnValue();
-
-            await AnalyticsController.updateThresholds(req, res, next);
-
-            expect(analyticsService.updateThresholds).toHaveBeenCalledWith({ warning: 70, critical: 90 });
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-                success: true,
-                data: { warning: 70, critical: 90 }
-            }));
-        });
-
-        test('returns 400 when thresholds missing', async () => {
-            req.body = {};
-
-            await AnalyticsController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('returns 400 when thresholds is not an object', async () => {
-            req.body = { thresholds: 'invalid' };
-
-            await AnalyticsController.updateThresholds(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(400);
-        });
-
-        test('delegates to next(error) on error', async () => {
-            req.body = { thresholds: { warning: 70 } };
-            const error = new Error('fail');
-            analyticsService.updateThresholds.mockImplementation(() => {
-                throw error;
-            });
-
-            await AnalyticsController.updateThresholds(req, res, next);
 
             expect(next).toHaveBeenCalledWith(error);
         });

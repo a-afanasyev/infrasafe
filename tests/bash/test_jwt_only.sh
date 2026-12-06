@@ -170,8 +170,7 @@ if [ ! -z "$JWT_TOKEN" ] && [ "$JWT_TOKEN" != "null" ]; then
     # Поставщики воды
     WATER_SUPPLIER_DATA='{
         "name": "JWT ХВС Поставщик",
-        "type": "cold_water",
-        "company_name": "ООО JWT Водоканал",
+        "supplier_type": "cold_water",
         "contact_person": "JWT Тестер",
         "phone": "+998901234567",
         "email": "jwt@watercompany.uz",
@@ -261,13 +260,6 @@ if [ ! -z "$JWT_TOKEN" ] && [ "$JWT_TOKEN" != "null" ]; then
     test_protected_endpoint "POST" "/api/analytics/refresh" "" "Обновление аналитических данных"
     test_protected_endpoint "POST" "/api/analytics/cache/invalidate" "" "Очистка кеша аналитики"
     test_protected_endpoint "POST" "/api/analytics/circuit-breakers/reset" "" "Сброс автоматических выключателей"
-
-    THRESHOLDS_DATA='{
-        "overload_threshold": 0.85,
-        "critical_threshold": 0.95,
-        "warning_threshold": 0.75
-    }'
-    test_protected_endpoint "PUT" "/api/analytics/thresholds" "$THRESHOLDS_DATA" "Обновление пороговых значений"
 
     ANALYTICS_TRANSFORMER_DATA='{
         "name": "JWT-TR-ANALYTICS-001",

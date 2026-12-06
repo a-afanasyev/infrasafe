@@ -14,6 +14,7 @@
  * ПОВЕРХ формы — правка напряжения или трансформатора молча откатывалась.
  */
 
+window.DOMSecurity = require('../../../../public/utils/domSecurity.js');
 const { InfrastructureLineEditor } = require('../../../../public/infrastructure-line-editor.js');
 
 // Две точки на одной долготе, 0.01° широты ≈ 1.112 км.
@@ -98,5 +99,74 @@ describe('[N-61] редактирование: форма важнее загр�
         expect(sentBody.voltage_kv).toBe(35);
         expect(sentBody.transformer_id).toBe(7);
         expect(sentBody.length_km).toBeCloseTo(2 * KM_PER_001_DEG, 2);
+    });
+
+    // [QA #369] Очищенное необязательное поле не попадало в тело — частичный
+    // PUT оставлял старое значение, и очистка не сохранялась.
+    test('очищенные тип кабеля и год уходят как null', async () => {
+        mountForm({ voltage: '10', transformer: '3' });
+        const e = editor({ lineId: 5, existingData: { name: 'ЛЭП-1', cable_type: 'АС-150', commissioning_year: 2020 } });
+        e.mainPath = [A, B];
+
+        await e.saveLine();
+
+        expect(sentBody).toHaveProperty('cable_type', null);
+        expect(sentBody).toHaveProperty('commissioning_year', null);
+    });
+});
+
+describe('[QA #369] редактор водопровода: поля совпадают с колонками water_lines', () => {
+    function mountWaterForm({ pressure = '6', date = '' } = {}) {
+        document.body.innerHTML = `
+            <div id="infrastructure-line-editor-modal">
+                <input id="line-name" value="ХВС-1">
+                <textarea id="line-description"></textarea>
+                <input id="line-diameter" value="100">
+                <select id="line-material"><option value="Сталь" selected>Сталь</option></select>
+                <input id="line-pressure" value="${pressure}">
+                <select id="line-status"><option value="active" selected>active</option></select>
+                <input id="line-installation-date" value="${date}">
+            </div>`;
+    }
+
+    const waterEditor = (opts) => editor({ lineType: 'ХВС', apiEndpoint: '/api/water-lines', ...opts });
+
+    test('давление уходит в pressure_bar, а не в несуществующий pressure_rating', async () => {
+        mountWaterForm({ pressure: '6.5' });
+        const e = waterEditor({ lineId: 1 });
+        e.mainPath = [A, B];
+
+        await e.saveLine();
+
+        expect(sentBody.pressure_bar).toBe(6.5);
+        expect(sentBody).not.toHaveProperty('pressure_rating');
+    });
+
+    test('полей без колонок (контакт, примечания) в форме и теле нет', async () => {
+        const e = waterEditor({ lineId: 1, existingData: { name: 'ХВС-1', pressure_bar: 4 } });
+        const html = e.createModalHTML();
+        expect(html).not.toMatch(/line-maintenance-contact|line-notes/);
+
+        mountWaterForm();
+        e.mainPath = [A, B];
+        await e.saveLine();
+        expect(sentBody).not.toHaveProperty('maintenance_contact');
+        expect(sentBody).not.toHaveProperty('notes');
+    });
+
+    test('форма показывает сохранённое pressure_bar', () => {
+        const e = waterEditor({ lineId: 1, existingData: { name: 'ХВС-1', pressure_bar: 4.5 } });
+        const html = e.createModalHTML();
+        expect(html).toMatch(/id="line-pressure"[^>]*value="4\.5"/);
+    });
+
+    test('очищенная дата установки уходит как null', async () => {
+        mountWaterForm({ date: '' });
+        const e = waterEditor({ lineId: 1, existingData: { name: 'ХВС-1', installation_date: '2020-01-01' } });
+        e.mainPath = [A, B];
+
+        await e.saveLine();
+
+        expect(sentBody).toHaveProperty('installation_date', null);
     });
 });

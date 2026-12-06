@@ -33,13 +33,7 @@ curl -X GET "http://localhost:3000/api/alerts/status" \
   -H "Content-Type: application/json" | python3 -m json.tool
 ```
 
-### 4. Получить пороги алертов
-```bash
-curl -X GET "http://localhost:3000/api/alerts/thresholds" \
-  -H "Content-Type: application/json" | python3 -m json.tool
-```
-
-### 5. Проверить конкретный трансформатор (требует JWT)
+### 4. Проверить конкретный трансформатор (требует JWT)
 ```bash
 # Сначала получить JWT токен
 TOKEN=$(curl -X POST "http://localhost:3000/api/auth/login" \
@@ -66,8 +60,6 @@ curl -X POST "http://localhost:3000/api/alerts/check/transformer/TR-FARABI-01" \
    - `POST /api/alerts/check/all-transformers`
    - `PATCH /api/alerts/{alertId}/acknowledge`
    - `PATCH /api/alerts/{alertId}/resolve`
-   - `GET /api/alerts/thresholds`
-   - `PUT /api/alerts/thresholds`
 
 ## 🔧 Управление контейнерами
 

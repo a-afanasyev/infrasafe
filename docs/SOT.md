@@ -261,7 +261,6 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 | POST | `/refresh` | JWT+Admin | Обновление materialized views |
 | POST | `/cache/invalidate` | JWT+Admin | Очистка кешей |
 | POST | `/circuit-breakers/reset` | JWT+Admin | Сброс circuit breakers |
-| PUT | `/thresholds` | JWT+Admin | Обновление пороговых значений |
 | POST | `/transformers` | JWT+Admin | Создание трансформатора (с координатами) |
 | PUT | `/transformers/:id` | JWT+Admin | Обновление |
 | DELETE | `/transformers/:id` | JWT+Admin | Удаление |
@@ -273,13 +272,11 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 | GET | `/` | JWT | Активные алерты (фильтры: severity, infrastructure_type) |
 | GET | `/statistics` | JWT | Статистика за период (1-365 дней) |
 | GET | `/status` | JWT | Статус системы алертов |
-| GET | `/thresholds` | JWT | Текущие пороговые значения |
 | POST | `/check/transformer/:id` | JWT+Admin | Проверка трансформатора |
 | POST | `/check/all-transformers` | JWT+Admin | Проверка всех трансформаторов |
 | POST | `/` | JWT | Ручное создание алерта |
 | PATCH | `/:alertId/acknowledge` | JWT+Admin | Подтверждение алерта |
 | PATCH | `/:alertId/resolve` | JWT+Admin | Разрешение алерта |
-| PUT | `/thresholds` | JWT+Admin | Обновление порогов |
 
 **Жизненный цикл:** active → acknowledged → resolved  
 **Severity:** INFO, WARNING, CRITICAL  

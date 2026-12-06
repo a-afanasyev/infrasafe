@@ -19,6 +19,7 @@
 
 const {
     requiredText,
+    optionalNonEmptyText,
     optionalText,
     optionalStringKey,
     requiredCoordinates,
@@ -28,12 +29,12 @@ const {
     optionalPositiveNumber,
     optionalCoordinates,
     optionalEndpointCoordinates,
+    optionalLineGeometry,
     optionalNonNegativeNumber,
     optionalIntInRange,
     optionalEnum,
     optionalDate,
 } = require('./validatorFields');
-const { body } = require('express-validator');
 const { handleValidationErrors } = require('./validationResultHandler');
 
 // Домен статуса водной линии — источник истины тот же, что у модели и
@@ -51,16 +52,31 @@ const YEAR_RANGE = { min: 1900, max: 2100 };
 // `maintenance_contact`, которых в таблице нет, и молчала про `power_kva` и
 // `voltage_kv` — NOT NULL с CHECK > 0. Схема была декоративной, а отказ
 // приходил пятисоткой из БД.
-const validateTransformerCreate = [
-    ...requiredText('name', 'Название трансформатора'),
-    ...requiredPositiveNumber('power_kva', 'Мощность (кВА)'),
-    ...requiredPositiveNumber('voltage_kv', 'Напряжение (кВ)'),
+// [S-INJ-4] Схемы PUT — те же правила полей, но частичные: каждое поле можно
+// не передавать, а NOT NULL-колонки нельзя обнулить. Общая часть схем
+// создания и обновления вынесена в *_OPTIONAL_FIELDS.
+const TRANSFORMER_OPTIONAL_FIELDS = [
     ...optionalCoordinates(),
     ...optionalText('location', 'Расположение'),
     ...optionalText('manufacturer', 'Производитель'),
     ...optionalText('model', 'Модель'),
     ...optionalEnum('status', 'Статус', SOURCE_STATUSES),
     ...optionalDate('installation_date', 'Дата установки'),
+];
+
+const validateTransformerCreate = [
+    ...requiredText('name', 'Название трансформатора'),
+    ...requiredPositiveNumber('power_kva', 'Мощность (кВА)'),
+    ...requiredPositiveNumber('voltage_kv', 'Напряжение (кВ)'),
+    ...TRANSFORMER_OPTIONAL_FIELDS,
+    handleValidationErrors,
+];
+
+const validateTransformerUpdate = [
+    ...optionalNonEmptyText('name', 'Название трансформатора'),
+    ...optionalPositiveNumber('power_kva', 'Мощность (кВА)'),
+    ...optionalPositiveNumber('voltage_kv', 'Напряжение (кВ)'),
+    ...TRANSFORMER_OPTIONAL_FIELDS,
     handleValidationErrors,
 ];
 
@@ -76,19 +92,21 @@ const validateLineCreate = [
     ...optionalIntInRange('commissioning_year', 'Год ввода в эксплуатацию', YEAR_RANGE),
     ...optionalText('cable_type', 'Тип кабеля'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
     handleValidationErrors,
 ];
 
 // [N-63] Частичное обновление: поля можно не передавать, но NOT NULL-колонки
 // нельзя обнулить, а CHECK > 0 нарушить — иначе отказ приходил 500-й из БД.
 const validateLineUpdate = [
-    body('name').optional().trim().notEmpty().withMessage('Поле «Название линии»: не может быть пустым'),
+    ...optionalNonEmptyText('name', 'Название линии'),
     ...optionalPositiveNumber('voltage_kv', 'Напряжение (кВ)'),
     ...optionalPositiveNumber('length_km', 'Длина (км)'),
     ...optionalNonNullRefId('transformer_id', 'Трансформатор'),
     ...optionalIntInRange('commissioning_year', 'Год ввода в эксплуатацию', YEAR_RANGE),
     ...optionalText('cable_type', 'Тип кабеля'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
     handleValidationErrors,
 ];
 
@@ -107,57 +125,112 @@ const validateLineBatchData = [
     handleValidationErrors,
 ];
 
-const validateWaterLineCreate = [
-    ...requiredText('name', 'Название линии'),
-    ...optionalText('description', 'Описание'),
+const WATER_LINE_OPTIONAL_FIELDS = [
+    ...optionalText('description', 'Описание', { multiline: true }),
     ...optionalNonNegativeNumber('diameter_mm', 'Диаметр'),
     ...optionalNonNegativeNumber('pressure_bar', 'Давление'),
     ...optionalText('material', 'Материал'),
     ...optionalEnum('status', 'Статус', WATER_LINE_STATUSES),
     ...optionalDate('installation_date', 'Дата установки'),
     ...optionalEndpointCoordinates(),
+    ...optionalLineGeometry(),
+];
+
+const validateWaterLineCreate = [
+    ...requiredText('name', 'Название линии'),
+    ...WATER_LINE_OPTIONAL_FIELDS,
+    handleValidationErrors,
+];
+
+const validateWaterLineUpdate = [
+    ...optionalNonEmptyText('name', 'Название линии'),
+    ...WATER_LINE_OPTIONAL_FIELDS,
     handleValidationErrors,
 ];
 
 // У обоих источников `address`, `source_type`, `latitude`, `longitude` — NOT NULL.
-const validateColdWaterSourceCreate = [
+const SOURCE_REQUIRED_CREATE = [
     ...optionalStringKey('id', 'Идентификатор'),
     ...requiredText('name', 'Название источника'),
     ...requiredText('address', 'Адрес'),
     ...requiredText('source_type', 'Тип источника'),
     ...requiredCoordinates(),
-    ...optionalNonNegativeNumber('capacity_m3_per_hour', 'Производительность'),
-    ...optionalNonNegativeNumber('operating_pressure_bar', 'Рабочее давление'),
+];
+
+// `id` в обновлении не участвует: updateColumns моделей его исключают.
+const SOURCE_REQUIRED_UPDATE = [
+    ...optionalNonEmptyText('name', 'Название источника'),
+    ...optionalNonEmptyText('address', 'Адрес'),
+    ...optionalNonEmptyText('source_type', 'Тип источника'),
+    ...optionalCoordinates({ nullable: false }),
+];
+
+const SOURCE_COMMON_FIELDS = [
     ...optionalDate('installation_date', 'Дата установки'),
     ...optionalEnum('status', 'Статус', SOURCE_STATUSES),
     ...optionalText('maintenance_contact', 'Контакт обслуживания'),
-    ...optionalText('notes', 'Примечания'),
+    ...optionalText('notes', 'Примечания', { multiline: true }),
+];
+
+const COLD_WATER_SOURCE_FIELDS = [
+    ...optionalNonNegativeNumber('capacity_m3_per_hour', 'Производительность'),
+    ...optionalNonNegativeNumber('operating_pressure_bar', 'Рабочее давление'),
+    ...SOURCE_COMMON_FIELDS,
+];
+
+const HEAT_SOURCE_FIELDS = [
+    ...optionalNonNegativeNumber('capacity_mw', 'Мощность'),
+    ...optionalText('fuel_type', 'Вид топлива'),
+    ...SOURCE_COMMON_FIELDS,
+];
+
+const validateColdWaterSourceCreate = [...SOURCE_REQUIRED_CREATE, ...COLD_WATER_SOURCE_FIELDS, handleValidationErrors];
+const validateColdWaterSourceUpdate = [...SOURCE_REQUIRED_UPDATE, ...COLD_WATER_SOURCE_FIELDS, handleValidationErrors];
+const validateHeatSourceCreate = [...SOURCE_REQUIRED_CREATE, ...HEAT_SOURCE_FIELDS, handleValidationErrors];
+const validateHeatSourceUpdate = [...SOURCE_REQUIRED_UPDATE, ...HEAT_SOURCE_FIELDS, handleValidationErrors];
+
+// [S-INJ-4] У поставщиков воды схемы не было ни на POST, ни на PUT. Поля —
+// колонки `water_suppliers` (= WATER_SUPPLIER_UPDATE_COLUMNS модели);
+// `name` и `supplier_type` — NOT NULL.
+const WATER_SUPPLIER_OPTIONAL_FIELDS = [
+    ...optionalText('contact_person', 'Контактное лицо'),
+    ...optionalText('phone', 'Телефон'),
+    ...optionalText('email', 'Электронная почта'),
+    ...optionalText('address', 'Адрес'),
+    ...optionalText('contract_number', 'Номер договора'),
+    ...optionalDate('contract_date', 'Дата договора'),
+    ...optionalText('status', 'Статус'),
+    ...optionalNonNegativeNumber('tariff_per_m3', 'Тариф за м³'),
+];
+
+const validateWaterSupplierCreate = [
+    ...requiredText('name', 'Название поставщика'),
+    ...requiredText('supplier_type', 'Тип поставщика'),
+    ...WATER_SUPPLIER_OPTIONAL_FIELDS,
     handleValidationErrors,
 ];
 
-const validateHeatSourceCreate = [
-    ...optionalStringKey('id', 'Идентификатор'),
-    ...requiredText('name', 'Название источника'),
-    ...requiredText('address', 'Адрес'),
-    ...requiredText('source_type', 'Тип источника'),
-    ...requiredCoordinates(),
-    ...optionalNonNegativeNumber('capacity_mw', 'Мощность'),
-    ...optionalText('fuel_type', 'Вид топлива'),
-    ...optionalDate('installation_date', 'Дата установки'),
-    ...optionalEnum('status', 'Статус', SOURCE_STATUSES),
-    ...optionalText('maintenance_contact', 'Контакт обслуживания'),
-    ...optionalText('notes', 'Примечания'),
+const validateWaterSupplierUpdate = [
+    ...optionalNonEmptyText('name', 'Название поставщика'),
+    ...optionalNonEmptyText('supplier_type', 'Тип поставщика'),
+    ...WATER_SUPPLIER_OPTIONAL_FIELDS,
     handleValidationErrors,
 ];
 
 module.exports = {
     validateTransformerCreate,
+    validateTransformerUpdate,
     validateLineCreate,
     validateLineUpdate,
     validateTransformerBatchData,
     validateLineBatchData,
     validateWaterLineCreate,
+    validateWaterLineUpdate,
     validateColdWaterSourceCreate,
+    validateColdWaterSourceUpdate,
     validateHeatSourceCreate,
+    validateHeatSourceUpdate,
+    validateWaterSupplierCreate,
+    validateWaterSupplierUpdate,
     WATER_LINE_STATUSES,
 };

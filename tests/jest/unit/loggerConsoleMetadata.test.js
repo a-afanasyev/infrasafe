@@ -85,6 +85,15 @@ describe('[A-19] обычный режим: читаемая строка И м�
 });
 
 describe('[A-19] metaSuffix — границы', () => {
+    // ревью #369 (L-3): стек содержит err.message, то есть клиентский ввод.
+    // Переводы строк стека нужны, остальные управляющие — нет.
+    test('в стеке остаются только \\n, прочие управляющие заменены', () => {
+        const suffix = metaSuffix({ ...baseInfo, stack: 'Error: a\u001b[2Jb\r\u2028c\u0007\n    at x' });
+        expect(suffix).toContain('\n    at x');
+        // eslint-disable-next-line no-control-regex
+        expect(suffix).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/);
+    });
+
     test('без метаданных хвоста нет', () => {
         expect(metaSuffix(baseInfo)).toBe('');
     });

@@ -97,8 +97,6 @@
 - `GET /api/alerts` - Получение всех алертов с фильтрацией
 - `GET /api/alerts/statistics` - Статистика алертов по типам
 - `GET /api/alerts/status` - Статус системы и Circuit Breaker
-- `GET /api/alerts/thresholds` - Получение порогов алертов
-- `PUT /api/alerts/thresholds` - Обновление порогов (авторизация)
 - `POST /api/alerts` - Создание алерта вручную (авторизация)
 - `PATCH /api/alerts/:id/acknowledge` - Подтверждение алерта
 - `PATCH /api/alerts/:id/resolve` - Закрытие алерта

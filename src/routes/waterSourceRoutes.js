@@ -3,7 +3,7 @@ const router = express.Router();
 const coldWaterSourceController = require('../controllers/coldWaterSourceController');
 const { applyCrudRateLimit } = require('../middleware/rateLimiter');
 const { isAdmin } = require('../middleware/auth');
-const { validateStringIdParam, validateColdWaterSourceCreate } = require('../middleware/validators');
+const { validateStringIdParam, validateColdWaterSourceCreate, validateColdWaterSourceUpdate } = require('../middleware/validators');
 
 /**
  * @swagger
@@ -154,7 +154,7 @@ router.post('/', applyCrudRateLimit, isAdmin, validateColdWaterSourceCreate, col
  *       404:
  *         description: Источник не найден
  */
-router.put('/:id', applyCrudRateLimit, isAdmin, validateStringIdParam('id'), coldWaterSourceController.update);
+router.put('/:id', applyCrudRateLimit, isAdmin, validateStringIdParam('id'), validateColdWaterSourceUpdate, coldWaterSourceController.update);
 
 /**
  * @swagger

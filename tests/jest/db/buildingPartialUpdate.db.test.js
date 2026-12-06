@@ -210,4 +210,25 @@ describe('[A-06] Building.update — частичное обновление', (
         const row = await readBuilding(buildingId);
         expect(row.primary_transformer_id).toBe(t2.rows[0].transformer_id);
     });
+
+    // [QA #369] Ссылка на несуществующий трансформатор — ошибка клиента, а не
+    // сбой: модель не прячет 23503 в обёртку 500, errorHandler отдаёт 409.
+    test('несуществующий трансформатор → 23503 доходит до обработчика как 409', async () => {
+        const err = await Building.update(buildingId, { primary_transformer_id: 999999 }).catch(e => e);
+        expect(err.code).toBe('23503');
+
+        const errorHandler = require('../../../src/middleware/errorHandler');
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), set: jest.fn() };
+        errorHandler(err, {}, res, () => {});
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(res.json.mock.calls[0][0].error.message).not.toMatch(/constraint|buildings|fk_/i);
+    });
+
+    test('create с несуществующим трансформатором → 23503, а не обёртка 500', async () => {
+        const err = await Building.create({
+            name: 'Дом 2', address: 'ул. 2', town: 'Ташкент', latitude: 41.3, longitude: 69.2,
+            primary_transformer_id: 999999,
+        }).catch(e => e);
+        expect(err.code).toBe('23503');
+    });
 });

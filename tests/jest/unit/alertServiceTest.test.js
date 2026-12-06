@@ -56,59 +56,19 @@ describe('AlertService', () => {
         alertService.lastChecks.clear();
     });
 
-    describe('getThresholds', () => {
-        test('returns a copy of current thresholds', () => {
-            const thresholds = alertService.getThresholds();
-            expect(thresholds).toHaveProperty('transformer_overload', 85);
-            expect(thresholds).toHaveProperty('transformer_critical', 95);
-            expect(thresholds).toHaveProperty('water_pressure_low', 2.0);
-            expect(thresholds).toHaveProperty('water_pressure_critical', 1.5);
-            expect(thresholds).toHaveProperty('heating_temp_delta_low', 15);
-            expect(thresholds).toHaveProperty('heating_temp_delta_critical', 10);
-        });
-
-        test('returns a new object (not a reference)', () => {
-            const t1 = alertService.getThresholds();
-            const t2 = alertService.getThresholds();
-            expect(t1).toEqual(t2);
-            expect(t1).not.toBe(t2);
-        });
-    });
-
-    describe('updateThresholds', () => {
-        test('updates specific thresholds', () => {
-            const original = alertService.getThresholds();
-            alertService.updateThresholds({ transformer_overload: 90 });
-            const updated = alertService.getThresholds();
-            expect(updated.transformer_overload).toBe(90);
-            // Restore
-            alertService.updateThresholds({ transformer_overload: original.transformer_overload });
-        });
-
-        test('preserves unmodified thresholds', () => {
-            const original = alertService.getThresholds();
-            alertService.updateThresholds({ transformer_overload: 90 });
-            const updated = alertService.getThresholds();
-            expect(updated.transformer_critical).toBe(original.transformer_critical);
-            expect(updated.water_pressure_low).toBe(original.water_pressure_low);
-            // Restore
-            alertService.updateThresholds({ transformer_overload: original.transformer_overload });
-        });
-
-        test('can update multiple thresholds at once', () => {
-            const original = alertService.getThresholds();
-            alertService.updateThresholds({
-                transformer_overload: 80,
-                water_pressure_low: 3.0
+    describe('thresholds ([N-15] только из config/thresholds.js)', () => {
+        test('пороги берутся из конфига, изменять их в рантайме нечем', () => {
+            const { thresholds } = alertService.getStatus();
+            expect(thresholds).toEqual({
+                transformer_overload: 85,
+                transformer_critical: 95,
+                water_pressure_low: 2.0,
+                water_pressure_critical: 1.5,
+                heating_temp_delta_low: 15,
+                heating_temp_delta_critical: 10,
             });
-            const updated = alertService.getThresholds();
-            expect(updated.transformer_overload).toBe(80);
-            expect(updated.water_pressure_low).toBe(3.0);
-            // Restore
-            alertService.updateThresholds({
-                transformer_overload: original.transformer_overload,
-                water_pressure_low: original.water_pressure_low
-            });
+            expect(alertService.updateThresholds).toBeUndefined();
+            expect(alertService.getThresholds).toBeUndefined();
         });
     });
 

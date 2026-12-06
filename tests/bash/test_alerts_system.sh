@@ -233,27 +233,6 @@ main() {
     echo "═══════════════════════════════════════════════════════════════"
     echo ""
 
-    # Тест 7: Пороги алертов
-    ((total_tests++))
-    print_test "Пороги алертов"
-    echo "GET /api/alerts/thresholds"
-    response=$(make_request "GET" "$BASE_URL/api/alerts/thresholds")
-    status=$?
-
-    if [ $status -eq 200 ]; then
-        print_success $status
-        ((passed_tests++))
-        echo -e "${PURPLE}⚙️ Настроенные пороги:${NC}"
-        echo "$response" | jq -r '.data | to_entries[] | "• \(.key): \(.value)"' 2>/dev/null || echo "Пороги недоступны"
-    else
-        print_error $status
-        ((failed_tests++))
-    fi
-    print_info
-    echo "$response" | jq . 2>/dev/null || echo "$response"
-    echo "═══════════════════════════════════════════════════════════════"
-    echo ""
-
     print_header "🔗 ИНТЕГРАЦИЯ С АНАЛИТИКОЙ ТРАНСФОРМАТОРОВ"
 
     # Тест 8: Аналитика трансформаторов

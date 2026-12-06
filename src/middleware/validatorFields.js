@@ -23,6 +23,33 @@ const { body } = require('express-validator');
 // XSS жило в одном месте, а не в двух похожих.
 const { isXSSFree } = require('./xssGuard');
 
+// [S-INJ-4] isFloat/isInt/isIn/isISO8601 проверяют КАЖДЫЙ элемент массива:
+// `latitude: [41.3]` проходил схему и падал 500-й в БД. Список отсекается до них.
+const scalar = (chain) => chain.not().isArray().withMessage('ожидается одно значение, а не список').bail();
+
+// [S-INJ-4] isXSSFree пропускает не-строки: `["<script>…"]` сохранялся как
+// `{"<script>…"}`, объект — как "[object Object]". Тип проверяется первым.
+const string = (chain, label) => chain.isString().withMessage(`Поле «${label}»: ожидается строка`).bail();
+
+// [QA #369] Управляющие символы в тексте сохранялись: ESC/CR/U+2028 в имени
+// уходили в журнал, CSV-выгрузки и терминал оператора, NUL давал 500 из БД.
+// Однострочные поля не принимают ни одного (C0, DEL, C1, U+2028/2029).
+// Многострочные (описание, примечания — textarea в админке) принимают
+// перевод строки, возврат каретки и табуляцию: это обычная вёрстка текста,
+// остальное в форму не набрать — только подставить.
+// eslint-disable-next-line no-control-regex
+const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// eslint-disable-next-line no-control-regex
+const MULTI_LINE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/;
+
+const xssFree = (chain, label, { multiline = false } = {}) => chain.custom((value) => {
+    if (typeof value === 'string' && (multiline ? MULTI_LINE_CONTROL : SINGLE_LINE_CONTROL).test(value)) {
+        throw new Error(`Поле «${label}»: содержит управляющие символы`);
+    }
+    if (!isXSSFree(value)) throw new Error(`Поле «${label}»: содержит недопустимые символы`);
+    return true;
+});
+
 /**
  * Обязательный текст без XSS-токенов.
  *
@@ -30,25 +57,28 @@ const { isXSSFree } = require('./xssGuard');
  * заполненным и доезжает до БД: в списке появляется строка без названия,
  * которую потом не найти поиском. Проверено в браузере на живом стенде.
  */
-const requiredText = (field, label) => [
-    body(field)
-        .trim()
-        .notEmpty().withMessage(`Поле «${label}»: обязательно для заполнения`)
-        .bail()
-        .custom((value) => {
-            if (!isXSSFree(value)) throw new Error(`Поле «${label}»: содержит недопустимые символы`);
-            return true;
-        }),
+const requiredText = (field, label) => {
+    const required = `Поле «${label}»: обязательно для заполнения`;
+    const present = body(field).exists({ checkNull: true }).withMessage(required).bail();
+    return [xssFree(string(present, label).trim().notEmpty().withMessage(required).bail(), label)];
+};
+
+/**
+ * [S-INJ-4] То же для частичного обновления: поле можно не передавать, но
+ * NOT NULL-колонку нельзя обнулить или сделать пустой.
+ */
+const optionalNonEmptyText = (field, label) => [
+    xssFree(string(body(field).optional(), label)
+        .trim().notEmpty().withMessage(`Поле «${label}»: не может быть пустым`).bail(), label),
 ];
 
-/** Необязательный текст без XSS-токенов. */
-const optionalText = (field, label) => [
-    body(field).optional({ nullable: true })
-        .custom((value) => {
-            if (value === '' || value === null || value === undefined) return true;
-            if (!isXSSFree(value)) throw new Error(`Поле «${label}»: содержит недопустимые символы`);
-            return true;
-        }),
+/**
+ * Необязательный текст без XSS-токенов.
+ * `multiline` — для полей-textarea (описание, примечания): переводы строк и
+ * табуляция в них допустимы.
+ */
+const optionalText = (field, label, { multiline = false } = {}) => [
+    xssFree(string(body(field).optional({ nullable: true }), label), label, { multiline }),
 ];
 
 /**
@@ -76,23 +106,61 @@ const optionalStringKey = (field, label) => [
  * Географические координаты. Диапазон проверяется явно: без него в БД
  * попадала любая пара чисел, а карта потом рисовала здание в океане.
  */
-const optionalCoordinates = () => [
-    body('latitude').optional({ nullable: true })
+// `nullable: false` — для частичного обновления NOT NULL-координат: поле можно
+// не передавать, но null отвергается.
+const optionalCoordinates = ({ nullable = true } = {}) => [
+    scalar(body('latitude').optional({ nullable }))
         .isFloat({ min: -90, max: 90 }).withMessage('Широта должна быть числом от -90 до 90'),
-    body('longitude').optional({ nullable: true })
+    scalar(body('longitude').optional({ nullable }))
         .isFloat({ min: -180, max: 180 }).withMessage('Долгота должна быть числом от -180 до 180'),
 ];
 
 /** Пара координат начала и конца — для линейных объектов. */
 const optionalEndpointCoordinates = () => [
-    body('latitude_start').optional({ nullable: true })
+    scalar(body('latitude_start').optional({ nullable: true }))
         .isFloat({ min: -90, max: 90 }).withMessage('Широта начала должна быть от -90 до 90'),
-    body('longitude_start').optional({ nullable: true })
+    scalar(body('longitude_start').optional({ nullable: true }))
         .isFloat({ min: -180, max: 180 }).withMessage('Долгота начала должна быть от -180 до 180'),
-    body('latitude_end').optional({ nullable: true })
+    scalar(body('latitude_end').optional({ nullable: true }))
         .isFloat({ min: -90, max: 90 }).withMessage('Широта конца должна быть от -90 до 90'),
-    body('longitude_end').optional({ nullable: true })
+    scalar(body('longitude_end').optional({ nullable: true }))
         .isFloat({ min: -180, max: 180 }).withMessage('Долгота конца должна быть от -180 до 180'),
+];
+
+/**
+ * [QA #369] Геометрия линии (`main_path`, `branches` — jsonb). Без проверки
+ * строка давала 500, а `[{lat:"x", lng:{}}]` сохранялся мусором и ломал
+ * отрисовку карты. Точка — объект с lat/lng в диапазоне (число или числовая
+ * строка, как у isFloat; прочие ключи вроде `order` из триггера допустимы).
+ */
+const MAX_PATH_POINTS = 1000;
+const MAX_BRANCHES = 100;
+
+const inRange = (v, min, max) => {
+    if (typeof v !== 'number' && (typeof v !== 'string' || v.trim() === '')) return false;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max;
+};
+
+const isPath = (value) => Array.isArray(value) && value.length <= MAX_PATH_POINTS
+    && value.every((p) => p !== null && typeof p === 'object' && !Array.isArray(p)
+        && inRange(p.lat, -90, 90) && inRange(p.lng, -180, 180));
+
+const optionalLineGeometry = () => [
+    body('main_path').optional({ nullable: true })
+        .custom((value) => {
+            if (!isPath(value)) {
+                throw new Error(`Поле «Трасса линии»: ожидается список точек {lat, lng} в допустимом диапазоне, не больше ${MAX_PATH_POINTS}`);
+            }
+            return true;
+        }),
+    body('branches').optional({ nullable: true })
+        .custom((value) => {
+            if (!Array.isArray(value) || value.length > MAX_BRANCHES || !value.every(isPath)) {
+                throw new Error(`Поле «Ответвления»: ожидается список (не больше ${MAX_BRANCHES}) списков точек {lat, lng}`);
+            }
+            return true;
+        }),
 ];
 
 /**
@@ -103,11 +171,11 @@ const optionalEndpointCoordinates = () => [
  * 400 с указанием поля.
  */
 const requiredCoordinates = () => [
-    body('latitude')
-        .exists({ checkNull: true }).withMessage('Широта обязательна').bail()
+    scalar(body('latitude')
+        .exists({ checkNull: true }).withMessage('Широта обязательна').bail())
         .isFloat({ min: -90, max: 90 }).withMessage('Широта должна быть числом от -90 до 90'),
-    body('longitude')
-        .exists({ checkNull: true }).withMessage('Долгота обязательна').bail()
+    scalar(body('longitude')
+        .exists({ checkNull: true }).withMessage('Долгота обязательна').bail())
         .isFloat({ min: -180, max: 180 }).withMessage('Долгота должна быть числом от -180 до 180'),
 ];
 
@@ -118,8 +186,8 @@ const requiredCoordinates = () => [
  * и `voltage_kv` стоят CHECK > 0, и ноль отвергала бы БД пятисоткой.
  */
 const requiredPositiveNumber = (field, label) => [
-    body(field)
-        .exists({ checkNull: true }).withMessage(`Поле «${label}»: обязательно для заполнения`).bail()
+    scalar(body(field)
+        .exists({ checkNull: true }).withMessage(`Поле «${label}»: обязательно для заполнения`).bail())
         .isFloat({ gt: 0 }).withMessage(`Поле «${label}»: ожидается число больше нуля`),
 ];
 
@@ -128,8 +196,8 @@ const requiredPositiveNumber = (field, label) => [
  * проверяет внешний ключ; модель переводит его отказ в 400.
  */
 const requiredRefId = (field, label) => [
-    body(field)
-        .exists({ checkNull: true }).withMessage(`Поле «${label}»: обязательно для заполнения`).bail()
+    scalar(body(field)
+        .exists({ checkNull: true }).withMessage(`Поле «${label}»: обязательно для заполнения`).bail())
         .isInt({ gt: 0 }).withMessage(`Поле «${label}»: ожидается идентификатор записи`),
 ];
 
@@ -138,42 +206,44 @@ const requiredRefId = (field, label) => [
  * снять: `null` для NOT NULL-колонки — это не «не менять», а ошибка.
  */
 const optionalNonNullRefId = (field, label) => [
-    body(field).optional()
+    scalar(body(field).optional())
         .isInt({ gt: 0 }).withMessage(`Поле «${label}»: ожидается идентификатор записи, снять связь нельзя`),
 ];
 
 /** Необязательное строго положительное число (для частичного обновления). */
 const optionalPositiveNumber = (field, label) => [
-    body(field).optional()
+    scalar(body(field).optional())
         .isFloat({ gt: 0 }).withMessage(`Поле «${label}»: ожидается число больше нуля`),
 ];
 
 /** Неотрицательное число — для физических величин, где минус бессмыслен. */
 const optionalNonNegativeNumber = (field, label) => [
-    body(field).optional({ nullable: true })
+    scalar(body(field).optional({ nullable: true }))
         .isFloat({ min: 0 }).withMessage(`Поле «${label}»: допустимы только неотрицательные числа`),
 ];
 
 /** Целое в диапазоне — для годов, количеств. */
 const optionalIntInRange = (field, label, { min, max }) => [
-    body(field).optional({ nullable: true })
+    scalar(body(field).optional({ nullable: true }))
         .isInt({ min, max }).withMessage(`Поле «${label}»: ожидается целое число от ${min} до ${max}`),
 ];
 
 /** Значение из закрытого списка. */
 const optionalEnum = (field, label, allowed) => [
-    body(field).optional({ nullable: true })
+    scalar(body(field).optional({ nullable: true }))
         .isIn(allowed).withMessage(`Поле «${label}»: допустимые значения — ${allowed.join(', ')}`),
 ];
 
 /** Дата в формате ISO. */
 const optionalDate = (field, label) => [
-    body(field).optional({ nullable: true })
+    scalar(body(field).optional({ nullable: true }))
         .isISO8601().withMessage(`Поле «${label}»: ожидается дата в формате ISO`),
 ];
 
 module.exports = {
+    scalar,
     requiredText,
+    optionalNonEmptyText,
     optionalText,
     optionalStringKey,
     STRING_ID_MAX_LENGTH,
@@ -184,6 +254,7 @@ module.exports = {
     optionalPositiveNumber,
     optionalCoordinates,
     optionalEndpointCoordinates,
+    optionalLineGeometry,
     optionalNonNegativeNumber,
     optionalIntInRange,
     optionalEnum,

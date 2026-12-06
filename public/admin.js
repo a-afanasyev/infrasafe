@@ -1960,7 +1960,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 additionalFields: {
                     diameter_mm: data.diameter_mm,
                     material: data.material,
-                    pressure_rating: data.pressure_rating,
+                    pressure_bar: data.pressure_bar,
                     installation_date: data.installation_date
                 },
                 onSave: () => {
@@ -2967,6 +2967,73 @@ document.addEventListener("DOMContentLoaded", function () {
             console.error('Error creating transformer:', error);
             showToast('Ошибка создания трансформатора: ' + error.message, 'error');
         }
+    });
+
+    // ===============================================
+    // ОБРАБОТЧИКИ ФОРМ ДОБАВЛЕНИЯ ИСТОЧНИКОВ ВОДЫ И ТЕПЛА
+    // ===============================================
+    // [QA #369] У этих двух форм не было обработчика: кнопка делала обычный
+    // GET-сабмит страницы, и источник не сохранялся. Тело — как у форм
+    // редактирования; пустое число — null, а не 0.
+
+    const optionalNumber = (id) => {
+        const raw = document.getElementById(id).value;
+        return raw === '' ? null : parseFloat(raw);
+    };
+
+    async function submitNewSource(formId, endpoint, data, label, reload) {
+        const coord = window.CoordValidation.validateCoordinatePair(data.latitude, data.longitude);
+        if (!coord.valid) { showToast(coord.error, 'error'); return; }
+
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(ApiError.extractApiError(errorData, `Ошибка создания: ${label}`));
+            }
+            showToast(`Добавлено: ${label}`, 'success');
+            document.getElementById(formId).reset();
+            reload();
+        } catch (error) {
+            console.error(`Error creating ${endpoint}:`, error);
+            showToast(`Ошибка создания (${label}): ${error.message}`, 'error');
+        }
+    }
+
+    guardSubmit('add-water-source-form', async function(e) {
+        e.preventDefault();
+        await submitNewSource('add-water-source-form', '/api/cold-water-sources', {
+            name: document.getElementById('water-source-name').value,
+            address: document.getElementById('water-source-address').value,
+            latitude: parseFloat(document.getElementById('water-source-latitude').value),
+            longitude: parseFloat(document.getElementById('water-source-longitude').value),
+            source_type: document.getElementById('water-source-type').value,
+            capacity_m3_per_hour: optionalNumber('water-source-capacity'),
+            operating_pressure_bar: optionalNumber('water-source-pressure'),
+            status: document.getElementById('water-source-status').value,
+            maintenance_contact: document.getElementById('water-source-contact').value,
+            notes: document.getElementById('water-source-notes').value
+        }, 'источник воды', () => { dataLoaded.waterSources = false; loadWaterSources(); });
+    });
+
+    guardSubmit('add-heat-source-form', async function(e) {
+        e.preventDefault();
+        await submitNewSource('add-heat-source-form', '/api/heat-sources', {
+            name: document.getElementById('heat-source-name').value,
+            address: document.getElementById('heat-source-address').value,
+            latitude: parseFloat(document.getElementById('heat-source-latitude').value),
+            longitude: parseFloat(document.getElementById('heat-source-longitude').value),
+            source_type: document.getElementById('heat-source-type').value,
+            capacity_mw: optionalNumber('heat-source-capacity'),
+            fuel_type: document.getElementById('heat-source-fuel').value,
+            status: document.getElementById('heat-source-status').value,
+            maintenance_contact: document.getElementById('heat-source-contact').value,
+            notes: document.getElementById('heat-source-notes').value
+        }, 'источник тепла', () => { dataLoaded.heatSources = false; loadHeatSources(); });
     });
 
     // ===============================================

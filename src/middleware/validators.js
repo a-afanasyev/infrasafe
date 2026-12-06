@@ -8,48 +8,72 @@ const { handleValidationErrors } = require('./validationResultHandler');
 // реэкспортируются отсюда: точка подключения у маршрутов остаётся одна.
 const entityValidators = require('./entityValidators');
 
-// Валидация для создания/обновления здания
+const {
+    scalar, requiredText, optionalNonEmptyText, optionalText, requiredCoordinates, optionalCoordinates,
+} = require('./validatorFields');
+
+// Предел int4 — общий для id в пути, в batch и в полях-связях.
+const PG_INT4_MAX = 2147483647;
+
+// [QA #369] Поля-связи здания не проверялись: список, строка или чужой id
+// доезжали до БД и давали 500. Целое > 0 либо null (явный сброс связи, A-06).
+// Существование записи проверяет внешний ключ — errorHandler переводит его
+// отказ (23503) в 409.
+const BUILDING_LINK_FIELDS = [
+    ['primary_transformer_id', 'Основной трансформатор'],
+    ['backup_transformer_id', 'Резервный трансформатор'],
+    ['primary_line_id', 'Основная линия'],
+    ['backup_line_id', 'Резервная линия'],
+    ['cold_water_line_id', 'Линия ХВС'],
+    ['hot_water_line_id', 'Линия ГВС'],
+    ['cold_water_supplier_id', 'Поставщик ХВС'],
+    ['hot_water_supplier_id', 'Поставщик ГВС'],
+].map(([field, label]) => scalar(body(field).optional({ nullable: true }))
+    .isInt({ min: 1, max: PG_INT4_MAX })
+    .withMessage(`Поле «${label}»: ожидается идентификатор записи или пусто`));
+
+// Валидация для создания здания.
+// [S-INJ-4] Текст — строго строкой: `notEmpty` пропускал `["x"]` и объекты.
 const validateBuildingCreate = [
-    body('name').notEmpty().withMessage('Название здания обязательно'),
-    body('address').notEmpty().withMessage('Адрес обязателен'),
-    body('town').notEmpty().withMessage('Город обязателен'),
-    body('latitude').isFloat().withMessage('Широта должна быть числом'),
-    body('longitude').isFloat().withMessage('Долгота должна быть числом'),
-    body('management_company').optional(),
+    ...requiredText('name', 'Название здания'),
+    ...requiredText('address', 'Адрес'),
+    ...requiredText('town', 'Город'),
+    ...requiredCoordinates(),
+    ...optionalText('management_company', 'Управляющая компания'),
+    ...optionalText('region', 'Район'),
+    ...BUILDING_LINK_FIELDS,
+    handleValidationErrors
+];
+
+// [N-36] PUT шёл через схему СОЗДАНИЯ: name/address/town и координаты были
+// обязательны, и частичное обновление (A-06: поля-связи, координаты из
+// редактора карты) получало 400. Те же правила, но каждое поле необязательно;
+// NOT NULL-колонки нельзя обнулить.
+const validateBuildingUpdate = [
+    ...optionalNonEmptyText('name', 'Название здания'),
+    ...optionalNonEmptyText('address', 'Адрес'),
+    ...optionalNonEmptyText('town', 'Город'),
+    ...optionalCoordinates({ nullable: false }),
+    ...optionalText('management_company', 'Управляющая компания'),
+    ...optionalText('region', 'Район'),
+    ...BUILDING_LINK_FIELDS,
+    handleValidationErrors
+];
+
+// Валидация для создания/обновления контроллера (Controller.update — полная
+// замена, поэтому PUT проверяется той же схемой).
+// [S-INJ-4] Тип проверяется до isXSSFree: тот пропускает не-строки.
+const validateControllerCreate = [
+    ...requiredText('serial_number', 'Серийный номер'),
+    ...optionalText('vendor', 'Производитель'),
+    ...optionalText('model', 'Модель'),
+    scalar(body('building_id')).isInt({ min: 1, max: PG_INT4_MAX }).withMessage('ID здания должен быть целым числом'),
+    scalar(body('status')).isIn(['online', 'offline', 'maintenance'])
+        .withMessage('Статус должен быть одним из: online, offline, maintenance'),
     handleValidationErrors
 ];
 
 const { isXSSFree } = require('./xssGuard');
-
-// Валидация для создания/обновления контроллера
-const validateControllerCreate = [
-    body('serial_number')
-        .notEmpty().withMessage('Серийный номер обязателен')
-        .custom((value) => {
-            if (!isXSSFree(value)) {
-                throw new Error('Серийный номер содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('vendor').optional()
-        .custom((value) => {
-            if (value && !isXSSFree(value)) {
-                throw new Error('Производитель содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('model').optional()
-        .custom((value) => {
-            if (value && !isXSSFree(value)) {
-                throw new Error('Модель содержит недопустимые символы');
-            }
-            return true;
-        }),
-    body('building_id').isInt().withMessage('ID здания должен быть целым числом'),
-    body('status').isIn(['online', 'offline', 'maintenance'])
-        .withMessage('Статус должен быть одним из: online, offline, maintenance'),
-    handleValidationErrors
-];
 
 // [AUD-031] validateMetricCreate removed — it was never mounted (POST /metrics
 // validates in metricService, not via this chain). Dead since introduction.
@@ -59,8 +83,7 @@ const validateControllerCreate = [
 // ANY numeric route param — validateIdParam below only matches the literal `:id`,
 // so routes with `:alertId` / `:transformerId` need validateIntParam('alertId').
 // [S-INJ-5] max — предел int4: /buildings/99999999999 раньше доходил до pg и
-// давал 22003 → 500.
-const PG_INT4_MAX = 2147483647;
+// давал 22003 → 500. (PG_INT4_MAX объявлен выше.)
 const validateIntParam = (name = 'id') => [
     param(name).isInt({ min: 1, max: PG_INT4_MAX }).withMessage(`Параметр ${name} должен быть целым числом`),
     handleValidationErrors
@@ -74,7 +97,9 @@ const validateBatchIds = [
     body('ids')
         .isArray({ min: 1, max: BATCH_IDS_MAX })
         .withMessage(`ids: непустой массив не длиннее ${BATCH_IDS_MAX}`),
-    body('ids.*')
+    // [S-INJ-4, ревью #369] scalar: isInt проверяет элементы вложенного массива,
+    // и `[[1, …, 1500]]` проходил мимо потолка BATCH_IDS_MAX.
+    scalar(body('ids.*'))
         .isInt({ min: 1, max: PG_INT4_MAX })
         .withMessage('ids: только положительные целые'),
     handleValidationErrors
@@ -163,6 +188,7 @@ const validateMetricsRange = [
 
 module.exports = {
     validateBuildingCreate,
+    validateBuildingUpdate,
     validateControllerCreate,
     validateIdParam,
     validateIntParam,

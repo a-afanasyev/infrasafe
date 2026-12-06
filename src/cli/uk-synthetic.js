@@ -26,7 +26,9 @@
  *   --chain <uuid>    reopen_chain_id; без него — новый
  *   --sequence <n>    reopen_sequence (reopen: 2, engineer: 3)
  *   --related <num>   related_request_number (номер прошлой заявки УК)
- *   --dry-run         только напечатать payload, в outbox не класть
+ *   --send            положить в outbox — событие уйдёт в живую УК. Без него
+ *                     (по умолчанию, C-2) только печатается payload и хост цели
+ *   --dry-run         явный режим по умолчанию; вместе с --send — ошибка
  *   --wait <сек>      дождаться отправки и ответных вебхуков (по умолчанию 120, 0 — не ждать)
  */
 
@@ -47,7 +49,8 @@ const POLL_MS = 2000;
 
 const USAGE =
     'Usage: node src/cli/uk-synthetic.js <engineer|reopen> [--building id] [--type T] ' +
-    '[--severity S] [--chain uuid] [--sequence n] [--related num] [--dry-run] [--wait sec]\n';
+    '[--severity S] [--chain uuid] [--sequence n] [--related num] [--send | --dry-run] [--wait sec]\n' +
+    'Без --send событие только печатается: в outbox и УК ничего не уходит.\n';
 
 function positiveInt(name, raw) {
     const n = Number(raw);
@@ -66,12 +69,14 @@ function parseArgs(argv) {
     for (let i = 0; i < rest.length; i++) {
         const key = rest[i];
         if (key === '--dry-run') { raw.dryRun = true; continue; }
+        if (key === '--send') { raw.send = true; continue; }
         if (!key.startsWith('--') || rest[i + 1] === undefined) throw new Error(`неверный аргумент "${key}"`);
         raw[key.slice(2)] = rest[++i];
     }
-    const known = new Set(['dryRun', 'building', 'type', 'severity', 'chain', 'sequence', 'related', 'wait']);
+    const known = new Set(['dryRun', 'send', 'building', 'type', 'severity', 'chain', 'sequence', 'related', 'wait']);
     const unknown = Object.keys(raw).filter((k) => !known.has(k));
     if (unknown.length) throw new Error(`неизвестные опции: ${unknown.join(', ')}`);
+    if (raw.send && raw.dryRun) throw new Error('--send и --dry-run взаимоисключающие');
 
     const severity = (raw.severity ?? DEFAULTS.severity).toUpperCase();
     if (!['WARNING', 'CRITICAL'].includes(severity)) throw new Error(`--severity: WARNING или CRITICAL`);
@@ -89,7 +94,8 @@ function parseArgs(argv) {
         chain: raw.chain ?? crypto.randomUUID(),
         sequence,
         related: raw.related ?? null,
-        dryRun: raw.dryRun === true,
+        // [C-2] Отправка в живую УК — только по явному --send.
+        dryRun: raw.send !== true,
         wait: raw.wait === undefined ? DEFAULTS.wait : positiveInt('--wait', raw.wait)
     });
 }
@@ -200,10 +206,14 @@ async function run(opts, log) {
             engineerRequired: SCENARIOS[opts.scenario].engineerRequired
         });
 
+        // [C-2] Куда уйдёт событие — тот же разбор UK_API_URL, что у drain-воркера.
+        const endpoint = require('../clients/ukWebhookClient')._getEndpoint();
+        log(`цель: ${endpoint ? new URL(endpoint).host : 'UK_API_URL не задан или отклонён'}`);
         log(`здание ${building.building_id} «${building.name}» (external_id ${building.external_id})`);
         log(`event_id ${eventId}, reopen_chain_id ${opts.chain}`);
         log(JSON.stringify(JSON.parse(body), null, 2));
-        if (opts.dryRun) return log('--dry-run: в outbox не положено');
+        if (opts.dryRun) return log('без --send: в outbox не положено');
+        if (!endpoint) throw new Error('UK_API_URL не задан или отклонён — отправлять некуда');
 
         const row = await require('../models/UkOutbox').enqueue({ event_id: eventId, payload_body: body });
         if (!row) throw new Error(`event_id ${eventId} уже в outbox`);
@@ -236,4 +246,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = { parseArgs, buildAlertData };
+module.exports = { parseArgs, buildAlertData, run };

@@ -25,6 +25,12 @@
 
 const winston = require('winston');
 
+// [Q-24, ревью #369] Стек несёт err.message, то есть клиентский ввод, и в
+// читаемом формате печатается как есть. Переводы строк стеку нужны, остальные
+// управляющие символы (ESC, CR, U+2028…) заменяются пробелом — как в сообщении.
+// eslint-disable-next-line no-control-regex
+const STACK_CONTROL_CHARS = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
+
 /** Поля, которые уже показаны в самой строке и в хвост не дублируются. */
 const SERVICE_KEYS = new Set(['timestamp', 'level', 'message', 'service', 'stack']);
 
@@ -48,7 +54,7 @@ function metaSuffix(info) {
         }
     }
     // Стек — отдельной строкой: он и длинный, и самый нужный.
-    if (info.stack) parts.push(`\n${info.stack}`);
+    if (info.stack) parts.push(`\n${String(info.stack).replace(STACK_CONTROL_CHARS, ' ')}`);
 
     return parts.length ? ` ${parts.join(' ')}` : '';
 }

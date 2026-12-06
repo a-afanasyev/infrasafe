@@ -270,60 +270,6 @@ class AlertController {
         }
     }
 
-    // Получение и обновление порогов алертов
-    static async getThresholds(req, res, next) {
-        try {
-            const thresholds = alertService.getThresholds();
-
-            res.json({
-                success: true,
-                data: thresholds
-            });
-
-        } catch (error) {
-            next(error);
-        }
-    }
-
-    static async updateThresholds(req, res, next) {
-        try {
-            const newThresholds = req.body;
-
-            // Валидация входящих данных
-            const validKeys = [
-                'transformer_overload',
-                'transformer_critical',
-                'water_pressure_low',
-                'water_pressure_critical',
-                'heating_temp_delta_low',
-                'heating_temp_delta_critical'
-            ];
-
-            const invalidKeys = Object.keys(newThresholds).filter(key => !validKeys.includes(key));
-            if (invalidKeys.length > 0) {
-                return sendError(res, 400, `Недопустимые ключи: ${invalidKeys.join(', ')}. Разрешены: ${validKeys.join(', ')}`);
-            }
-
-            // Проверяем, что значения числовые и положительные
-            for (const [key, value] of Object.entries(newThresholds)) {
-                if (typeof value !== 'number' || value <= 0) {
-                    return sendError(res, 400, `Значение ${key} должно быть положительным числом`);
-                }
-            }
-
-            alertService.updateThresholds(newThresholds);
-
-            res.json({
-                success: true,
-                message: 'Пороги алертов обновлены',
-                data: alertService.getThresholds()
-            });
-
-        } catch (error) {
-            next(error);
-        }
-    }
-
     // Статус системы алертов
     static async getSystemStatus(req, res, next) {
         try {

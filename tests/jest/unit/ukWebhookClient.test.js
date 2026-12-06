@@ -229,6 +229,28 @@ describe('ukWebhookClient', () => {
             expect(result.error).toContain('signature stale');
         });
 
+        // [Q-22] Тело ответа УК уходит в журнал и в notification_failures —
+        // усекается в обеих ветках, а не только для строкового тела.
+        it.each([
+            ['объект без detail', { junk: 'x'.repeat(5000) }],
+            ['длинный detail', { detail: 'y'.repeat(5000) }],
+            ['detail-объект', { detail: { nested: 'z'.repeat(5000) } }],
+            ['строка', 'w'.repeat(5000)],
+        ])('dead: деталь ошибки усечена до 200 символов (%s)', async (_label, data) => {
+            axios.post.mockResolvedValue({ status: 422, data });
+            const result = await client.send('{"event":"alert.created"}');
+            expect(result.outcome).toBe('dead');
+            expect(result.error.length).toBeLessThanOrEqual('UK 422: '.length + 200);
+        });
+
+        it('[Q-22] размер ответа и тела запроса ограничен 64 КБ', async () => {
+            axios.post.mockResolvedValue({ status: 202, data: {} });
+            await client.send('{"event":"alert.created"}');
+            const opts = axios.post.mock.calls[0][2];
+            expect(opts.maxContentLength).toBe(64 * 1024);
+            expect(opts.maxBodyLength).toBe(64 * 1024);
+        });
+
         it('returns dead on 422', async () => {
             axios.post.mockResolvedValue({ status: 422, data: { detail: 'invalid payload schema' } });
             const result = await client.send('{"event":"alert.created"}');

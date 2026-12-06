@@ -256,7 +256,7 @@ class InfrastructureLineEditor {
                                         <label for="line-pressure">Рабочее давление (бар) *</label>
                                         <input type="number" 
                                                id="line-pressure" 
-                                               value="${esc(this.existingData?.pressure_rating ?? '')}"
+                                               value="${esc(this.existingData?.pressure_bar ?? '')}"
                                                step="0.1"
                                                placeholder="6.0"
                                                required>
@@ -277,20 +277,9 @@ class InfrastructureLineEditor {
                                                id="line-installation-date" 
                                                value="${esc(this.existingData?.installation_date?.split('T')[0])}">
                                     </div>
-                                    <div class="form-group">
-                                        <label for="line-maintenance-contact">Контакт для обслуживания</label>
-                                        <input type="text" 
-                                               id="line-maintenance-contact" 
-                                               value="${esc(this.existingData?.maintenance_contact ?? '')}"
-                                               placeholder="Имя контактного лица">
-                                    </div>
                                 </div>
-                                <div class="form-group">
-                                    <label for="line-notes">Примечания</label>
-                                    <textarea id="line-notes" 
-                                              rows="2"
-                                              placeholder="Дополнительные примечания">${esc(this.existingData?.notes ?? '')}</textarea>
-                                </div>
+                                <!-- [QA #369] Полей «Контакт» и «Примечания» здесь больше нет: в
+                                     water_lines таких колонок нет, и введённое молча терялось. -->
                             ` : ''}
                         </form>
                         
@@ -915,8 +904,10 @@ class InfrastructureLineEditor {
             
             if (voltageEl && voltageEl.value) lineData.voltage_kv = parseFloat(voltageEl.value);
             if (transformerEl && transformerEl.value) lineData.transformer_id = parseInt(transformerEl.value);
-            if (cableTypeEl && cableTypeEl.value) lineData.cable_type = cableTypeEl.value.trim();
-            if (commYearEl && commYearEl.value) lineData.commissioning_year = parseInt(commYearEl.value);
+            // [QA #369] Необязательное поле, очищенное в форме, уходит как null:
+            // если его не отправить, частичный PUT оставляет старое значение.
+            if (cableTypeEl) lineData.cable_type = cableTypeEl.value.trim() || null;
+            if (commYearEl) lineData.commissioning_year = commYearEl.value ? parseInt(commYearEl.value) : null;
 
             // [N-61] В `lines.length_km` NOT NULL и CHECK > 0, а поля длины в
             // форме нет: длина — свойство нарисованной трассы, считаем по ней.
@@ -933,16 +924,14 @@ class InfrastructureLineEditor {
             const pressureEl = modal.querySelector('#line-pressure');
             const installDateEl = modal.querySelector('#line-installation-date');
             const statusEl = modal.querySelector('#line-status');
-            const contactEl = modal.querySelector('#line-maintenance-contact');
-            const notesEl = modal.querySelector('#line-notes');
-            
+
             if (diameterEl && diameterEl.value) lineData.diameter_mm = parseInt(diameterEl.value);
             if (materialEl && materialEl.value) lineData.material = materialEl.value;
-            if (pressureEl && pressureEl.value) lineData.pressure_rating = parseFloat(pressureEl.value);
-            if (installDateEl && installDateEl.value) lineData.installation_date = installDateEl.value;
+            // [QA #369] Колонка — pressure_bar; pressure_rating модель отбрасывала,
+            // и давление не сохранялось никогда.
+            if (pressureEl && pressureEl.value) lineData.pressure_bar = parseFloat(pressureEl.value);
+            if (installDateEl) lineData.installation_date = installDateEl.value || null;
             if (statusEl && statusEl.value) lineData.status = statusEl.value;
-            if (contactEl && contactEl.value) lineData.maintenance_contact = contactEl.value.trim();
-            if (notesEl && notesEl.value) lineData.notes = notesEl.value.trim();
         }
 
         try {
