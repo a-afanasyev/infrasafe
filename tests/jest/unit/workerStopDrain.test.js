@@ -102,6 +102,28 @@ describe('[N-58] stop() дожидается работы слушателей �
         spy.mockRestore();
     });
 
+    // Слушатели, которые пишут outbox УК.
+    test.each([
+        ['ALERT_CREATED', { alertData: { type: 'LEAK_DETECTED' }, alertId: 11 }],
+        ['ALERT_ENGINEER_REQUIRED', { alertData: { type: 'LEAK_DETECTED' }, alertId: 12, verificationId: 5 }],
+    ])('ждёт пересылки в УК по %s', async (event, payload) => {
+        require('../../../src/services/uk/alertForwarder');
+        const configProxy = require('../../../src/services/uk/configProxy');
+        const enabled = deferred();
+        const spy = jest.spyOn(configProxy, 'isEnabled').mockReturnValue(enabled.promise);
+        alertEvents.emit(alertEvents.EVENTS[event], payload);
+
+        let stopped = false;
+        const stopping = verificationService.stop().then(() => { stopped = true; });
+        await new Promise((r) => setTimeout(r, 120));
+        expect(stopped).toBe(false);
+
+        enabled.resolve(false);
+        await stopping;
+        expect(stopped).toBe(true);
+        spy.mockRestore();
+    });
+
     test('зависшая работа не держит остановку дольше бюджета', async () => {
         jest.useFakeTimers();
         const hang = deferred();
