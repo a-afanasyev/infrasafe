@@ -11,15 +11,15 @@ function parseOrigins(raw) {
   return String(raw || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-const digest = (s) => crypto.createHash('sha256').update(s).digest();
-
 /** Без токена (dev) — пропускает; с токеном — только `Authorization: Bearer <токен>`. */
 function requireToken(token) {
-  const expected = token ? digest(token) : null;
+  const expected = token ? Buffer.from(token) : null;
   return (req, res, next) => {
     if (!expected) return next();
     const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
-    if (m && crypto.timingSafeEqual(digest(m[1]), expected)) return next();
+    const given = m ? Buffer.from(m[1]) : null;
+    // timingSafeEqual требует равной длины; длина токена секретом не считается.
+    if (given && given.length === expected.length && crypto.timingSafeEqual(given, expected)) return next();
     return res.status(401).json({ success: false, message: 'Нужен токен генератора (Authorization: Bearer …)' });
   };
 }
