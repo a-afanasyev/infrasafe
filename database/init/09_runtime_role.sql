@@ -99,10 +99,12 @@ BEGIN
         WHERE n.nspname = 'public'
           AND p.proname = 'refresh_transformer_analytics'
     ) THEN
+        -- [R-24 / 049] pg_temp явно последним (не названная, она ищется
+        -- первой) и без PUBLIC EXECUTE — DEFINER зовёт только рантайм.
         ALTER FUNCTION public.refresh_transformer_analytics()
             SECURITY DEFINER
-            SET search_path = pg_catalog, public;
-        -- [1A-FU-S-L2] canonical pg_catalog-first ordering
+            SET search_path = pg_catalog, public, pg_temp;
+        REVOKE ALL ON FUNCTION public.refresh_transformer_analytics() FROM PUBLIC;
     END IF;
 END
 $sec_def_09$;
