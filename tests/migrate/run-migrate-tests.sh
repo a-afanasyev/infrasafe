@@ -428,5 +428,20 @@ rc=0; migrate "$C16c" up >/dev/null 2>&1 || rc=$?
 i="$(tpsql -c "SELECT (to_regclass('public.e2e_tx_ok_idx') IS NOT NULL)")"
 [ "$rc" -eq 0 ] && [ "$i" = "t" ] && pass "CONCURRENTLY применяется вне общей транзакции" || fail "rc=$rc idx=$i"
 
+# ===========================================================================
+# [R-24] Пост-условие `up`: SECURITY DEFINER функция, исполняемая PUBLIC или без
+# закреплённого search_path, роняет выкатку — даже если сама миграция прошла.
+info "17) пост-условие up: DEFINER-функция без REVOKE FROM PUBLIC роняет up"
+C17a="$(commit_with "093_e2e_definer_leak.sql" $'CREATE FUNCTION e2e_definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS \'SELECT 1\';\n')"
+rc=0; out="$(migrate "$C17a" up 2>&1)" || rc=$?
+[ "$rc" -ne 0 ] && pass "up с утёкшей DEFINER-функцией → non-zero" || fail "exit $rc (want non-zero)"
+grep -q 'e2e_definer()' <<< "$out" && pass "сообщение называет функцию" || fail "в выводе нет e2e_definer(): $(tail -3 <<< "$out")"
+held="$(tpsql -c "SELECT count(*) FROM migrate_lock WHERE id=1")"
+[ "$held" = "0" ] && pass "лок снят после провала пост-условия" || fail "lock rows=$held"
+
+C17b="$(commit_with "094_e2e_definer_fix.sql" $'REVOKE ALL ON FUNCTION e2e_definer() FROM PUBLIC;\nALTER FUNCTION e2e_definer() SET search_path = pg_catalog, public, pg_temp;\n')"
+rc=0; migrate "$C17b" up >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && pass "после REVOKE + search_path up проходит" || fail "fix up exit $rc"
+
 echo ""
 info "summary: pass=$PASS fail=$FAIL"
