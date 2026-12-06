@@ -8,6 +8,10 @@
 #   2. Сверяет отпечаток схемы (scripts/schema-fingerprint.sh) с эталоном
 #      database/schema-reference.txt. Любая разница — провал: новая миграция
 #      обязана обновить эталон (`--update`, см. ниже).
+#   2b. R-24: ни одна SECURITY DEFINER функция public не исполняема PUBLIC, у
+#      каждой закреплён search_path. R-26: повтор 049/050 на чистой базе ничего
+#      не меняет; клон с наложенным legacy-snapshot-fixture.sql после 050
+#      совпадает с эталоном, строки logs целы, аналитические функции пишут лог.
 #   3. Заливает данные и снимает бэкап штатным database/backup-cron.sh, а затем
 #      ручной обёрткой backup-database.sh; проверяет, что отказ — это ненулевой
 #      код и ни одного файла, а не пустой дамп.
@@ -112,6 +116,87 @@ fi
 st=0; COMPOSE_PROJECT_NAME="$PA" MIGRATE_COMPOSE_FILE="$FILES" MIGRATE_PG_USER=infrasafe_app \
     MIGRATE_TARGET_COMMIT="$TARGET" bash scripts/migrate.sh status >/dev/null 2>&1 || st=$?
 [ "$st" -eq 0 ] && pass "migrate status on A is clean" || fail "migrate status on A exit $st"
+
+# ===========================================================================
+info "2b) R-24 SECURITY DEFINER invariant; R-26 legacy snapshot converges via 050"
+M049=database/migrations/049_security_definer_hardening.sql
+M050=database/migrations/050_legacy_schema_convergence.sql
+# DEFINER-функции вне системных схем и расширений: права только у владельца
+# (рантайм — лишь на двух функциях, которые зовёт приложение), search_path
+# закреплён с pg_temp последним; CREATE на схеме public — только у владельца.
+definer_violations() {
+    psql_in "$1" "$2" -tA -v ON_ERROR_STOP=1 <<'SQL'
+SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+   AND (EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 WHERE a.grantee <> p.proowner
+                   AND NOT (pg_get_userbyid(a.grantee) = 'infrasafe_runtime'
+                            AND p.oid IN (to_regprocedure('public.refresh_transformer_analytics()'),
+                                          to_regprocedure('public.refresh_mv_transformer_load()'))))
+        OR NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%pg_temp'))
+UNION ALL
+SELECT 'CREATE ON SCHEMA public TO ' || CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+  FROM pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+ WHERE n.nspname = 'public' AND a.privilege_type = 'CREATE' AND a.grantee <> n.nspowner;
+SQL
+}
+apply_sql() { psql_in "$1" "$2" -1 -v ON_ERROR_STOP=1 < "$3" >"$WORK/apply.log" 2>&1; }
+same_fp() { bash scripts/schema-fingerprint.sh "$CA" "$1" | diff -u "$2" - > "$WORK/fp.diff"; }
+
+v="$(definer_violations "$CA" infrasafe)"
+[ -z "$v" ] && pass "R-24: SECURITY DEFINER functions — owner-only (runtime on the allowlist), pinned search_path; no foreign CREATE on public" \
+    || fail "R-24: SECURITY DEFINER violations: $v"
+
+# Канон: повторный прогон 049 и 050 не меняет отпечатка (050 — строгий no-op).
+apply_sql "$CA" infrasafe "$M049" && apply_sql "$CA" infrasafe "$M050" && same_fp infrasafe "$WORK/a.txt" \
+    && pass "049 + 050 re-applied on the canonical database: fingerprint unchanged" \
+    || { head -40 "$WORK/fp.diff" "$WORK/apply.log"; fail "049/050 re-run changed the canonical database"; }
+
+L=legacy_r26
+psql_in "$CA" postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $L TEMPLATE infrasafe" >/dev/null
+psql_in "$CA" "$L" < tests/migrate/legacy-snapshot-fixture.sql >/dev/null
+same_fp "$L" "$REF" && fail "legacy fixture had no effect" || pass "legacy fixture applied ($(grep -c '^[-+][a-z]' "$WORK/fp.diff") fingerprint lines differ)"
+psql_in "$CA" "$L" -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+INSERT INTO logs ("timestamp", log_level, message) VALUES
+  ('2025-11-15 10:00+00', 'INFO', 'r26 prev month'), ('2025-12-15 10:00+00', 'ERROR', 'r26 current month');
+INSERT INTO users (username, email, password_hash, is_active, active, password) VALUES
+  ('r26-a', 'r26-a@example.invalid', 'h', true, false, NULL),
+  ('r26-b', 'r26-b@example.invalid', 'h', false, false, 'legacy-plaintext');
+SQL
+psql_in "$CA" "$L" -c 'SELECT refresh_transformer_analytics()' >/dev/null 2>&1 \
+    && fail "fixture does not reproduce the defect: logs insert for today succeeded before 050" \
+    || pass "before 050: refresh_transformer_analytics() fails (no logs partition for today)"
+logs_rows() { psql_in "$CA" "$L" -tA -c "SELECT log_id, \"timestamp\", log_level, message FROM logs WHERE message LIKE 'r26 %' ORDER BY log_id"; }
+logs_before="$(logs_rows)"
+
+# Данные, которые 050 обязана отвергнуть, а не потерять молча.
+apply_sql "$CA" "$L" "$M050" && fail "050 dropped a non-empty users.password" \
+    || { grep -q 'users.password' "$WORK/apply.log" && pass "050 refuses a non-empty users.password" || fail "050 failed for another reason: $(cat "$WORK/apply.log")"; }
+psql_in "$CA" "$L" -v ON_ERROR_STOP=1 -c "UPDATE users SET password = '' WHERE username = 'r26-b'" \
+    -c "UPDATE users SET email = NULL WHERE username = 'r26-b'" >/dev/null
+apply_sql "$CA" "$L" "$M050" && fail "050 set NOT NULL over a NULL users.email" \
+    || { grep -q 'users.email' "$WORK/apply.log" && pass "050 refuses NULL users.email" || fail "050 failed for another reason: $(cat "$WORK/apply.log")"; }
+psql_in "$CA" "$L" -v ON_ERROR_STOP=1 -c "UPDATE users SET email = 'r26-b@example.invalid' WHERE username = 'r26-b'" >/dev/null
+
+apply_sql "$CA" "$L" "$M050" && pass "050 applied to the legacy database" || fail "050 on legacy: $(cat "$WORK/apply.log")"
+same_fp "$L" "$REF" && pass "legacy database after 050: fingerprint == $REF" \
+    || { head -60 "$WORK/fp.diff"; fail "legacy database after 050 differs from the reference"; }
+[ "$(logs_rows)" = "$logs_before" ] && [ -n "$logs_before" ] && pass "logs rows preserved (ids, timestamps, levels, messages)" \
+    || fail "logs rows changed: before='$logs_before' after='$(logs_rows)'"
+n="$(psql_in "$CA" "$L" -tA -c "SELECT count(*) FROM users WHERE username = 'r26-a' AND is_active")"
+[ "$n" = 1 ] && pass "users.is_active kept as is (the dropped users.active disagreed)" || fail "users.is_active changed"
+psql_in "$CA" "$L" -v ON_ERROR_STOP=1 -c 'SET ROLE infrasafe_runtime' -c 'SELECT refresh_transformer_analytics()' >/dev/null \
+    && psql_in "$CA" "$L" -v ON_ERROR_STOP=1 -c 'SELECT archive_daily_analytics()' >/dev/null \
+    && [ "$(psql_in "$CA" "$L" -tA -c "SELECT count(*) FROM logs WHERE \"timestamp\" >= current_date")" = 2 ] \
+    && pass "after 050: refresh_transformer_analytics() (as runtime) and archive_daily_analytics() log for today" \
+    || fail "analytics functions still fail on the converged legacy database"
+v="$(definer_violations "$CA" "$L")"
+[ -z "$v" ] && pass "R-24 invariant holds on the converged legacy database" || fail "R-24 violations on legacy: $v"
+bash scripts/schema-fingerprint.sh "$CA" "$L" > "$WORK/l1.txt"
+apply_sql "$CA" "$L" "$M050" && same_fp "$L" "$WORK/l1.txt" && pass "050 re-applied on the converged database: no-op" \
+    || { head -40 "$WORK/fp.diff" "$WORK/apply.log"; fail "050 is not idempotent"; }
+psql_in "$CA" postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE $L" >/dev/null
 
 # ===========================================================================
 info "3) data + backup (database/backup-cron.sh, container mode)"
