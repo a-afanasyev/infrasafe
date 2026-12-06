@@ -86,7 +86,7 @@ describe('A12-17 — у контейнера БД и у приложения р�
 describe('A12-16 — боевой init не создаёт пользователей', () => {
     const initFiles = fs.readdirSync(path.join(root, 'database/init')).filter((f) => f.endsWith('.sql'));
 
-    test.each([...initFiles.map((f) => `database/init/${f}`), 'database.sql'])('%s: нет INSERT в users и нет хэшей паролей', (rel) => {
+    test.each(initFiles.map((f) => `database/init/${f}`))('%s: нет INSERT в users и нет хэшей паролей', (rel) => {
         const sql = read(rel);
         expect(sql).not.toMatch(/INSERT\s+INTO\s+(public\.)?users\b/i);
         expect(sql).not.toMatch(/\$2[aby]\$\d{2}\$/);
@@ -178,13 +178,15 @@ describe('суточный бэкап: пароль не попадает в а�
     // Комментарии вырезаются: в них описана как раз прежняя, небезопасная форма.
     const script = read('database/backup-cron.sh').split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
 
-    test('docker exec получает имя переменной, а не значение', () => {
-        // `-e PGPASSWORD="$PGPASSWORD"` разворачивается в argv docker CLI и виден
-        // любому пользователю хоста в `ps`; `-e PGPASSWORD` берёт значение из
-        // окружения самого docker CLI.
-        expect(script).not.toMatch(/-e\s+PGPASSWORD=/);
-        expect(script).toMatch(/docker exec -e PGPASSWORD\s/);
-        expect(script).toMatch(/^export PGPASSWORD$/m);
+    test('docker exec не получает пароль вовсе', () => {
+        // `-e PGPASSWORD="$PGPASSWORD"` разворачивался в argv docker CLI и был
+        // виден любому пользователю хоста в `ps`. [Q-30] В режиме контейнера
+        // пароль не нужен: дамп идёт по локальному сокету контейнера.
+        expect(script).not.toMatch(/-e\s+PGPASSWORD/);
+        expect(script).toMatch(/docker exec "\$POSTGRES_CONTAINER" "\$tool"/);
+        // Прямое подключение по-прежнему берёт пароль только из окружения.
+        expect(script).toMatch(/^\s*export PGPASSWORD$/m);
+        expect(script).not.toMatch(/--password/);
     });
 });
 

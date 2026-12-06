@@ -48,7 +48,7 @@ describe('образ PostgreSQL/PostGIS', () => {
         // На время перехода profk был закреплён на прежнем образе (15-3.5) прямо в
         // оверлее. Окно пройдено 27.11.2026 — закрепление снято. Забытая строка
         // означала бы, что площадка молча отстаёт от общего compose.
-        expect(compose('docker-compose.profk.yml').services.postgres.image).toBeUndefined();
+        expect(compose('docker-compose.profk.yml').services.postgres?.image).toBeUndefined();
     });
 
     test('скрипт перехода на месте и исполняемый', () => {

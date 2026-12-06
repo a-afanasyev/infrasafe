@@ -1,8 +1,7 @@
 -- [P0-5] mirror of database/migrations/017_runtime_role.sql for fresh-install init.
 --
--- This file is intended to land in /docker-entrypoint-initdb.d/ via a future
--- compose mount (today the actual mounted init file is `database.sql` —
--- divergence tracked separately). On fresh containers it runs AS the
+-- Mounted into /docker-entrypoint-initdb.d/ by docker-compose.unified.yml (and
+-- the dev compose) since N-02. On fresh containers it runs AS the
 -- POSTGRES_USER bootstrap account, which is the same `infrasafe_app` role
 -- referenced below.
 --

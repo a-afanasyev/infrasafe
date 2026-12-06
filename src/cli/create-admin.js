@@ -4,13 +4,13 @@
  *
  * Closes the disaster-recovery bootstrap-gap: user registration hardcodes
  * role='user' (authController.js), so on a fresh production database (the
- * prod bootstrap from database.sql ships NO seed users) there is no
+ * prod bootstrap from database/init ships NO seed users) there is no
  * application path to create the very first admin. This CLI provides one.
  *
  * SCOPE: works on the CANONICAL / migrated schema only
- * (users.password_hash + users.is_active). The raw `database.sql` legacy
- * schema (users.password / users.active) is deliberately fail-close and is a
- * separate follow-up — run migrations first.
+ * (users.password_hash + users.is_active). The legacy schema of the removed
+ * `database.sql` snapshot (users.password / users.active) is deliberately
+ * fail-close — run migrations first.
  *
  * Run inside the immutable app container (node is present there; scripts/ is
  * NOT shipped, so this lives under src/):

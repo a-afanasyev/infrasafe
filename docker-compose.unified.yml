@@ -239,9 +239,25 @@ services:
       - POSTGRES_DB=infrasafe
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # [H-11] :ro — контейнер БД не должен уметь переписать bootstrap-схему на
-      # хосте (profk-оверлей монтирует свой init уже :ro).
-      - ./database.sql:/docker-entrypoint-initdb.d/database.sql:ro
+      # [N-02] Чистый том поднимается из database/init — тем же путём, что dev,
+      # E2E и раннер миграций: 01, 03-09 запекают миграции 003-017, 99
+      # самодекларирует их в schema_migrations, `scripts/migrate.sh up` доносит
+      # 018+. Прежний ./database.sql был неполным снимком без манифеста, и `up`
+      # на нём штатно отказывал. Файлы перечислены поимённо, потому что
+      # 02_seed_data.sql — демо-данные, на боевой том им нельзя; новый init-файл
+      # добавляется сюда же (сверку держит tests/jest/unit/migrateBootstrapManifest.test.js).
+      # Порядок задают имена: entrypoint выполняет их по алфавиту, каждый своим psql.
+      # initdb работает только на пустом томе — живые базы это не затрагивает.
+      # [H-11] :ro — контейнер БД не должен уметь переписать bootstrap-схему на хосте.
+      - ./database/init/01_init_database.sql:/docker-entrypoint-initdb.d/01_init_database.sql:ro
+      - ./database/init/03_uk_integration.sql:/docker-entrypoint-initdb.d/03_uk_integration.sql:ro
+      - ./database/init/04_totp_2fa.sql:/docker-entrypoint-initdb.d/04_totp_2fa.sql:ro
+      - ./database/init/05_account_lockout.sql:/docker-entrypoint-initdb.d/05_account_lockout.sql:ro
+      - ./database/init/06_performance_indexes.sql:/docker-entrypoint-initdb.d/06_performance_indexes.sql:ro
+      - ./database/init/07_alert_dedup.sql:/docker-entrypoint-initdb.d/07_alert_dedup.sql:ro
+      - ./database/init/08_password_changed_at.sql:/docker-entrypoint-initdb.d/08_password_changed_at.sql:ro
+      - ./database/init/09_runtime_role.sql:/docker-entrypoint-initdb.d/09_runtime_role.sql:ro
+      - ./database/init/99_schema_migrations_baseline.sql:/docker-entrypoint-initdb.d/99_schema_migrations_baseline.sql:ro
     # [S-PERIM-4] log_connections — кто и когда подключался к БД: часть
     # расследования инцидента (сейчас off). Применяется при пересоздании.
     command: ["postgres", "-c", "log_connections=on"]
@@ -250,7 +266,7 @@ services:
       # docker-compose.dev.yml. На существующем томе (обычная выкатка) init-фазы нет
       # и проверка зеленеет сразу; разница проявляется только на fresh-bootstrap
       # (staging, DR, E2E-nightly), где сокетная проверка отпускала app в
-      # ECONNREFUSED. start_period закрывает окно initdb + database.sql, чтобы
+      # ECONNREFUSED. start_period закрывает окно initdb + init-скриптов, чтобы
       # контейнер не успел стать unhealthy и не уронил `up` целиком.
       test: ["CMD-SHELL", "pg_isready -U infrasafe_app -d infrasafe -h 127.0.0.1"]
       interval: 5s

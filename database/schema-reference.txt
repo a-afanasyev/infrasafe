@@ -1,0 +1,764 @@
+column	account_lockout.failed_attempts	integer	not null	0
+column	account_lockout.first_attempt_at	timestamp with time zone	not null	now()
+column	account_lockout.last_attempt_at	timestamp with time zone	not null	now()
+column	account_lockout.locked_until	timestamp with time zone	null	
+column	account_lockout.login	character varying(255)	not null	
+column	alert_request_map.archived_at	timestamp with time zone	null	
+column	alert_request_map.building_external_id	uuid	null	
+column	alert_request_map.created_at	timestamp with time zone	null	now()
+column	alert_request_map.id	integer	not null	nextval('alert_request_map_id_seq'::regclass)
+column	alert_request_map.idempotency_key	uuid	null	
+column	alert_request_map.infrasafe_alert_id	bigint	not null	
+column	alert_request_map.status	character varying(20)	null	'active'::character varying
+column	alert_request_map.uk_request_number	character varying(50)	null	
+column	alert_request_map.updated_at	timestamp with time zone	null	now()
+column	alert_rule_changes.changed_at	timestamp with time zone	not null	now()
+column	alert_rule_changes.changed_by	integer	null	
+column	alert_rule_changes.field_name	character varying(50)	not null	
+column	alert_rule_changes.id	integer	not null	nextval('alert_rule_changes_id_seq'::regclass)
+column	alert_rule_changes.new_value	text	null	
+column	alert_rule_changes.old_value	text	null	
+column	alert_rule_changes.reason	text	null	
+column	alert_rule_changes.rule_id	integer	not null	
+column	alert_rules.alert_type	character varying(100)	not null	
+column	alert_rules.created_at	timestamp with time zone	null	now()
+column	alert_rules.description	text	null	
+column	alert_rules.enabled	boolean	null	true
+column	alert_rules.id	integer	not null	nextval('alert_rules_id_seq'::regclass)
+column	alert_rules.max_reopens_per_24h	integer	not null	3
+column	alert_rules.min_affected_buildings	integer	not null	1
+column	alert_rules.min_persistence_seconds	integer	not null	60
+column	alert_rules.reopen_cooldown_min	integer	not null	30
+column	alert_rules.reopen_urgency_bump	boolean	not null	true
+column	alert_rules.season_from	character(5)	null	
+column	alert_rules.season_to	character(5)	null	
+column	alert_rules.severity	character varying(20)	not null	
+column	alert_rules.uk_category	character varying(50)	not null	
+column	alert_rules.uk_urgency	character varying(50)	not null	
+column	alert_rules.updated_at	timestamp with time zone	null	now()
+column	alert_rules.verification_grace_seconds	integer	not null	300
+column	alert_rules.verification_window_seconds	integer	not null	600
+column	alert_suppressions.alert_type	character varying(50)	not null	
+column	alert_suppressions.cleared_at	timestamp with time zone	null	
+column	alert_suppressions.cleared_by	integer	null	
+column	alert_suppressions.comment	text	null	
+column	alert_suppressions.created_at	timestamp with time zone	not null	now()
+column	alert_suppressions.id	integer	not null	nextval('alert_suppressions_id_seq'::regclass)
+column	alert_suppressions.infrastructure_id	integer	not null	
+column	alert_suppressions.infrastructure_type	character varying(50)	not null	
+column	alert_suppressions.reason	character varying(30)	not null	
+column	alert_suppressions.suppress_until	timestamp with time zone	not null	
+column	alert_suppressions.suppressed_by	integer	null	
+column	alert_verifications.alert_type	character varying(50)	not null	
+column	alert_verifications.attempts	smallint	not null	0
+column	alert_verifications.created_at	timestamp with time zone	not null	now()
+column	alert_verifications.dispatch_lease_until	timestamp with time zone	null	
+column	alert_verifications.id	integer	not null	nextval('alert_verifications_id_seq'::regclass)
+column	alert_verifications.infrastructure_id	integer	not null	
+column	alert_verifications.infrastructure_type	character varying(50)	not null	
+column	alert_verifications.last_checked_at	timestamp with time zone	null	
+column	alert_verifications.new_alert_id	integer	null	
+column	alert_verifications.next_dispatch_at	timestamp with time zone	null	
+column	alert_verifications.original_alert_id	integer	not null	
+column	alert_verifications.processed_at	timestamp with time zone	null	
+column	alert_verifications.reopen_chain_id	uuid	not null	
+column	alert_verifications.reopen_sequence	integer	not null	1
+column	alert_verifications.run_at	timestamp with time zone	not null	
+column	alert_verifications.status	character varying(20)	not null	'pending'::character varying
+column	alert_verifications.uk_notified_at	timestamp with time zone	null	
+column	alert_verifications.uk_notify_next_attempt_at	timestamp with time zone	null	
+column	alert_verifications.window_until	timestamp with time zone	not null	
+column	analytics_history.analysis_data	jsonb	not null	
+column	analytics_history.analysis_date	date	not null	
+column	analytics_history.analysis_type	character varying(50)	not null	
+column	analytics_history.created_at	timestamp with time zone	null	now()
+column	analytics_history.id	bigint	not null	nextval('analytics_history_id_seq'::regclass)
+column	analytics_history.infrastructure_id	character varying(50)	null	
+column	analytics_history.infrastructure_type	character varying(50)	null	
+column	analytics_history_current.analysis_data	jsonb	not null	
+column	analytics_history_current.analysis_date	date	not null	
+column	analytics_history_current.analysis_type	character varying(50)	not null	
+column	analytics_history_current.created_at	timestamp with time zone	null	now()
+column	analytics_history_current.id	bigint	not null	nextval('analytics_history_id_seq'::regclass)
+column	analytics_history_current.infrastructure_id	character varying(50)	null	
+column	analytics_history_current.infrastructure_type	character varying(50)	null	
+column	analytics_history_prev.analysis_data	jsonb	not null	
+column	analytics_history_prev.analysis_date	date	not null	
+column	analytics_history_prev.analysis_type	character varying(50)	not null	
+column	analytics_history_prev.created_at	timestamp with time zone	null	now()
+column	analytics_history_prev.id	bigint	not null	nextval('analytics_history_id_seq'::regclass)
+column	analytics_history_prev.infrastructure_id	character varying(50)	null	
+column	analytics_history_prev.infrastructure_type	character varying(50)	null	
+column	buildings.address	text	not null	
+column	buildings.backup_line_id	integer	null	
+column	buildings.backup_transformer_id	integer	null	
+column	buildings.building_id	integer	not null	nextval('buildings_building_id_seq'::regclass)
+column	buildings.cold_water_line_id	integer	null	
+column	buildings.cold_water_source_id	character varying(50)	null	
+column	buildings.cold_water_supplier_id	integer	null	
+column	buildings.created_at	timestamp with time zone	null	now()
+column	buildings.external_id	uuid	null	
+column	buildings.geom	geometry(Point,4326)	null	
+column	buildings.has_hot_water	boolean	null	false
+column	buildings.heat_source_id	character varying(50)	null	
+column	buildings.hot_water	boolean	null	
+column	buildings.hot_water_line_id	integer	null	
+column	buildings.hot_water_supplier_id	integer	null	
+column	buildings.latitude	numeric(9,6)	null	
+column	buildings.longitude	numeric(9,6)	null	
+column	buildings.management_company	character varying(100)	null	
+column	buildings.name	character varying(100)	not null	
+column	buildings.primary_line_id	integer	null	
+column	buildings.primary_transformer_id	integer	null	
+column	buildings.region	character varying(50)	null	
+column	buildings.town	character varying(100)	not null	
+column	buildings.uk_deleted_at	timestamp with time zone	null	
+column	buildings.updated_at	timestamp with time zone	null	now()
+column	cold_water_sources.address	text	not null	
+column	cold_water_sources.capacity_m3_per_hour	numeric(8,2)	null	
+column	cold_water_sources.created_at	timestamp with time zone	null	now()
+column	cold_water_sources.geom	geometry(Point,4326)	null	
+column	cold_water_sources.id	character varying(50)	not null	
+column	cold_water_sources.installation_date	date	null	
+column	cold_water_sources.latitude	numeric(9,6)	not null	
+column	cold_water_sources.longitude	numeric(9,6)	not null	
+column	cold_water_sources.maintenance_contact	character varying(100)	null	
+column	cold_water_sources.name	character varying(100)	not null	
+column	cold_water_sources.notes	text	null	
+column	cold_water_sources.operating_pressure_bar	numeric(5,2)	null	
+column	cold_water_sources.source_type	character varying(50)	not null	
+column	cold_water_sources.status	character varying(20)	null	'active'::character varying
+column	cold_water_sources.updated_at	timestamp with time zone	null	now()
+column	controllers.building_id	integer	null	
+column	controllers.controller_id	integer	not null	nextval('controllers_controller_id_seq'::regclass)
+column	controllers.installed_at	timestamp with time zone	null	now()
+column	controllers.last_heartbeat	timestamp with time zone	null	
+column	controllers.model	character varying(50)	null	
+column	controllers.serial_number	character varying(50)	not null	
+column	controllers.status	character varying(20)	not null	
+column	controllers.vendor	character varying(50)	null	
+column	heat_sources.address	text	not null	
+column	heat_sources.capacity_mw	numeric(8,2)	null	
+column	heat_sources.created_at	timestamp with time zone	null	now()
+column	heat_sources.fuel_type	character varying(50)	null	
+column	heat_sources.geom	geometry(Point,4326)	null	
+column	heat_sources.id	character varying(50)	not null	
+column	heat_sources.installation_date	date	null	
+column	heat_sources.latitude	numeric(9,6)	not null	
+column	heat_sources.longitude	numeric(9,6)	not null	
+column	heat_sources.maintenance_contact	character varying(100)	null	
+column	heat_sources.name	character varying(100)	not null	
+column	heat_sources.notes	text	null	
+column	heat_sources.source_type	character varying(50)	not null	
+column	heat_sources.status	character varying(20)	null	'active'::character varying
+column	heat_sources.updated_at	timestamp with time zone	null	now()
+column	infrastructure_alerts.acknowledged_at	timestamp with time zone	null	
+column	infrastructure_alerts.acknowledged_by	integer	null	
+column	infrastructure_alerts.affected_buildings	integer	null	0
+column	infrastructure_alerts.alert_id	bigint	not null	nextval('infrastructure_alerts_alert_id_seq'::regclass)
+column	infrastructure_alerts.created_at	timestamp with time zone	null	now()
+column	infrastructure_alerts.data	jsonb	null	
+column	infrastructure_alerts.infrastructure_id	character varying(50)	not null	
+column	infrastructure_alerts.infrastructure_type	character varying(50)	not null	
+column	infrastructure_alerts.message	text	not null	
+column	infrastructure_alerts.previous_alert_id	integer	null	
+column	infrastructure_alerts.previous_uk_request_number	character varying(20)	null	
+column	infrastructure_alerts.reopen_chain_id	uuid	null	
+column	infrastructure_alerts.reopen_sequence	integer	not null	1
+column	infrastructure_alerts.resolved_at	timestamp with time zone	null	
+column	infrastructure_alerts.resolved_by	integer	null	
+column	infrastructure_alerts.severity	character varying(20)	not null	
+column	infrastructure_alerts.status	character varying(20)	null	'active'::character varying
+column	infrastructure_alerts.type	character varying(50)	not null	
+column	integration_config.key	character varying(50)	not null	
+column	integration_config.updated_at	timestamp with time zone	null	now()
+column	integration_config.value	text	not null	
+column	integration_log.action	character varying(30)	not null	
+column	integration_log.created_at	timestamp with time zone	null	now()
+column	integration_log.direction	character varying(30)	not null	
+column	integration_log.entity_id	character varying(50)	null	
+column	integration_log.entity_type	character varying(20)	not null	
+column	integration_log.error_message	text	null	
+column	integration_log.event_id	uuid	null	
+column	integration_log.id	integer	not null	nextval('integration_log_id_seq'::regclass)
+column	integration_log.payload	jsonb	null	
+column	integration_log.retry_count	integer	null	0
+column	integration_log.status	character varying(20)	null	'pending'::character varying
+column	lines.branches	jsonb	null	'[]'::jsonb
+column	lines.cable_type	character varying(100)	null	
+column	lines.commissioning_year	integer	null	
+column	lines.created_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	lines.geom	geometry(LineString,4326)	null	
+column	lines.latitude_end	numeric(9,6)	null	
+column	lines.latitude_start	numeric(9,6)	null	
+column	lines.length_km	numeric(10,3)	not null	
+column	lines.line_id	integer	not null	nextval('lines_line_id_seq'::regclass)
+column	lines.longitude_end	numeric(9,6)	null	
+column	lines.longitude_start	numeric(9,6)	null	
+column	lines.main_path	jsonb	null	
+column	lines.name	character varying(255)	not null	
+column	lines.transformer_id	integer	not null	
+column	lines.updated_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	lines.voltage_kv	numeric(10,2)	not null	
+column	logs.details	jsonb	null	
+column	logs.log_id	bigint	not null	nextval('logs_log_id_seq'::regclass)
+column	logs.log_level	character varying(10)	not null	
+column	logs.message	text	not null	
+column	logs.timestamp	timestamp with time zone	null	now()
+column	metrics.air_temp	numeric(5,2)	null	
+column	metrics.amperage_ph1	numeric(6,2)	null	
+column	metrics.amperage_ph2	numeric(6,2)	null	
+column	metrics.amperage_ph3	numeric(6,2)	null	
+column	metrics.cold_water_pressure	numeric(5,2)	null	
+column	metrics.cold_water_temp	numeric(5,2)	null	
+column	metrics.controller_id	integer	null	
+column	metrics.electricity_ph1	numeric(6,2)	null	
+column	metrics.electricity_ph2	numeric(6,2)	null	
+column	metrics.electricity_ph3	numeric(6,2)	null	
+column	metrics.hot_water_in_pressure	numeric(5,2)	null	
+column	metrics.hot_water_in_temp	numeric(5,2)	null	
+column	metrics.hot_water_out_pressure	numeric(5,2)	null	
+column	metrics.hot_water_out_temp	numeric(5,2)	null	
+column	metrics.humidity	numeric(5,2)	null	
+column	metrics.leak_sensor	boolean	null	
+column	metrics.metric_id	bigint	not null	nextval('metrics_metric_id_seq'::regclass)
+column	metrics.timestamp	timestamp with time zone	not null	
+column	migrate_lock.id	integer	not null	
+column	migrate_lock.locked_at	timestamp with time zone	not null	now()
+column	migrate_lock.locked_by	text	not null	
+column	mv_transformer_load_realtime.active_controllers_count	bigint	null	
+column	mv_transformer_load_realtime.avg_total_amperage	numeric	null	
+column	mv_transformer_load_realtime.avg_total_voltage	numeric	null	
+column	mv_transformer_load_realtime.buildings_count	bigint	null	
+column	mv_transformer_load_realtime.capacity_kva	numeric(10,2)	null	
+column	mv_transformer_load_realtime.controllers_count	bigint	null	
+column	mv_transformer_load_realtime.id	integer	null	
+column	mv_transformer_load_realtime.last_metric_time	timestamp with time zone	null	
+column	mv_transformer_load_realtime.latitude	numeric(9,6)	null	
+column	mv_transformer_load_realtime.load_percent	numeric	null	
+column	mv_transformer_load_realtime.longitude	numeric(9,6)	null	
+column	mv_transformer_load_realtime.name	character varying(255)	null	
+column	mv_transformer_load_realtime.recent_metrics_count	bigint	null	
+column	mv_transformer_load_realtime.status	character varying(20)	null	
+column	refresh_tokens.created_at	timestamp with time zone	null	now()
+column	refresh_tokens.expires_at	timestamp with time zone	not null	
+column	refresh_tokens.token_hash	character varying(255)	not null	
+column	refresh_tokens.token_id	bigint	not null	nextval('refresh_tokens_token_id_seq'::regclass)
+column	refresh_tokens.user_id	integer	null	
+column	schema_migrations.applied_at	timestamp with time zone	not null	now()
+column	schema_migrations.checksum	text	not null	
+column	schema_migrations.filename	text	not null	
+column	token_blacklist.blacklisted_at	timestamp with time zone	null	now()
+column	token_blacklist.expires_at	timestamp with time zone	not null	
+column	token_blacklist.id	bigint	not null	nextval('token_blacklist_id_seq'::regclass)
+column	token_blacklist.reason	character varying(20)	null	
+column	token_blacklist.token_hash	character varying(255)	not null	
+column	transformers.address	text	null	
+column	transformers.created_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	transformers.geom	geometry(Point,4326)	null	
+column	transformers.installation_date	date	null	
+column	transformers.latitude	numeric(9,6)	null	
+column	transformers.location	character varying(255)	null	
+column	transformers.longitude	numeric(9,6)	null	
+column	transformers.maintenance_contact	character varying(255)	null	
+column	transformers.manufacturer	character varying(100)	null	
+column	transformers.model	character varying(100)	null	
+column	transformers.name	character varying(255)	not null	
+column	transformers.notes	text	null	
+column	transformers.power_kva	numeric(10,2)	not null	
+column	transformers.status	character varying(20)	null	'active'::character varying
+column	transformers.transformer_id	integer	not null	nextval('transformers_transformer_id_seq'::regclass)
+column	transformers.updated_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	transformers.voltage_kv	numeric(10,2)	not null	
+column	transformers.voltage_primary	numeric(10,2)	null	
+column	transformers.voltage_secondary	numeric(10,2)	null	
+column	uk_outbox.attempt_count	integer	not null	0
+column	uk_outbox.created_at	timestamp with time zone	not null	now()
+column	uk_outbox.event_id	character varying(64)	not null	
+column	uk_outbox.id	bigint	not null	nextval('uk_outbox_id_seq'::regclass)
+column	uk_outbox.last_error	text	null	
+column	uk_outbox.last_response_code	integer	null	
+column	uk_outbox.next_attempt_at	timestamp with time zone	not null	now()
+column	uk_outbox.payload_body	text	not null	
+column	uk_outbox.sent_at	timestamp with time zone	null	
+column	uk_outbox.status	character varying(20)	not null	'pending'::character varying
+column	uk_requests.building_external_id	uuid	null	
+column	uk_requests.first_seen_at	timestamp with time zone	not null	now()
+column	uk_requests.id	integer	not null	nextval('uk_requests_id_seq'::regclass)
+column	uk_requests.last_reconciled_at	timestamp with time zone	not null	now()
+column	uk_requests.status	character varying(100)	null	
+column	uk_requests.uk_request_number	character varying(50)	not null	
+column	users.account_locked_until	timestamp with time zone	null	
+column	users.created_at	timestamp with time zone	null	now()
+column	users.email	character varying(100)	not null	
+column	users.failed_login_attempts	integer	null	0
+column	users.full_name	character varying(100)	null	
+column	users.is_active	boolean	null	true
+column	users.last_failed_login	timestamp with time zone	null	
+column	users.last_login	timestamp with time zone	null	
+column	users.password_changed_at	timestamp with time zone	null	
+column	users.password_hash	character varying(255)	not null	
+column	users.recovery_codes	jsonb	null	
+column	users.role	character varying(20)	null	'user'::character varying
+column	users.sessions_revoked_at	timestamp with time zone	null	
+column	users.totp_enabled	boolean	not null	false
+column	users.totp_secret	character varying(255)	null	
+column	users.updated_at	timestamp with time zone	null	now()
+column	users.user_id	integer	not null	nextval('users_user_id_seq'::regclass)
+column	users.username	character varying(50)	not null	
+column	water_lines.branches	jsonb	null	'[]'::jsonb
+column	water_lines.created_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	water_lines.description	text	null	
+column	water_lines.diameter_mm	integer	null	
+column	water_lines.geom	geometry(LineString,4326)	null	
+column	water_lines.installation_date	date	null	
+column	water_lines.latitude_end	numeric(9,6)	null	
+column	water_lines.latitude_start	numeric(9,6)	null	
+column	water_lines.line_id	integer	not null	nextval('water_lines_line_id_seq'::regclass)
+column	water_lines.longitude_end	numeric(9,6)	null	
+column	water_lines.longitude_start	numeric(9,6)	null	
+column	water_lines.main_path	jsonb	null	
+column	water_lines.material	character varying(100)	null	
+column	water_lines.name	character varying(255)	not null	
+column	water_lines.pressure_bar	numeric(5,2)	null	
+column	water_lines.status	character varying(20)	null	'active'::character varying
+column	water_lines.updated_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	water_measurement_points.building_id	integer	not null	
+column	water_measurement_points.created_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	water_measurement_points.installation_date	date	null	
+column	water_measurement_points.last_reading	numeric(10,3)	null	
+column	water_measurement_points.last_reading_date	date	null	
+column	water_measurement_points.location	character varying(255)	null	
+column	water_measurement_points.meter_serial	character varying(100)	null	
+column	water_measurement_points.point_id	integer	not null	nextval('water_measurement_points_point_id_seq'::regclass)
+column	water_measurement_points.point_type	character varying(50)	not null	
+column	water_measurement_points.status	character varying(20)	null	'active'::character varying
+column	water_measurement_points.updated_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	water_suppliers.address	text	null	
+column	water_suppliers.contact_person	character varying(255)	null	
+column	water_suppliers.contract_date	date	null	
+column	water_suppliers.contract_number	character varying(100)	null	
+column	water_suppliers.created_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+column	water_suppliers.email	character varying(255)	null	
+column	water_suppliers.name	character varying(255)	not null	
+column	water_suppliers.phone	character varying(50)	null	
+column	water_suppliers.status	character varying(20)	null	'active'::character varying
+column	water_suppliers.supplier_id	integer	not null	nextval('water_suppliers_supplier_id_seq'::regclass)
+column	water_suppliers.supplier_type	character varying(50)	not null	
+column	water_suppliers.tariff_per_m3	numeric(10,2)	null	
+column	water_suppliers.updated_at	timestamp with time zone	null	CURRENT_TIMESTAMP
+constraint	account_lockout	account_lockout_pkey	PRIMARY KEY (login)
+constraint	alert_request_map	alert_request_map_idempotency_key_key	UNIQUE (idempotency_key)
+constraint	alert_request_map	alert_request_map_infrasafe_alert_id_building_external_id_key	UNIQUE (infrasafe_alert_id, building_external_id)
+constraint	alert_request_map	alert_request_map_pkey	PRIMARY KEY (id)
+constraint	alert_request_map	fk_arm_infrasafe_alert	FOREIGN KEY (infrasafe_alert_id) REFERENCES infrastructure_alerts(alert_id) ON DELETE CASCADE
+constraint	alert_rule_changes	alert_rule_changes_changed_by_fkey	FOREIGN KEY (changed_by) REFERENCES users(user_id)
+constraint	alert_rule_changes	alert_rule_changes_pkey	PRIMARY KEY (id)
+constraint	alert_rule_changes	alert_rule_changes_rule_id_fkey	FOREIGN KEY (rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE
+constraint	alert_rules	alert_rules_alert_type_check	CHECK (((alert_type)::text = ANY (ARRAY['TRANSFORMER_OVERLOAD'::character varying, 'TRANSFORMER_CRITICAL_OVERLOAD'::character varying, 'LEAK_DETECTED'::character varying, 'VOLTAGE_ANOMALY'::character varying, 'HEATING_FAILURE'::character varying])))
+constraint	alert_rules	alert_rules_alert_type_severity_key	UNIQUE (alert_type, severity)
+constraint	alert_rules	alert_rules_pkey	PRIMARY KEY (id)
+constraint	alert_rules	alert_rules_season_format_check	CHECK ((((season_from IS NULL) OR (season_from ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'::text)) AND ((season_to IS NULL) OR (season_to ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'::text))))
+constraint	alert_rules	alert_rules_season_pair_check	CHECK (((season_from IS NULL) = (season_to IS NULL)))
+constraint	alert_suppressions	alert_suppressions_cleared_by_fkey	FOREIGN KEY (cleared_by) REFERENCES users(user_id)
+constraint	alert_suppressions	alert_suppressions_pkey	PRIMARY KEY (id)
+constraint	alert_suppressions	alert_suppressions_reason_check	CHECK (((reason)::text = ANY (ARRAY['faulty_sensor'::character varying, 'under_repair'::character varying, 'planned_maintenance'::character varying, 'known_issue'::character varying, 'other'::character varying])))
+constraint	alert_suppressions	alert_suppressions_suppressed_by_fkey	FOREIGN KEY (suppressed_by) REFERENCES users(user_id)
+constraint	alert_verifications	alert_verifications_new_alert_id_fkey	FOREIGN KEY (new_alert_id) REFERENCES infrastructure_alerts(alert_id)
+constraint	alert_verifications	alert_verifications_original_alert_id_fkey	FOREIGN KEY (original_alert_id) REFERENCES infrastructure_alerts(alert_id) ON DELETE CASCADE
+constraint	alert_verifications	alert_verifications_pkey	PRIMARY KEY (id)
+constraint	alert_verifications	alert_verifications_status_check	CHECK (((status)::text = ANY (ARRAY['pending'::character varying, 'passed'::character varying, 'reopened'::character varying, 'suppressed'::character varying, 'engineer_required'::character varying, 'skipped'::character varying])))
+constraint	analytics_history	analytics_history_pkey	PRIMARY KEY (id, analysis_date)
+constraint	analytics_history_current	analytics_history_current_pkey	PRIMARY KEY (id, analysis_date)
+constraint	analytics_history_prev	analytics_history_prev_pkey	PRIMARY KEY (id, analysis_date)
+constraint	buildings	buildings_external_id_key	UNIQUE (external_id)
+constraint	buildings	buildings_pkey	PRIMARY KEY (building_id)
+constraint	buildings	fk_buildings_backup_line	FOREIGN KEY (backup_line_id) REFERENCES lines(line_id)
+constraint	buildings	fk_buildings_backup_transformer	FOREIGN KEY (backup_transformer_id) REFERENCES transformers(transformer_id)
+constraint	buildings	fk_buildings_cold_water_line	FOREIGN KEY (cold_water_line_id) REFERENCES water_lines(line_id)
+constraint	buildings	fk_buildings_cold_water_source	FOREIGN KEY (cold_water_source_id) REFERENCES cold_water_sources(id)
+constraint	buildings	fk_buildings_cold_water_supplier	FOREIGN KEY (cold_water_supplier_id) REFERENCES water_suppliers(supplier_id)
+constraint	buildings	fk_buildings_heat_source	FOREIGN KEY (heat_source_id) REFERENCES heat_sources(id)
+constraint	buildings	fk_buildings_hot_water_line	FOREIGN KEY (hot_water_line_id) REFERENCES water_lines(line_id)
+constraint	buildings	fk_buildings_hot_water_supplier	FOREIGN KEY (hot_water_supplier_id) REFERENCES water_suppliers(supplier_id)
+constraint	buildings	fk_buildings_primary_line	FOREIGN KEY (primary_line_id) REFERENCES lines(line_id)
+constraint	buildings	fk_buildings_primary_transformer	FOREIGN KEY (primary_transformer_id) REFERENCES transformers(transformer_id)
+constraint	cold_water_sources	cold_water_sources_pkey	PRIMARY KEY (id)
+constraint	controllers	controllers_building_id_fkey	FOREIGN KEY (building_id) REFERENCES buildings(building_id)
+constraint	controllers	controllers_pkey	PRIMARY KEY (controller_id)
+constraint	controllers	controllers_serial_number_key	UNIQUE (serial_number)
+constraint	controllers	controllers_status_check	CHECK (((status)::text = ANY (ARRAY['online'::character varying, 'offline'::character varying, 'maintenance'::character varying])))
+constraint	heat_sources	heat_sources_pkey	PRIMARY KEY (id)
+constraint	infrastructure_alerts	infrastructure_alerts_acknowledged_by_fkey	FOREIGN KEY (acknowledged_by) REFERENCES users(user_id)
+constraint	infrastructure_alerts	infrastructure_alerts_pkey	PRIMARY KEY (alert_id)
+constraint	infrastructure_alerts	infrastructure_alerts_previous_alert_id_fkey	FOREIGN KEY (previous_alert_id) REFERENCES infrastructure_alerts(alert_id)
+constraint	infrastructure_alerts	infrastructure_alerts_resolved_by_fkey	FOREIGN KEY (resolved_by) REFERENCES users(user_id)
+constraint	infrastructure_alerts	infrastructure_alerts_status_check	CHECK (((status)::text = ANY (ARRAY['active'::character varying, 'acknowledged'::character varying, 'resolved'::character varying, 'resolved_verifying'::character varying, 'engineer_required'::character varying])))
+constraint	integration_config	integration_config_pkey	PRIMARY KEY (key)
+constraint	integration_log	integration_log_event_id_key	UNIQUE (event_id)
+constraint	integration_log	integration_log_pkey	PRIMARY KEY (id)
+constraint	lines	lines_commissioning_year_check	CHECK (((commissioning_year >= 1900) AND (commissioning_year <= 2100)))
+constraint	lines	lines_length_km_check	CHECK ((length_km > (0)::numeric))
+constraint	lines	lines_pkey	PRIMARY KEY (line_id)
+constraint	lines	lines_transformer_id_fkey	FOREIGN KEY (transformer_id) REFERENCES transformers(transformer_id) ON DELETE CASCADE
+constraint	lines	lines_voltage_kv_check	CHECK ((voltage_kv > (0)::numeric))
+constraint	logs	logs_pkey	PRIMARY KEY (log_id)
+constraint	metrics	metrics_controller_id_fkey	FOREIGN KEY (controller_id) REFERENCES controllers(controller_id)
+constraint	metrics	metrics_pkey	PRIMARY KEY (metric_id)
+constraint	migrate_lock	migrate_lock_pkey	PRIMARY KEY (id)
+constraint	refresh_tokens	refresh_tokens_pkey	PRIMARY KEY (token_id)
+constraint	refresh_tokens	refresh_tokens_user_id_fkey	FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+constraint	schema_migrations	schema_migrations_pkey	PRIMARY KEY (filename)
+constraint	token_blacklist	token_blacklist_pkey	PRIMARY KEY (id)
+constraint	token_blacklist	token_blacklist_reason_check	CHECK (((reason IS NULL) OR ((reason)::text = ANY (ARRAY['rotation'::character varying, 'logout'::character varying, 'temp-token'::character varying, 'manual'::character varying]))))
+constraint	token_blacklist	token_blacklist_token_hash_key	UNIQUE (token_hash)
+constraint	transformers	transformers_pkey	PRIMARY KEY (transformer_id)
+constraint	transformers	transformers_power_kva_check	CHECK ((power_kva > (0)::numeric))
+constraint	transformers	transformers_voltage_kv_check	CHECK ((voltage_kv > (0)::numeric))
+constraint	uk_outbox	uk_outbox_event_id_key	UNIQUE (event_id)
+constraint	uk_outbox	uk_outbox_pkey	PRIMARY KEY (id)
+constraint	uk_outbox	uk_outbox_status_check	CHECK (((status)::text = ANY (ARRAY['pending'::character varying, 'sent'::character varying, 'dead'::character varying])))
+constraint	uk_requests	uk_requests_pkey	PRIMARY KEY (id)
+constraint	uk_requests	uk_requests_uk_request_number_key	UNIQUE (uk_request_number)
+constraint	users	users_email_key	UNIQUE (email)
+constraint	users	users_pkey	PRIMARY KEY (user_id)
+constraint	users	users_username_key	UNIQUE (username)
+constraint	water_lines	water_lines_diameter_mm_check	CHECK ((diameter_mm > 0))
+constraint	water_lines	water_lines_pkey	PRIMARY KEY (line_id)
+constraint	water_lines	water_lines_pressure_bar_check	CHECK ((pressure_bar > (0)::numeric))
+constraint	water_lines	water_lines_status_check	CHECK (((status IS NULL) OR ((status)::text = ANY (ARRAY['active'::character varying, 'maintenance'::character varying, 'inactive'::character varying]))))
+constraint	water_measurement_points	water_measurement_points_building_id_fkey	FOREIGN KEY (building_id) REFERENCES buildings(building_id) ON DELETE CASCADE
+constraint	water_measurement_points	water_measurement_points_pkey	PRIMARY KEY (point_id)
+constraint	water_suppliers	water_suppliers_pkey	PRIMARY KEY (supplier_id)
+default-grant	infrasafe_app	S	infrasafe_runtime	SELECT,USAGE
+default-grant	infrasafe_app	r	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+extension	plpgsql	1.0
+extension	postgis	3.7.0
+extension	postgis_topology	3.7.0
+function	archive_daily_analytics()	1e69439dc12bdd65af939a95c70ad08a
+function	convert_line_endpoints_to_path()	94ace2d6d7c12f5a1b69e6333c4fe60a
+function	find_nearest_buildings_to_transformer(transformer_id_param integer, radius_meters integer, limit_count integer)	68ca96f8f73844e6e5e23b60b3f294ad
+function	refresh_mv_transformer_load()	7f3f509aedfa95c9df7fc64a36069088
+function	refresh_transformer_analytics()	cb5c7e834bd3771a82f572d9780616a5
+function	update_controller_heartbeat()	05e51a0a216d0aa086f1b15e7b65a684
+function	update_geom_on_coordinates_change()	6208ad76215c7cd22a8a45fc54b44265
+function	update_line_geom_from_path()	f7cea115178e47c99ef038a2fcde4ab4
+function	update_transformers_geom()	b1230dd09b5da79ba8eac59ba475b282
+function	update_updated_at_column()	810c9eabc28970c509327abd4496fc67
+function	update_water_lines_geom_from_coordinates()	d7f9fa188ef01d3bc22e114c5c68e636
+grant	account_lockout	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_request_map	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_request_map_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_rule_changes	infrasafe_runtime	INSERT,SELECT
+grant	alert_rule_changes_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_rules	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_rules_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_suppressions	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_suppressions_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	alert_verifications	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	alert_verifications_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	analytics_history	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	analytics_history_current	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	analytics_history_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	analytics_history_prev	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	archive_daily_analytics()	PUBLIC	EXECUTE
+grant	archive_daily_analytics()	infrasafe_runtime	EXECUTE
+grant	buildings	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	buildings_building_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	cold_water_sources	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	controllers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	controllers_controller_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	convert_line_endpoints_to_path()	PUBLIC	EXECUTE
+grant	convert_line_endpoints_to_path()	infrasafe_runtime	EXECUTE
+grant	find_nearest_buildings_to_transformer(transformer_id_param integer, radius_meters integer, limit_count integer)	PUBLIC	EXECUTE
+grant	heat_sources	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	infrastructure_alerts	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	infrastructure_alerts_alert_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	integration_config	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	integration_log	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	integration_log_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	lines	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	lines_line_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	logs	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	logs_log_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	metrics	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	metrics_metric_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	mv_transformer_load_realtime	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	refresh_mv_transformer_load()	infrasafe_runtime	EXECUTE
+grant	refresh_tokens	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	refresh_tokens_token_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	refresh_transformer_analytics()	PUBLIC	EXECUTE
+grant	refresh_transformer_analytics()	infrasafe_runtime	EXECUTE
+grant	schema public	PUBLIC	USAGE
+grant	schema public	infrasafe_runtime	USAGE
+grant	token_blacklist	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	token_blacklist_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	transformers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	transformers_transformer_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	uk_outbox	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	uk_outbox_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	uk_requests	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	uk_requests_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	update_controller_heartbeat()	PUBLIC	EXECUTE
+grant	update_controller_heartbeat()	infrasafe_runtime	EXECUTE
+grant	update_geom_on_coordinates_change()	PUBLIC	EXECUTE
+grant	update_geom_on_coordinates_change()	infrasafe_runtime	EXECUTE
+grant	update_line_geom_from_path()	PUBLIC	EXECUTE
+grant	update_line_geom_from_path()	infrasafe_runtime	EXECUTE
+grant	update_transformers_geom()	PUBLIC	EXECUTE
+grant	update_transformers_geom()	infrasafe_runtime	EXECUTE
+grant	update_updated_at_column()	PUBLIC	EXECUTE
+grant	update_updated_at_column()	infrasafe_runtime	EXECUTE
+grant	update_water_lines_geom_from_coordinates()	PUBLIC	EXECUTE
+grant	update_water_lines_geom_from_coordinates()	infrasafe_runtime	EXECUTE
+grant	users	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	users_user_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_lines	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_lines_line_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_measurement_points	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_measurement_points_point_id_seq	infrasafe_runtime	SELECT,USAGE
+grant	water_suppliers	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	water_suppliers_supplier_id_seq	infrasafe_runtime	SELECT,USAGE
+index	CREATE INDEX analytics_history_current_analysis_date_idx ON public.analytics_history_current USING btree (analysis_date)
+index	CREATE INDEX analytics_history_current_analysis_type_idx ON public.analytics_history_current USING btree (analysis_type)
+index	CREATE INDEX analytics_history_current_infrastructure_id_infrastructure__idx ON public.analytics_history_current USING btree (infrastructure_id, infrastructure_type)
+index	CREATE INDEX analytics_history_prev_analysis_date_idx ON public.analytics_history_prev USING btree (analysis_date)
+index	CREATE INDEX analytics_history_prev_analysis_type_idx ON public.analytics_history_prev USING btree (analysis_type)
+index	CREATE INDEX analytics_history_prev_infrastructure_id_infrastructure_typ_idx ON public.analytics_history_prev USING btree (infrastructure_id, infrastructure_type)
+index	CREATE INDEX idx_account_lockout_last_attempt ON public.account_lockout USING btree (last_attempt_at)
+index	CREATE INDEX idx_account_lockout_locked_until ON public.account_lockout USING btree (locked_until) WHERE (locked_until IS NOT NULL)
+index	CREATE INDEX idx_analytics_history_date ON ONLY public.analytics_history USING btree (analysis_date)
+index	CREATE INDEX idx_analytics_history_infrastructure ON ONLY public.analytics_history USING btree (infrastructure_id, infrastructure_type)
+index	CREATE INDEX idx_analytics_history_type ON ONLY public.analytics_history USING btree (analysis_type)
+index	CREATE INDEX idx_arm_alert_id ON public.alert_request_map USING btree (infrasafe_alert_id)
+index	CREATE INDEX idx_arm_building_status ON public.alert_request_map USING btree (building_external_id, status) WHERE (building_external_id IS NOT NULL)
+index	CREATE INDEX idx_arm_building_status_partial ON public.alert_request_map USING btree (building_external_id) WHERE ((status)::text = ANY (ARRAY['pending'::character varying, 'sent'::character varying, 'active'::character varying]))
+index	CREATE INDEX idx_arm_request_number ON public.alert_request_map USING btree (uk_request_number) WHERE (uk_request_number IS NOT NULL)
+index	CREATE INDEX idx_buildings_backup_line ON public.buildings USING btree (backup_line_id) WHERE (backup_line_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_backup_transformer ON public.buildings USING btree (backup_transformer_id)
+index	CREATE INDEX idx_buildings_cold_water_line ON public.buildings USING btree (cold_water_line_id) WHERE (cold_water_line_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_cold_water_source ON public.buildings USING btree (cold_water_source_id) WHERE (cold_water_source_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_cold_water_supplier ON public.buildings USING btree (cold_water_supplier_id) WHERE (cold_water_supplier_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_external_id ON public.buildings USING btree (external_id) WHERE (external_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_geom ON public.buildings USING gist (geom)
+index	CREATE INDEX idx_buildings_heat_source ON public.buildings USING btree (heat_source_id) WHERE (heat_source_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_hot_water_line ON public.buildings USING btree (hot_water_line_id) WHERE (hot_water_line_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_hot_water_supplier ON public.buildings USING btree (hot_water_supplier_id) WHERE (hot_water_supplier_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_management_company ON public.buildings USING btree (management_company)
+index	CREATE INDEX idx_buildings_name ON public.buildings USING btree (name)
+index	CREATE INDEX idx_buildings_primary_line ON public.buildings USING btree (primary_line_id) WHERE (primary_line_id IS NOT NULL)
+index	CREATE INDEX idx_buildings_primary_transformer ON public.buildings USING btree (primary_transformer_id)
+index	CREATE INDEX idx_buildings_region ON public.buildings USING btree (region)
+index	CREATE INDEX idx_buildings_town ON public.buildings USING btree (town)
+index	CREATE INDEX idx_buildings_uk_deleted ON public.buildings USING btree (uk_deleted_at) WHERE (uk_deleted_at IS NOT NULL)
+index	CREATE INDEX idx_controllers_building ON public.controllers USING btree (building_id)
+index	CREATE INDEX idx_controllers_heartbeat ON public.controllers USING btree (last_heartbeat)
+index	CREATE INDEX idx_controllers_serial ON public.controllers USING btree (serial_number)
+index	CREATE INDEX idx_controllers_status ON public.controllers USING btree (status)
+index	CREATE INDEX idx_engineer_unnotified ON public.alert_verifications USING btree (uk_notify_next_attempt_at, processed_at) WHERE (((status)::text = 'engineer_required'::text) AND (uk_notified_at IS NULL))
+index	CREATE INDEX idx_infrastructure_alerts_created_at ON public.infrastructure_alerts USING btree (created_at)
+index	CREATE INDEX idx_infrastructure_alerts_infra_status ON public.infrastructure_alerts USING btree (infrastructure_type, infrastructure_id, status)
+index	CREATE INDEX idx_infrastructure_alerts_infrastructure ON public.infrastructure_alerts USING btree (infrastructure_id, infrastructure_type)
+index	CREATE INDEX idx_infrastructure_alerts_severity ON public.infrastructure_alerts USING btree (severity)
+index	CREATE INDEX idx_infrastructure_alerts_status ON public.infrastructure_alerts USING btree (status)
+index	CREATE INDEX idx_infrastructure_alerts_type ON public.infrastructure_alerts USING btree (type)
+index	CREATE INDEX idx_integration_log_created ON public.integration_log USING btree (created_at DESC)
+index	CREATE INDEX idx_integration_log_event_id ON public.integration_log USING btree (event_id)
+index	CREATE INDEX idx_integration_log_status ON public.integration_log USING btree (status) WHERE ((status)::text = ANY (ARRAY['error'::character varying, 'failed'::character varying]))
+index	CREATE INDEX idx_lines_branches ON public.lines USING gin (branches)
+index	CREATE INDEX idx_lines_geom ON public.lines USING gist (geom)
+index	CREATE INDEX idx_lines_main_path ON public.lines USING gin (main_path)
+index	CREATE INDEX idx_lines_name ON public.lines USING btree (name)
+index	CREATE INDEX idx_lines_transformer_id ON public.lines USING btree (transformer_id)
+index	CREATE INDEX idx_lines_voltage ON public.lines USING btree (voltage_kv)
+index	CREATE INDEX idx_logs_level ON public.logs USING btree (log_level)
+index	CREATE INDEX idx_logs_timestamp ON public.logs USING btree ("timestamp")
+index	CREATE INDEX idx_metrics_controller ON public.metrics USING btree (controller_id)
+index	CREATE INDEX idx_metrics_ctrl_ts ON public.metrics USING btree (controller_id, "timestamp" DESC)
+index	CREATE INDEX idx_metrics_leak ON public.metrics USING btree (leak_sensor) WHERE (leak_sensor = true)
+index	CREATE INDEX idx_metrics_timestamp ON public.metrics USING btree ("timestamp")
+index	CREATE INDEX idx_mv_transformer_load_percent ON public.mv_transformer_load_realtime USING btree (load_percent DESC)
+index	CREATE INDEX idx_mv_transformer_load_status ON public.mv_transformer_load_realtime USING btree (status)
+index	CREATE INDEX idx_reopen_chain ON public.infrastructure_alerts USING btree (reopen_chain_id) WHERE (reopen_chain_id IS NOT NULL)
+index	CREATE INDEX idx_rule_changes_rule_time ON public.alert_rule_changes USING btree (rule_id, changed_at DESC)
+index	CREATE INDEX idx_suppression_active ON public.alert_suppressions USING btree (infrastructure_type, infrastructure_id, alert_type, suppress_until) WHERE (cleared_at IS NULL)
+index	CREATE INDEX idx_suppression_history ON public.alert_suppressions USING btree (infrastructure_type, infrastructure_id, created_at DESC)
+index	CREATE INDEX idx_transformers_coordinates ON public.transformers USING btree (latitude, longitude) WHERE ((latitude IS NOT NULL) AND (longitude IS NOT NULL))
+index	CREATE INDEX idx_transformers_geom ON public.transformers USING gist (geom)
+index	CREATE INDEX idx_transformers_name ON public.transformers USING btree (name)
+index	CREATE INDEX idx_transformers_power ON public.transformers USING btree (power_kva)
+index	CREATE INDEX idx_transformers_status ON public.transformers USING btree (status)
+index	CREATE INDEX idx_transformers_voltage ON public.transformers USING btree (voltage_kv)
+index	CREATE INDEX idx_uk_outbox_created_at ON public.uk_outbox USING btree (created_at DESC)
+index	CREATE INDEX idx_uk_outbox_drain ON public.uk_outbox USING btree (next_attempt_at) WHERE ((status)::text = 'pending'::text)
+index	CREATE INDEX idx_uk_requests_building ON public.uk_requests USING btree (building_external_id) WHERE (building_external_id IS NOT NULL)
+index	CREATE INDEX idx_users_active ON public.users USING btree (is_active) WHERE (is_active = true)
+index	CREATE INDEX idx_users_email ON public.users USING btree (email)
+index	CREATE INDEX idx_users_role ON public.users USING btree (role)
+index	CREATE INDEX idx_users_totp_enabled ON public.users USING btree (totp_enabled) WHERE (totp_enabled = true)
+index	CREATE INDEX idx_users_username ON public.users USING btree (username)
+index	CREATE INDEX idx_verification_chain ON public.alert_verifications USING btree (reopen_chain_id, reopen_sequence)
+index	CREATE INDEX idx_verification_due ON public.alert_verifications USING btree (run_at) WHERE ((status)::text = 'pending'::text)
+index	CREATE INDEX idx_water_lines_branches ON public.water_lines USING gin (branches)
+index	CREATE INDEX idx_water_lines_geom ON public.water_lines USING gist (geom)
+index	CREATE INDEX idx_water_lines_main_path ON public.water_lines USING gin (main_path)
+index	CREATE INDEX idx_water_lines_name ON public.water_lines USING btree (name)
+index	CREATE INDEX idx_water_lines_status ON public.water_lines USING btree (status)
+index	CREATE UNIQUE INDEX account_lockout_pkey ON public.account_lockout USING btree (login)
+index	CREATE UNIQUE INDEX alert_request_map_idempotency_key_key ON public.alert_request_map USING btree (idempotency_key)
+index	CREATE UNIQUE INDEX alert_request_map_infrasafe_alert_id_building_external_id_key ON public.alert_request_map USING btree (infrasafe_alert_id, building_external_id)
+index	CREATE UNIQUE INDEX alert_request_map_pkey ON public.alert_request_map USING btree (id)
+index	CREATE UNIQUE INDEX alert_rule_changes_pkey ON public.alert_rule_changes USING btree (id)
+index	CREATE UNIQUE INDEX alert_rules_alert_type_severity_key ON public.alert_rules USING btree (alert_type, severity)
+index	CREATE UNIQUE INDEX alert_rules_pkey ON public.alert_rules USING btree (id)
+index	CREATE UNIQUE INDEX alert_suppressions_pkey ON public.alert_suppressions USING btree (id)
+index	CREATE UNIQUE INDEX alert_verifications_pkey ON public.alert_verifications USING btree (id)
+index	CREATE UNIQUE INDEX analytics_history_current_pkey ON public.analytics_history_current USING btree (id, analysis_date)
+index	CREATE UNIQUE INDEX analytics_history_pkey ON ONLY public.analytics_history USING btree (id, analysis_date)
+index	CREATE UNIQUE INDEX analytics_history_prev_pkey ON public.analytics_history_prev USING btree (id, analysis_date)
+index	CREATE UNIQUE INDEX buildings_external_id_key ON public.buildings USING btree (external_id)
+index	CREATE UNIQUE INDEX buildings_pkey ON public.buildings USING btree (building_id)
+index	CREATE UNIQUE INDEX cold_water_sources_pkey ON public.cold_water_sources USING btree (id)
+index	CREATE UNIQUE INDEX controllers_pkey ON public.controllers USING btree (controller_id)
+index	CREATE UNIQUE INDEX controllers_serial_number_key ON public.controllers USING btree (serial_number)
+index	CREATE UNIQUE INDEX heat_sources_pkey ON public.heat_sources USING btree (id)
+index	CREATE UNIQUE INDEX idx_active_alert_dedup ON public.infrastructure_alerts USING btree (infrastructure_type, infrastructure_id, type) WHERE ((status)::text = ANY (ARRAY['active'::character varying, 'acknowledged'::character varying]))
+index	CREATE UNIQUE INDEX idx_mv_transformer_load_id ON public.mv_transformer_load_realtime USING btree (id)
+index	CREATE UNIQUE INDEX idx_one_pending_per_alert ON public.alert_verifications USING btree (original_alert_id) WHERE ((status)::text = 'pending'::text)
+index	CREATE UNIQUE INDEX infrastructure_alerts_pkey ON public.infrastructure_alerts USING btree (alert_id)
+index	CREATE UNIQUE INDEX integration_config_pkey ON public.integration_config USING btree (key)
+index	CREATE UNIQUE INDEX integration_log_event_id_key ON public.integration_log USING btree (event_id)
+index	CREATE UNIQUE INDEX integration_log_pkey ON public.integration_log USING btree (id)
+index	CREATE UNIQUE INDEX lines_pkey ON public.lines USING btree (line_id)
+index	CREATE UNIQUE INDEX logs_pkey ON public.logs USING btree (log_id)
+index	CREATE UNIQUE INDEX metrics_pkey ON public.metrics USING btree (metric_id)
+index	CREATE UNIQUE INDEX migrate_lock_pkey ON public.migrate_lock USING btree (id)
+index	CREATE UNIQUE INDEX refresh_tokens_pkey ON public.refresh_tokens USING btree (token_id)
+index	CREATE UNIQUE INDEX schema_migrations_pkey ON public.schema_migrations USING btree (filename)
+index	CREATE UNIQUE INDEX spatial_ref_sys_pkey ON public.spatial_ref_sys USING btree (srid)
+index	CREATE UNIQUE INDEX token_blacklist_pkey ON public.token_blacklist USING btree (id)
+index	CREATE UNIQUE INDEX token_blacklist_token_hash_key ON public.token_blacklist USING btree (token_hash)
+index	CREATE UNIQUE INDEX transformers_pkey ON public.transformers USING btree (transformer_id)
+index	CREATE UNIQUE INDEX uk_outbox_event_id_key ON public.uk_outbox USING btree (event_id)
+index	CREATE UNIQUE INDEX uk_outbox_pkey ON public.uk_outbox USING btree (id)
+index	CREATE UNIQUE INDEX uk_requests_pkey ON public.uk_requests USING btree (id)
+index	CREATE UNIQUE INDEX uk_requests_uk_request_number_key ON public.uk_requests USING btree (uk_request_number)
+index	CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)
+index	CREATE UNIQUE INDEX users_pkey ON public.users USING btree (user_id)
+index	CREATE UNIQUE INDEX users_username_key ON public.users USING btree (username)
+index	CREATE UNIQUE INDEX water_lines_pkey ON public.water_lines USING btree (line_id)
+index	CREATE UNIQUE INDEX water_measurement_points_pkey ON public.water_measurement_points USING btree (point_id)
+index	CREATE UNIQUE INDEX water_suppliers_pkey ON public.water_suppliers USING btree (supplier_id)
+migration	003_power_calculation_v2.sql	6afd851bce541a8531c8838c85cbc19839493ee51240880198fb59765699bc31
+migration	004_add_coordinates_and_extended_fields.sql	91f078f5bcf2efc4b5a906b7534d5eacfc4aa29042d755f861310ce70bc610f0
+migration	005_add_paths_to_lines.sql	12975415ca3bcbbc63f1b8a348effe1aaf407dfe8cfebbf68c359bb4461bee35
+migration	006_cleanup_infrastructure_lines.sql	1936b2f837971772ae6c15ef372f3413b3c23eb488b65a1ea7b362f4a5dd66d3
+migration	007_add_metrics_compound_index.sql	a597a058b22ea9b741a2d32fdcd10e47f91667440e0f14bade6516e44a6874ae
+migration	008_remove_duplicate_hot_water.sql	3e4af606cc191ef1ad66ffad3057ac03fdaae2689a1b5764db850eff6c83fb95
+migration	009_token_blacklist_hash_index.sql	133dbb9ad994b16ac42c85159eb26437a51fbdf60ef4a5d0587bd00c4056fc09
+migration	010_add_missing_indexes.sql	5370de1b2683c81fad33f2cbe4488af117ff06437d089baad3b8d398459b2996
+migration	011_uk_integration.sql	7a19a8d83a1009b8780493722b186bf1ac705be18bd83a3c06d1c0aa4bbc7873
+migration	012_fix_materialized_view.sql	e5df32282fabf84bec3d3f067300fe30dfbb999eed6ab3cec3274e678a4fd7c1
+migration	012_totp_2fa.sql	73c5b050fbe29fd4ff7da60dc91320622fa084cad736d7b2668d5eb273fabec7
+migration	013_account_lockout.sql	99acbc6a556b9957cc1f352f8dd4309213e2b92ee25cf18b2ca1235a0d290cc8
+migration	014_performance_indexes.sql	01442819475777a318fac75fc82736a6c66169a8b3705b17991827e0d760b87e
+migration	015_alert_dedup_constraint.sql	2e60b62285da05e99f15c96903c8042f397daefbf45ea5cd7fb8ff7962f2a01d
+migration	016_password_changed_at.sql	a5e683b62ec436600ae02fc937f39722a41ee1b5b9b60ba4649d032fd4abe573
+migration	017_runtime_role.sql	189185f115f0caecc2cb2e8fe6522cfd265e5ca16224079d72861ee237038f7b
+migration	018_alert_request_map_fk.sql	effeeec889d6019c08af5a6f4ac61aa4171e0533e56b57aa3485101dd7aed345
+migration	019_buildings_fk_indexes.sql	542ef2e5c7f22057ab156fade5ad077866faeb0468fa71020a67269877e6b629
+migration	020_mv_refresh_definer_wrapper.sql	7bbf92fdf723780503565f663d78fa478085ed3634f81ff67f191ec514c68d4d
+migration	021_alerts_metric_id_fk.sql	91088417015e4e4638497fe13df3abd1929404c907a7209d83aaecdd07a89e2c
+migration	022_uk_outbox.sql	33dd31134677c8244c83cf5423609a9a81de510ec12381cd825f0409f850090c
+migration	023_alert_request_map_counter_idx.sql	8df24113603d4764d169dce10014468404c796815a8a0389a2a318ebeef0ceb3
+migration	024_alert_rules_extensions.sql	ec426200f804c704013b14835e62b5cdf9f829041c616f8d15ce678edfc7b0ab
+migration	025_alert_verifications.sql	3dab21d0d78a652024d917f08a191b8cc4bee91140078f6a168c7e90da79067c
+migration	026_alert_suppressions.sql	0c54a73d0e5b31f982628d1f40dc1a280169b2fa52d12dee580717dd413becc7
+migration	027_alert_lifecycle_v2.sql	2dce7bfbac86a8e518414678f327443e5e68e45b97988e3c3d0aabaf715d7a36
+migration	028_drop_alert_types_catalog.sql	152145386665ee7d875ced0f11e4cb6ca682af0fbb755c5ab56e5a97a9f2af2a
+migration	029_alert_rule_changes.sql	84790a0f179947b7bd5a6039c0df1c0cf605db52457b8307b7b1548c5ef6e98b
+migration	030_uk_request_url_template.sql	7a2d2219448a4e644fa78794798d7e4dad0d8e1e001471c2a1ab3222f30711d7
+migration	031_b020_backfill_orphaned_verifying.sql	e5ac1130ff5d162f78d37aceceb012dc44974263c02ba632288adc274b6754b1
+migration	032_uk_urgency_canonical_keys.sql	a3c5a162c869d95bbd859580fc038107e20d6c15b6989c0e4d6fa8c1bc8c1182
+migration	033_alert_verifications_last_checked.sql	cf8691d791531eeedf160830f0e78409c3d99251f23516b2641dae85840d272a
+migration	034_alert_verifications_dispatch.sql	a2b5b2304506efedc272a130514c0d7af34df91cd22d15282642a870e7c3ce1d
+migration	035_voltage_critical_rule.sql	9864265022e6cf69baef510d644719fa86f0f9bbdaea31d4e672a7b80a61df1f
+migration	036_canonicalize_transformers.sql	8de3eeca8bacb2779784c604d3c42ffd4205b6c99fa184dee49668cbe2983efb
+migration	037_drop_power_transformers.sql	0d5fc1e75839458db2e11d3eda8c176e7bea907efa2c514821c1ca591527d86c
+migration	038_uk_requests.sql	90b95afe91c2752f21194cacce69b3e12ebd33c725fd8f4541d99ad85cdde217
+migration	039_arm_widen_and_archive.sql	c64f5db489b9513a6e8af3d41596c00b299a2aa1c39361ae0064ef0dc5e59b79
+migration	040_water_lines_status_check.sql	ea85306761dd386e3c85eeedb5e18d06b4d2d4191922f97fed8ac53857728b4a
+migration	041_alert_rules_season_window.sql	b7f15a68c34f5146d4ca170625c505bc8c6b108e0b8c31ab0dad1eae7eb3a643
+migration	042_controller_status_domain.sql	fc2192ce56911d878ccaf7a8cbd0b7b1343210a14126d2f4a1c5b79b9ea6e992
+migration	043_sessions_revoked_at.sql	197fa676e928d6b65fb9fac7abb6c3dd0106539b1c64aaf38673b05ed23ca5e3
+migration	044_token_blacklist_reason.sql	18d90f2939354465565b8ab1fe04b23d90bfcba88fa85090ff4f3a1db4080b01
+migration	045_lines_transformer_required.sql	16f752d6f8f9bf33811101f1ae93609813a5b0bec0cffdd28ebf3cf432e82377
+migration	046_alert_rule_changes_append_only.sql	00f009eaec3bd552722a1bd6029a293a4dee07d66fb5adb4c6df08d7c568a61c
+migration	047_transformer_load_sum.sql	2f2319d2938c5c83bff4977900afb0ed2133a83d20247032eee1d29d9040abde
+partition	analytics_history_current	analytics_history
+partition	analytics_history_prev	analytics_history
+relation	account_lockout	r
+relation	alert_request_map	r
+relation	alert_request_map_id_seq	S
+relation	alert_rule_changes	r
+relation	alert_rule_changes_id_seq	S
+relation	alert_rules	r
+relation	alert_rules_id_seq	S
+relation	alert_suppressions	r
+relation	alert_suppressions_id_seq	S
+relation	alert_verifications	r
+relation	alert_verifications_id_seq	S
+relation	analytics_history	p
+relation	analytics_history_current	r
+relation	analytics_history_id_seq	S
+relation	analytics_history_prev	r
+relation	buildings	r
+relation	buildings_building_id_seq	S
+relation	cold_water_sources	r
+relation	controllers	r
+relation	controllers_controller_id_seq	S
+relation	heat_sources	r
+relation	infrastructure_alerts	r
+relation	infrastructure_alerts_alert_id_seq	S
+relation	integration_config	r
+relation	integration_log	r
+relation	integration_log_id_seq	S
+relation	lines	r
+relation	lines_line_id_seq	S
+relation	logs	r
+relation	logs_log_id_seq	S
+relation	metrics	r
+relation	metrics_metric_id_seq	S
+relation	migrate_lock	r
+relation	mv_transformer_load_realtime	m
+relation	refresh_tokens	r
+relation	refresh_tokens_token_id_seq	S
+relation	schema_migrations	r
+relation	token_blacklist	r
+relation	token_blacklist_id_seq	S
+relation	transformers	r
+relation	transformers_transformer_id_seq	S
+relation	uk_outbox	r
+relation	uk_outbox_id_seq	S
+relation	uk_requests	r
+relation	uk_requests_id_seq	S
+relation	users	r
+relation	users_user_id_seq	S
+relation	water_lines	r
+relation	water_lines_line_id_seq	S
+relation	water_measurement_points	r
+relation	water_measurement_points_point_id_seq	S
+relation	water_suppliers	r
+relation	water_suppliers_supplier_id_seq	S
+trigger	CREATE TRIGGER trig_buildings_geom BEFORE INSERT OR UPDATE OF latitude, longitude ON public.buildings FOR EACH ROW EXECUTE FUNCTION update_geom_on_coordinates_change()
+trigger	CREATE TRIGGER trig_cold_water_sources_geom BEFORE INSERT OR UPDATE OF latitude, longitude ON public.cold_water_sources FOR EACH ROW EXECUTE FUNCTION update_geom_on_coordinates_change()
+trigger	CREATE TRIGGER trig_heat_sources_geom BEFORE INSERT OR UPDATE OF latitude, longitude ON public.heat_sources FOR EACH ROW EXECUTE FUNCTION update_geom_on_coordinates_change()
+trigger	CREATE TRIGGER trig_lines_convert_endpoints BEFORE INSERT OR UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION convert_line_endpoints_to_path()
+trigger	CREATE TRIGGER trig_lines_update_geom BEFORE INSERT OR UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION update_line_geom_from_path()
+trigger	CREATE TRIGGER trig_transformers_geom BEFORE INSERT OR UPDATE OF latitude, longitude ON public.transformers FOR EACH ROW WHEN (((new.latitude IS NOT NULL) AND (new.longitude IS NOT NULL))) EXECUTE FUNCTION update_transformers_geom()
+trigger	CREATE TRIGGER trig_update_heartbeat AFTER INSERT ON public.metrics FOR EACH ROW EXECUTE FUNCTION update_controller_heartbeat()
+trigger	CREATE TRIGGER trig_water_lines_geom_from_coordinates BEFORE INSERT OR UPDATE OF latitude_start, longitude_start, latitude_end, longitude_end ON public.water_lines FOR EACH ROW EXECUTE FUNCTION update_water_lines_geom_from_coordinates()
+trigger	CREATE TRIGGER trigger_lines_updated_at BEFORE UPDATE ON public.lines FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()
+trigger	CREATE TRIGGER trigger_transformers_updated_at BEFORE UPDATE ON public.transformers FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()
+trigger	CREATE TRIGGER trigger_water_lines_updated_at BEFORE UPDATE ON public.water_lines FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()
+view	mv_transformer_load_realtime	247717b06f637e78fa7c91405c0d4e98

@@ -1,0 +1,17 @@
+# [N-02] Оверлей к docker-compose.unified.yml для fresh-bootstrap-check.sh:
+# поднимает НАСТОЯЩИЙ сервис postgres боевого compose (тот же образ и тот же
+# набор init-файлов), но на одноразовом проекте. Сеть — своя, не внешняя;
+# имя проекта задаёт скрипт (-p), поэтому том и контейнеры не пересекаются ни
+# с локальным стеком, ни с параллельными прогонами. NEVER point at a real volume.
+services:
+  postgres:
+    # postgis публикует образ только под amd64; на CI это родная платформа,
+    # на arm64-машинах — эмуляция.
+    platform: linux/amd64
+    environment:
+      - POSTGRES_PASSWORD=fresh-bootstrap-check
+
+networks:
+  infrasafe-network:
+    external: false
+    name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}-net
