@@ -32,6 +32,16 @@ log()  { printf '[drift-check %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '[drift-check WARN] %s\n' "$*" >&2; }
 die()  { printf '[drift-check FATAL] %s\n' "$*" >&2; exit 2; }
 
+# Источник bind-mount: ok | missing | unknown. «unknown» — каталог закрыт для
+# пользователя деплоя (сертификаты под /etc/letsencrypt — 700 root): [ ! -e ]
+# там говорит о доступе, а не о файле, и тревога была бы ложной.
+classify_bind_source() {
+  if [ -e "$1" ]; then echo ok
+  elif [ -x "$(dirname "$1")" ]; then echo missing
+  else echo unknown
+  fi
+}
+
 COMPOSE_FILE="${1:-${COMPOSE_FILE:-docker-compose.unified.yml}}"
 # [аудит 05.11.2026] Площадка может собираться из нескольких файлов (profk:
 # unified + overlay). COMPOSE_FILES="a.yml b.yml" → -f a.yml -f b.yml; по
@@ -267,10 +277,17 @@ while read -r svc declared_hash; do
   # контейнер работает, но следующий старт — ребут, обновление docker, падение
   # с restart: unless-stopped — отказывает («not a directory»), а dockerd
   # создаёт на месте файла пустой каталог. Чинится тем же пересозданием.
-  missing=""
+  missing=""; unknown=""
   while IFS= read -r src; do
-    if [ -n "$src" ] && [ ! -e "$src" ]; then missing="$missing $src"; fi
+    [ -n "$src" ] || continue
+    case "$(classify_bind_source "$src")" in
+      missing) missing="$missing $src" ;;
+      unknown) unknown="$unknown $src" ;;
+    esac
   done < <(docker inspect "$cname" --format '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' 2>/dev/null || true)
+  if [ -n "$unknown" ]; then
+    printf '  ? %s (%s): bind source not readable by this user, not checked:%s\n' "$svc" "$cname" "$unknown"
+  fi
   if [ -n "$missing" ]; then
     printf '  ✗ %s (%s): BIND SOURCE MISSING:%s — the NEXT restart of this container will fail; recreate it now (after a backup) → docker compose %s up -d --no-deps %s\n' \
       "$svc" "$cname" "$missing" "${COMPOSE_F[*]}" "$svc"
