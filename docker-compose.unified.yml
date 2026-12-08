@@ -354,7 +354,7 @@ services:
   #   - leaflet-network: app, redis (InfraSafe stack)
   #   - uk-network: uk-frontend, uk-management-api (UK stack, external)
   nginx:
-    image: nginx:1.31-alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2
+    image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     # [B-012] Run from a DIRECTORY mount, not a single-file mount. The config is
     # a full top-level nginx.conf, so we mount ./nginx-config as a directory and
     # point nginx at it with `-c`. Directory mounts resolve the filename through
