@@ -75,8 +75,46 @@ describe('[Q-13] compose-drift-check.sh — Check D (config drift)', () => {
     test('исчезнувший источник bind-mount запущенного контейнера — дрейф', () => {
         const d = drift.slice(drift.indexOf('Check D: config drift'));
         expect(d).toMatch(/\{\{if eq \.Type "bind"\}\}\{\{println \.Source\}\}/);
-        expect(d).toMatch(/\[ ! -e "\$src" \]/);
+        expect(d).toMatch(/classify_bind_source "\$src"/);
         expect(d).toMatch(/BIND SOURCE MISSING[\s\S]*?d_drift=1/);
+    });
+
+    // Сертификаты под /etc/letsencrypt (700 root) пользователь деплоя не видит:
+    // [ ! -e ] там ложь не о файле, а о доступе. «Нет доступа» — не тревога.
+    describe('classify_bind_source', () => {
+        const { execFileSync } = require('child_process');
+        const fs = require('fs');
+        const os = require('os');
+        const pathMod = require('path');
+        const fn = drift.match(/^classify_bind_source\(\) \{[\s\S]*?^\}/m);
+        const classify = (p) => execFileSync('bash', ['-c', `${fn[0]}\nclassify_bind_source "$1"`, '_', p]).toString().trim();
+        let dir;
+
+        beforeAll(() => {
+            dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'drift-bind-'));
+            fs.writeFileSync(pathMod.join(dir, 'present'), '');
+            fs.mkdirSync(pathMod.join(dir, 'closed'));
+            fs.writeFileSync(pathMod.join(dir, 'closed', 'cert.pem'), '');
+            fs.chmodSync(pathMod.join(dir, 'closed'), 0o000);
+        });
+        afterAll(() => {
+            fs.chmodSync(pathMod.join(dir, 'closed'), 0o700);
+            fs.rmSync(dir, { recursive: true, force: true });
+        });
+
+        test('функция определена в скрипте', () => {
+            expect(fn).not.toBeNull();
+        });
+        test('существующий источник — ok', () => {
+            expect(classify(pathMod.join(dir, 'present'))).toBe('ok');
+        });
+        test('исчезнувший источник в доступном каталоге — missing', () => {
+            expect(classify(pathMod.join(dir, 'gone.sql'))).toBe('missing');
+        });
+        const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+        (asRoot ? test.skip : test)('источник в закрытом каталоге — unknown, не missing', () => {
+            expect(classify(pathMod.join(dir, 'closed', 'cert.pem'))).toBe('unknown');
+        });
     });
 });
 
