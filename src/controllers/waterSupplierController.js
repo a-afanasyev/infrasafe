@@ -2,6 +2,7 @@ const WaterSupplier = require('../models/WaterSupplier');
 const logger = require('../utils/logger');
 const { validatePagination } = require('../utils/queryValidation');
 const { sendError, sendNotFound } = require('../utils/apiResponse');
+const { isDbClientError } = require('../utils/helpers');
 
 /**
  * [AUD-010] Water-supplier HTTP handlers, extracted from the inline route file.
@@ -86,7 +87,7 @@ async function updateWaterSupplier(req, res) {
     }
 }
 
-async function deleteWaterSupplier(req, res) {
+async function deleteWaterSupplier(req, res, next) {
     try {
         const result = await WaterSupplier.delete(req.params.id);
         if (!result) {
@@ -100,6 +101,8 @@ async function deleteWaterSupplier(req, res) {
             method: 'DELETE',
             id: req.params.id
         });
+        // [R-33] На поставщика ссылаются (23503) — errorHandler отдаст 409.
+        if (isDbClientError(error)) return next(error);
         return sendError(res, 500, 'Ошибка удаления поставщика воды');
     }
 }

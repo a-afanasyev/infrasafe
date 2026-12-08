@@ -38,7 +38,7 @@
 
 const db = require('../../config/database');
 const logger = require('../../utils/logger');
-const { createError } = require('../../utils/helpers');
+const { createError, isDbClientError } = require('../../utils/helpers');
 const { validateSortOrder } = require('../../utils/queryValidation');
 const { buildUpdateQuery } = require('../../utils/dynamicUpdateBuilder');
 
@@ -207,6 +207,7 @@ function createCrudModel(config) {
                 return new CrudModel(rows[0]);
             } catch (error) {
                 logger.error(`Error in ${entityName}.delete: ${error.message}`);
+                if (isDbClientError(error)) throw error;   // [R-33]
                 throw createError(`Failed to delete ${entityName}: ${error.message}`, 500);
             }
         }

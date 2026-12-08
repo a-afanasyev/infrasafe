@@ -216,6 +216,33 @@ describe('[AR-3(б)] WaterLine.deleteMany', () => {
     });
 });
 
+// [R-33] Удаление записи, на которую ссылаются, — ошибка запроса, а не сбой:
+// модель пропускает 23503 как есть (как create/update с #369), errorHandler
+// отдаёт 409 с нейтральным текстом. Прежде delete оборачивал его в 500.
+describe('[R-33] удаление связанной записи через модель → 409', () => {
+    const errorHandler = require('../../../src/middleware/errorHandler');
+    const handle = (err) => {
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), set: jest.fn() };
+        errorHandler(err, {}, res, () => {});
+        return res;
+    };
+
+    test.each([
+        ['delete', (id) => WaterLine.delete(id)],
+        ['deleteMany', (id) => WaterLine.deleteMany([id])],
+    ])('WaterLine.%s связанной линии', async (_, remove) => {
+        const line = await makeLine(`R33-${_}`);
+        await makeBuilding(`R33-потребитель-${_}`, { hot: line });
+
+        const err = await remove(line).catch((e) => e);
+        expect(err.code).toBe('23503');
+        const res = handle(err);
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(res.json.mock.calls[0][0].error.message).not.toMatch(/constraint|buildings|fk_/i);
+        await expect(existsLine(line)).resolves.toBe(true);
+    });
+});
+
 describe('[AR-3(б)] WaterLine.updateStatusMany', () => {
     test('меняет статус перечисленным линиям и двигает updated_at', async () => {
         const a = await makeLine('A', WATER_LINE_STATUS.ACTIVE);

@@ -261,6 +261,7 @@ class Controller {
             return rows.length ? rows[0] : null;
         } catch (error) {
             logger.error(`Error in Controller.delete: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33]
             throw createError(`Failed to delete controller: ${error.message}`, 500);
         }
     }

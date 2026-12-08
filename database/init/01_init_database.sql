@@ -452,6 +452,11 @@ PARTITION OF analytics_history
 FOR VALUES FROM (date_trunc('month', CURRENT_DATE) - INTERVAL '1 month') 
 TO (date_trunc('month', CURRENT_DATE));
 
+-- Миграция 052 (R-29): новых секций никто не создаёт — даты вне двух выше
+-- ложатся сюда, иначе archive_daily_analytics() падала бы на вставке.
+CREATE TABLE IF NOT EXISTS analytics_history_default
+PARTITION OF analytics_history DEFAULT;
+
 -- Индексы для аналитической истории
 CREATE INDEX IF NOT EXISTS idx_analytics_history_type ON analytics_history(analysis_type);
 CREATE INDEX IF NOT EXISTS idx_analytics_history_infrastructure ON analytics_history(infrastructure_id, infrastructure_type);

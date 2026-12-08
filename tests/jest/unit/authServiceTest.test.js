@@ -1288,11 +1288,42 @@ describe('AuthService', () => {
             expect(authService._isIssuedBeforeCutoff(decoded, user)).toBe(true);
         });
 
-        test('returns false when iat is within 5s skew of cutoff (boundary)', () => {
-            // iat exactly 5s before cutoff: cutoffMs = NOW - 5000 → iatMs = NOW - 5000 → not before
-            const user = { password_changed_at: new Date(NOW).toISOString() };
-            const decoded = { iat: Math.floor((NOW - 5000) / 1000) };
+        // [R-32] Прежде действовал допуск 5 с: токен, выданный за 5 с до
+        // отзыва, отзыв переживал — а свежий refresh-токен продлевает себя
+        // бесконечно. Теперь сравнение по миллисекундам выпуска (`iat_ms`).
+        test('[R-32] выдан за 1 мс до рубежа — отозван', () => {
+            const user = { sessions_revoked_at: new Date(NOW).toISOString() };
+            const decoded = { iat: Math.floor((NOW - 1) / 1000), iat_ms: NOW - 1 };
+            expect(authService._isIssuedBeforeCutoff(decoded, user)).toBe(true);
+        });
+
+        test('[R-32] выдан через 1 мс после рубежа — жив', () => {
+            const user = { sessions_revoked_at: new Date(NOW).toISOString() };
+            const decoded = { iat: Math.floor((NOW + 1) / 1000), iat_ms: NOW + 1 };
             expect(authService._isIssuedBeforeCutoff(decoded, user)).toBe(false);
+        });
+
+        test('[R-32] токен без iat_ms (выдан до выкатки): секунда рубежа — отозван', () => {
+            const user = { password_changed_at: new Date(NOW + 500).toISOString() };
+            const decoded = { iat: Math.floor(NOW / 1000) };
+            expect(authService._isIssuedBeforeCutoff(decoded, user)).toBe(true);
+        });
+
+        test('[R-32] токены несут iat_ms, и только что выданный не отсекается свежим рубежом', async () => {
+            const user = { user_id: 1, username: 'u', email: 'u@b.com', role: 'user' };
+            const cutoff = new Date(Date.now() - 1).toISOString();
+            await new Promise((r) => setTimeout(r, 2));
+            const { accessToken, refreshToken } = authService.generateTokens(user);
+            const temp = authService.generateTempToken(user);
+            for (const t of [accessToken, refreshToken, temp]) {
+                const decoded = jwt.decode(t);
+                expect(Number.isInteger(decoded.iat_ms)).toBe(true);
+                expect(Math.floor(decoded.iat_ms / 1000)).toBe(decoded.iat);
+                expect(authService._isIssuedBeforeCutoff(decoded, { sessions_revoked_at: cutoff })).toBe(false);
+                expect(authService._isIssuedBeforeCutoff(decoded, {
+                    sessions_revoked_at: new Date(decoded.iat_ms + 1).toISOString()
+                })).toBe(true);
+            }
         });
 
         test('returns true when iat is missing (malformed token)', () => {

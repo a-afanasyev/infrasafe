@@ -276,6 +276,7 @@ class Building {
             return rows.length ? rows[0] : null;
         } catch (error) {
             logger.error(`Error in Building.delete: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33] на здание ссылаются → 409
             throw createError(`Failed to delete building: ${error.message}`, 500);
         }
     }
@@ -335,6 +336,7 @@ class Building {
             return result.rows.length ? result.rows[0] : null;
         } catch (error) {
             logger.error(`Error in Building.deleteCascade: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33]
             throw createError(`Failed to cascade-delete building: ${error.message}`, 500);
         }
     }

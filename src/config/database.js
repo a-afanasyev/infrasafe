@@ -1,10 +1,19 @@
 require('dotenv').config();
 
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const logger = require('../utils/logger');
 const { markForDiscard, releaseClient } = require('../utils/pgClient');
 
 let pool;
+
+// [R-31] DATE (oid 1082) отдаётся строкой 'YYYY-MM-DD', как хранится. Разбор
+// node-pg по умолчанию — Date на ЛОКАЛЬНОЙ полуночи процесса: при поясе не UTC
+// 2020-05-01 уходило в JSON как '2020-04-30T19:00:00.000Z', и редактор, срезая
+// время, сдвигал дату на день. Только для этого пула, не глобально.
+const DATE_OID = 1082;
+const poolTypes = {
+    getTypeParser: (oid, format) => (oid === DATE_OID ? (v) => v : types.getTypeParser(oid, format)),
+};
 
 // [N-29] Предел выполнения одного запроса; связан с HTTP-таймаутом (N-55).
 const { STATEMENT_TIMEOUT_MS } = require('./timeouts');
@@ -29,6 +38,7 @@ const init = async () => {
             // подключения: соединение без таймаута не может возникнуть, и
             // первый запрос не встаёт в очередь за служебным.
             statement_timeout: STATEMENT_TIMEOUT_MS,
+            types: poolTypes,
         });
 
         // Обработка ошибок idle-клиентов

@@ -1,6 +1,6 @@
 const db = require('../config/database');
 const logger = require('../utils/logger');
-const { createError } = require('../utils/helpers');
+const { createError, isDbClientError } = require('../utils/helpers');
 const { buildUpdateQuery } = require('../utils/dynamicUpdateBuilder');
 const { validateSearchString } = require('../utils/queryValidation');
 
@@ -245,6 +245,7 @@ class WaterLine {
             return new WaterLine(rows[0]);
         } catch (error) {
             logger.error(`Error in WaterLine.delete: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33] на линию ссылаются здания → 409
             throw createError(`Failed to delete water line: ${error.message}`, 500);
         }
     }
@@ -297,6 +298,7 @@ class WaterLine {
             return rows.map((row) => row.line_id);
         } catch (error) {
             logger.error(`Error in WaterLine.deleteMany: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33]
             throw createError(`Failed to delete water lines: ${error.message}`, 500);
         }
     }

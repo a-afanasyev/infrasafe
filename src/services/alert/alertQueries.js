@@ -34,8 +34,13 @@ const { alertTypeFamily, ALERT_RECENT_WINDOW_SECONDS } = require('./alertConstan
 // [R-22] Because a silent controller drops out of the sum, the sum alone can't
 // tell "healthy" from "partial": 3 × 400 A on 500 kVA is 96 %, and with one
 // controller silent it reads 64 %. So the result also carries
-//   expected_controllers     — primary-fed controllers that carried current in
-//                              the last 24 h (or contribute now);
+//   expected_controllers     — primary-fed controllers not put into
+//                              'maintenance' by an operator (or contributing
+//                              now). [R-25] Not "had current in the last 24 h":
+//                              a controller silent for over a day dropped out
+//                              of the expected set and the sum looked complete.
+//                              Same rule as the stale-telemetry gauge
+//                              (observability/metrics.js, expected_controllers);
 //   contributing_controllers — those that made it into the sum.
 // contributing < expected → the sum is a lower bound: valid evidence of
 // overload, not of health (see checkTransformerLoad).
@@ -53,12 +58,7 @@ async function getTransformerLoadSince(transformerId, observationSince, holdSeco
              COUNT(DISTINCT c.controller_id) FILTER (WHERE m.ts IS NOT NULL) AS contributing_controllers,
              COUNT(DISTINCT c.controller_id) FILTER (
                  WHERE b.primary_transformer_id = t.transformer_id
-                   AND (m.ts IS NOT NULL OR EXISTS (
-                       SELECT 1 FROM metrics h
-                       WHERE h.controller_id = c.controller_id
-                         AND h.timestamp > NOW() - INTERVAL '24 hours'
-                         AND (h.amperage_ph1 IS NOT NULL OR h.amperage_ph2 IS NOT NULL OR h.amperage_ph3 IS NOT NULL)
-                   ))
+                   AND (m.ts IS NOT NULL OR c.status IS DISTINCT FROM 'maintenance')
              ) AS expected_controllers
          FROM transformers t
          LEFT JOIN buildings b

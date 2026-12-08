@@ -45,6 +45,7 @@ describe('waterSupplierRoutes', () => {
         app = express();
         app.use(express.json());
         app.use('/api/water-suppliers', waterSupplierRoutes);
+        app.use(require('../../../src/middleware/errorHandler')); // [R-33] 23503 → next()
     });
 
     // -------------------------------------------------------------------------
@@ -245,6 +246,15 @@ describe('waterSupplierRoutes', () => {
             expect(res.status).toBe(500);
             expect(res.body.success).toBe(false);
             expect(res.body.error.message).toBe('Ошибка удаления поставщика воды');
+        });
+
+        it('[R-33] на запись ссылаются (23503) → 409 без имени ограничения', async () => {
+            WaterSupplier.delete.mockRejectedValue(Object.assign(new Error('violates foreign key constraint "fk_x"'), { code: '23503' }));
+
+            const res = await request(app).delete('/api/water-suppliers/1');
+
+            expect(res.status).toBe(409);
+            expect(res.body.error.message).not.toMatch(/constraint|fk_/);
         });
     });
 });

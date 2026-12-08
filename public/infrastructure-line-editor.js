@@ -275,7 +275,7 @@ class InfrastructureLineEditor {
                                         <label for="line-installation-date">Дата установки</label>
                                         <input type="date" 
                                                id="line-installation-date" 
-                                               value="${esc(this.existingData?.installation_date?.split('T')[0])}">
+                                               value="${esc(this.existingData?.installation_date)}">
                                     </div>
                                 </div>
                                 <!-- [QA #369] Полей «Контакт» и «Примечания» здесь больше нет: в

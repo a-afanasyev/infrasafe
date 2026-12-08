@@ -1,6 +1,6 @@
 const db = require('../config/database');
 const logger = require('../utils/logger');
-const { createError } = require('../utils/helpers');
+const { createError, isDbClientError } = require('../utils/helpers');
 const { metricsQuery } = require('../config/thresholds');
 
 // Числовые столбцы metrics — те, по которым считаются агрегаты. Зеркало
@@ -330,6 +330,7 @@ class Metric {
             return rows.length ? rows[0] : null;
         } catch (error) {
             logger.error(`Error in Metric.delete: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33]
             throw createError(`Failed to delete metric: ${error.message}`);
         }
     }
