@@ -11,8 +11,19 @@ const AccountLockout = require('../models/AccountLockout');
 const { normalizeSource } = require('../utils/clientSource');
 const metrics = require('../observability/metrics');
 
-// Phase 13: clock-skew tolerance for JWT-cutoff comparison
-const JWT_CUTOFF_SKEW_MS = 5000;
+// [R-32] Момент выпуска с точностью до миллисекунды. `iat` по спецификации —
+// в секундах, и прежде рубеж отзыва сравнивался с ним с допуском 5 с
+// (JWT_CUTOFF_SKEW_MS, Phase 13: усечение `iat` до секунды плюс расхождение
+// часов реплик). Платой было окно: токен, выданный за <5 с до отзыва, отзыв
+// переживал, а живой refresh-токен в этом окне продлевает сессию бесконечно —
+// ротация выдаёт новые токены уже ПОСЛЕ рубежа. `iat_ms` снимает усечение без
+// допуска. Остаётся расхождение часов приложения (`Date.now()`) и БД
+// (`NOW()` в рубеже): в compose на одном хосте контейнеры делят часы ядра.
+// `iat` выставляется из того же отсчёта, чтобы два поля не разошлись.
+const issuedAt = () => {
+    const ms = Date.now();
+    return { iat: Math.floor(ms / 1000), iat_ms: ms };
+};
 
 // [M-6] Окно добросовестной гонки при реплее refresh-токена. Повтор в его
 // пределах — почти наверняка две вкладки, обновляющие токен одновременно, или
@@ -312,7 +323,7 @@ class AuthService {
     // Генерация временного токена для 2FA (5 мин, scope: 2fa)
     generateTempToken(user) {
         return jwt.sign(
-            { user_id: user.user_id, username: user.username, role: user.role, scope: '2fa' },
+            { user_id: user.user_id, username: user.username, role: user.role, scope: '2fa', ...issuedAt() },
             this.jwt2faSecret,
             // [A-02-jti] см. generateTokens: без jti два входа в одну секунду
             // дают один и тот же temp-токен, и погашение первого (шаг 2FA
@@ -363,7 +374,8 @@ class AuthService {
                 user_id: user.user_id,
                 username: user.username,
                 email: user.email,
-                role: user.role
+                role: user.role,
+                ...issuedAt()
             };
 
             // [A-02-jti] `jti` делает каждый выпуск уникальной СТРОКОЙ.
@@ -383,7 +395,7 @@ class AuthService {
             });
 
             const refreshToken = jwt.sign(
-                { user_id: user.user_id, type: 'refresh' },
+                { user_id: user.user_id, type: 'refresh', ...issuedAt() },
                 this.jwtRefreshSecret,
                 {
                     expiresIn: this.refreshTokenExpiresIn,
@@ -542,8 +554,9 @@ class AuthService {
     }
 
     /**
-     * Returns true if the given token was issued strictly before the user's
-     * cutoff (with 5 s clock-skew tolerance). Used by auth middleware,
+     * Returns true if the given token was issued before the user's cutoff
+     * (by `iat_ms`, see issuedAt; a token without it — by `iat`, so one issued
+     * in the cutoff's own second is revoked). Used by auth middleware,
      * refreshToken and verifyTempToken to bulk-invalidate every JWT for a user
      * without per-token blacklisting.
      *
@@ -561,8 +574,9 @@ class AuthService {
             .filter((ms) => Number.isFinite(ms));
         if (cutoffs.length === 0) return false;
         if (typeof decoded.iat !== 'number') return true;
-        const cutoffMs = Math.max(...cutoffs) - JWT_CUTOFF_SKEW_MS;
-        return decoded.iat * 1000 < cutoffMs;
+        const issuedMs = Number.isFinite(decoded.iat_ms) ? decoded.iat_ms : decoded.iat * 1000;
+        // `<=`: node-pg отдаёт рубеж Date'ом, усечённым до миллисекунды.
+        return issuedMs <= Math.max(...cutoffs);
     }
 
     /**

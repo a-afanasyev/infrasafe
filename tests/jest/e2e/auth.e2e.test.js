@@ -192,10 +192,9 @@ describe('E2E: POST /api/auth/change-password', () => {
     const refresh1 = login1.refreshToken;
     expect(access1).toBeTruthy();
 
-    // The cutoff middleware uses a 5-second skew to tolerate clock-drift between
-    // replicas (JWT_CUTOFF_SKEW_MS). To assert pre-change tokens are rejected, the
-    // JWT iat must be < (cutoff - 5s). Wait 6s so the cutoff exceeds iat + skew.
-    await new Promise((r) => setTimeout(r, 6100));
+    // [R-32] Без паузы: рубеж сравнивается с `iat_ms` без допуска (прежде
+    // тест ждал 6 с, чтобы обойти 5-секундный JWT_CUTOFF_SKEW_MS — то самое
+    // окно, в котором токен переживал смену пароля).
 
     const change = await authed(access1)
       .post('/api/auth/change-password')
