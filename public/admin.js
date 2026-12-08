@@ -633,7 +633,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 { key: 'diameter_mm', label: 'Диаметр, мм' },
                 { key: 'material', label: 'Материал' },
                 { key: 'pressure_bar', label: 'Давление, бар', render: (v) => formatNumber(v, 1) },
-                { key: 'installation_date', label: 'Дата установки', render: (v) => formatDate(v) },
+                // [R-31] DATE приходит строкой 'YYYY-MM-DD': через new Date() он стал бы
+                // UTC-полуночью и в поясе западнее UTC показал бы вчерашний день.
+                { key: 'installation_date', label: 'Дата установки', render: (v) => (v ? v.split('-').reverse().join('.') : 'N/A') },
                 { key: 'status', label: 'Статус', render: (val) => {
                     const statusClass = val === 'active' ? 'status-online' :
                                         val === 'inactive' ? 'status-offline' : 'status-maintenance';
