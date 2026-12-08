@@ -616,7 +616,7 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
         expect(load.load_percent).toBeCloseTo(96, 5);
     });
 
-    test('режим удержания: contributing — только контроллеры с парой сэмплов, expected — по истории', async () => {
+    test('режим удержания: contributing — только контроллеры с парой сэмплов, expected — все не в обслуживании', async () => {
         const { tid, controllers } = await newFeeder('R22-hold', 500, 3);
         await eachSample(controllers, 3600, 400);
         await eachSample(controllers.slice(0, 2), 200, 400);
@@ -627,6 +627,30 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
         expect(held.expected_controllers).toBe(3);
         expect(held.contributing_controllers).toBe(2);
         expect(held.load_percent).toBeCloseTo(64, 5);
+    });
+
+    test('[R-25] контроллер молчит больше суток — сумма всё равно неполная', async () => {
+        const { tid, controllers } = await newFeeder('R25-silent', 500, 3);
+        await sample(controllers[2], 2 * 86400, AMPS(400)); // последний ток — двое суток назад
+        await eachSample(controllers.slice(0, 2), 90, 100);
+        await eachSample(controllers.slice(0, 2), 30, 100);
+
+        const load = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(load.expected_controllers).toBe(3);
+        expect(load.contributing_controllers).toBe(2);
+        expect(await verify(tid)).toEqual({ checked: false, alert: null });
+        expect(outcomesFor()).toEqual(['incomplete']);
+    });
+
+    test('[R-25] контроллер в обслуживании (maintenance) не ожидается', async () => {
+        const { tid, controllers } = await newFeeder('R25-maint', 500, 3);
+        await db.query(`UPDATE controllers SET status = 'maintenance' WHERE controller_id = $1`, [controllers[2]]);
+        await eachSample(controllers.slice(0, 2), 90, 100);
+        await eachSample(controllers.slice(0, 2), 30, 100);
+
+        const load = await alertQueries.getTransformerLoadSince(tid, window15());
+        expect(load.expected_controllers).toBe(2);
+        expect(load.contributing_controllers).toBe(2);
     });
 
     test('ни одного сэмпла в окне — исход «no_data»', async () => {
