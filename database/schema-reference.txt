@@ -82,6 +82,13 @@ column	analytics_history_current.created_at	timestamp with time zone	null	now()
 column	analytics_history_current.id	bigint	not null	nextval('analytics_history_id_seq'::regclass)
 column	analytics_history_current.infrastructure_id	character varying(50)	null	
 column	analytics_history_current.infrastructure_type	character varying(50)	null	
+column	analytics_history_default.analysis_data	jsonb	not null	
+column	analytics_history_default.analysis_date	date	not null	
+column	analytics_history_default.analysis_type	character varying(50)	not null	
+column	analytics_history_default.created_at	timestamp with time zone	null	now()
+column	analytics_history_default.id	bigint	not null	nextval('analytics_history_id_seq'::regclass)
+column	analytics_history_default.infrastructure_id	character varying(50)	null	
+column	analytics_history_default.infrastructure_type	character varying(50)	null	
 column	analytics_history_prev.analysis_data	jsonb	not null	
 column	analytics_history_prev.analysis_date	date	not null	
 column	analytics_history_prev.analysis_type	character varying(50)	not null	
@@ -375,6 +382,7 @@ constraint	alert_verifications	alert_verifications_pkey	PRIMARY KEY (id)
 constraint	alert_verifications	alert_verifications_status_check	CHECK (((status)::text = ANY (ARRAY['pending'::character varying, 'passed'::character varying, 'reopened'::character varying, 'suppressed'::character varying, 'engineer_required'::character varying, 'skipped'::character varying])))
 constraint	analytics_history	analytics_history_pkey	PRIMARY KEY (id, analysis_date)
 constraint	analytics_history_current	analytics_history_current_pkey	PRIMARY KEY (id, analysis_date)
+constraint	analytics_history_default	analytics_history_default_pkey	PRIMARY KEY (id, analysis_date)
 constraint	analytics_history_prev	analytics_history_prev_pkey	PRIMARY KEY (id, analysis_date)
 constraint	buildings	buildings_external_id_key	UNIQUE (external_id)
 constraint	buildings	buildings_pkey	PRIMARY KEY (building_id)
@@ -463,6 +471,7 @@ grant	alert_verifications	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	alert_verifications_id_seq	infrasafe_runtime	SELECT,USAGE
 grant	analytics_history	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	analytics_history_current	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
+grant	analytics_history_default	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	analytics_history_id_seq	infrasafe_runtime	SELECT,USAGE
 grant	analytics_history_prev	infrasafe_runtime	DELETE,INSERT,SELECT,UPDATE
 grant	archive_daily_analytics()	PUBLIC	EXECUTE
@@ -523,6 +532,9 @@ grant	water_suppliers_supplier_id_seq	infrasafe_runtime	SELECT,USAGE
 index	CREATE INDEX analytics_history_current_analysis_date_idx ON public.analytics_history_current USING btree (analysis_date)
 index	CREATE INDEX analytics_history_current_analysis_type_idx ON public.analytics_history_current USING btree (analysis_type)
 index	CREATE INDEX analytics_history_current_infrastructure_id_infrastructure__idx ON public.analytics_history_current USING btree (infrastructure_id, infrastructure_type)
+index	CREATE INDEX analytics_history_default_analysis_date_idx ON public.analytics_history_default USING btree (analysis_date)
+index	CREATE INDEX analytics_history_default_analysis_type_idx ON public.analytics_history_default USING btree (analysis_type)
+index	CREATE INDEX analytics_history_default_infrastructure_id_infrastructure__idx ON public.analytics_history_default USING btree (infrastructure_id, infrastructure_type)
 index	CREATE INDEX analytics_history_prev_analysis_date_idx ON public.analytics_history_prev USING btree (analysis_date)
 index	CREATE INDEX analytics_history_prev_analysis_type_idx ON public.analytics_history_prev USING btree (analysis_type)
 index	CREATE INDEX analytics_history_prev_infrastructure_id_infrastructure_typ_idx ON public.analytics_history_prev USING btree (infrastructure_id, infrastructure_type)
@@ -615,6 +627,7 @@ index	CREATE UNIQUE INDEX alert_rules_pkey ON public.alert_rules USING btree (id
 index	CREATE UNIQUE INDEX alert_suppressions_pkey ON public.alert_suppressions USING btree (id)
 index	CREATE UNIQUE INDEX alert_verifications_pkey ON public.alert_verifications USING btree (id)
 index	CREATE UNIQUE INDEX analytics_history_current_pkey ON public.analytics_history_current USING btree (id, analysis_date)
+index	CREATE UNIQUE INDEX analytics_history_default_pkey ON public.analytics_history_default USING btree (id, analysis_date)
 index	CREATE UNIQUE INDEX analytics_history_pkey ON ONLY public.analytics_history USING btree (id, analysis_date)
 index	CREATE UNIQUE INDEX analytics_history_prev_pkey ON public.analytics_history_prev USING btree (id, analysis_date)
 index	CREATE UNIQUE INDEX buildings_external_id_key ON public.buildings USING btree (external_id)
@@ -700,7 +713,9 @@ migration	048_telemetry_received_at.sql	8468d65d8a8373d04c6d58ad233c1af543884d40
 migration	049_security_definer_hardening.sql	f397983ee4cd3277c6cda1908618d7e1910b3655904a3b76bdb2c89347fc6e66
 migration	050_legacy_schema_convergence.sql	bfe515614a98528df04f7e966f60788c71e450e581378f1882803090566ebd85
 migration	051_totp_enrollment_token.sql	0273c13f2fda54616532b5782813936ed10b4dea8d5a0a0fd3445ecebdc8d921
+migration	052_analytics_history_default_partition.sql	1a3d9595fd5b0042e21871e7b55210ab4cd916fe1612a55d83485380ebfeeb46
 partition	analytics_history_current	analytics_history
+partition	analytics_history_default	analytics_history
 partition	analytics_history_prev	analytics_history
 relation	account_lockout	r
 relation	alert_request_map	r
@@ -715,6 +730,7 @@ relation	alert_verifications	r
 relation	alert_verifications_id_seq	S
 relation	analytics_history	p
 relation	analytics_history_current	r
+relation	analytics_history_default	r
 relation	analytics_history_id_seq	S
 relation	analytics_history_prev	r
 relation	buildings	r
