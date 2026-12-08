@@ -1,6 +1,6 @@
 const db = require('../config/database');
 const logger = require('../utils/logger');
-const { createError } = require('../utils/helpers');
+const { createError, isDbClientError } = require('../utils/helpers');
 const { buildUpdateQuery } = require('../utils/dynamicUpdateBuilder');
 const { validateSearchString } = require('../utils/queryValidation');
 
@@ -226,6 +226,7 @@ class WaterSupplier {
             return new WaterSupplier(rows[0]);
         } catch (error) {
             logger.error(`Error in WaterSupplier.delete: ${error.message}`);
+            if (isDbClientError(error)) throw error;   // [R-33]
             throw createError(`Failed to delete water supplier: ${error.message}`, 500);
         }
     }

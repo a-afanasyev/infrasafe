@@ -3,7 +3,7 @@ const logger = require('../utils/logger');
 const { sendError, sendNotFound } = require('../utils/apiResponse');
 // [CO-10] Предикат жил здесь и в adminWaterLineController байт-в-байт. Теперь
 // один на оба — в utils/helpers, рядом с createError, который эти ошибки и родил.
-const { isClientError } = require('../utils/helpers');
+const { isClientError, isDbClientError } = require('../utils/helpers');
 
 /**
  * [AUD-010] Water-line HTTP handlers, extracted from the inline route file so
@@ -120,7 +120,7 @@ async function updateWaterLine(req, res) {
     }
 }
 
-async function deleteWaterLine(req, res) {
+async function deleteWaterLine(req, res, next) {
     try {
         const result = await WaterLine.delete(req.params.id);
         if (!result) {
@@ -134,6 +134,8 @@ async function deleteWaterLine(req, res) {
             method: 'DELETE',
             id: req.params.id
         });
+        // [R-33] На линию ссылаются здания (23503) — errorHandler отдаст 409.
+        if (isDbClientError(error)) return next(error);
         return sendError(res, 500, 'Ошибка удаления водной линии');
     }
 }
