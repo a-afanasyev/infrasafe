@@ -106,9 +106,19 @@ describe.each(SITES)('[R-30] $conf', ({ conf, slug, host, root }) => {
             expect(uk.body).not.toMatch(/\bapp:3000\b/);
             const names = topLevelLocations(uk.body).map((l) => l.name);
             for (const n of names) {
-                expect([n, /^(\^~ |= )?\/uk|^\/$|^= \/$|^@maintenance$/.test(n)]).toEqual([n, true]);
+                expect([n, /^(\^~ |= )?\/uk|^\/$|^= \/$|^= \/robots\.txt$|^@maintenance$/.test(n)]).toEqual([n, true]);
             }
             expect(directive(rawUk.body, /\broot\s/)).toBe(false);
+        });
+
+        // Панель на своём origin не должна попадать в поиск: на основном
+        // домене это делал общий robots.txt (Disallow: /uk/), здесь — свой.
+        test('robots.txt запрещает индексацию всего поддомена', () => {
+            const robots = topLevelLocations(rawUk.body).find((l) => l.name === '= /robots.txt');
+            expect(robots).toBeDefined();
+            expect(robots.body).toMatch(/return 200 "User-agent: \*\\nDisallow: \/\\n";/);
+            expect(robots.body).toMatch(/default_type text\/plain;/);
+            expect(robots.body).not.toMatch(/add_header/);
         });
 
         test('всё вне /uk/ — 404 от edge', () => {
