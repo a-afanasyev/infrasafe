@@ -70,7 +70,8 @@ describe('[SE-1] карта имущества не делит origin с InfraSa
     test('ACME-челлендж работает и для поддомена (иначе сертификат не выпустить)', () => {
         // Порт 80 обслуживает оба имени: без этого certbot --expand не пройдёт
         // http-01 для нового SAN.
-        expect(CONFIG).toMatch(/server_name\s+profk\.uz\s+assets\.profk\.uz;/);
+        // Другие имена в том же списке допустимы (R-30: uk.profk.uz).
+        expect(CONFIG).toMatch(/server_name\s+profk\.uz\s+assets\.profk\.uz[\s\w.]*;/);
     });
 
     test('поддомен не получает CORS-заголовков основного приложения', () => {
