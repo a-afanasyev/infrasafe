@@ -74,7 +74,7 @@ describe.each(SITES)('[R-30] $conf', ({ conf, slug, host, root }) => {
             for (const re of [/listen\s+443\s+ssl;/, /listen\s+\[::\]:443\s+ssl;/, /http2\s+on;/]) {
                 expect([String(re), re.test(rawUk.body)]).toEqual([String(re), true]);
             }
-            expect(rawUk.body).toMatch(new RegExp(`server_name\\s+${ukHost.replace(/\./g, '\\.')}\\s*;`));
+            expect(/server_name\s+([^;]+);/.exec(rawUk.body)[1].trim()).toBe(ukHost);
         });
 
         test('тот же сертификат, что у основного vhost', () => {
@@ -125,7 +125,7 @@ describe.each(SITES)('[R-30] $conf', ({ conf, slug, host, root }) => {
 
     test(`порт 80: http://${ukHost}/ уходит 301 на https того же имени`, () => {
         const http = raw(conf).split(/\n\s*server\s*\{/).slice(1).find((b) => /listen 80;/.test(b) && /acme-challenge/.test(b));
-        expect(http).toMatch(new RegExp(`server_name[^;]*\\b${ukHost.replace(/\./g, '\\.')}\\b`));
+        expect(/server_name\s+([^;]+);/.exec(http)[1].trim().split(/\s+/)).toContain(ukHost);
         expect(http).toMatch(/location \/ \{\s*return 301 https:\/\/\$host\$request_uri;/);
     });
 });
