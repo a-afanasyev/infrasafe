@@ -39,9 +39,9 @@ describe('[Q-12] сертификат profk переживает продлен�
         expect(CONFIG).not.toContain('/etc/nginx/ssl');
     });
 
-    test('оба vhost (profk.uz и assets.profk.uz) берут сертификат из live/profk.uz', () => {
+    test('все vhost (profk.uz, assets.profk.uz, uk.profk.uz) берут сертификат из live/profk.uz', () => {
         const certs = CONFIG.match(/^\s*ssl_certificate(_key)?\s+\S+;/gm) || [];
-        expect(certs).toHaveLength(4);
+        expect(certs).toHaveLength(6);
         for (const line of certs) {
             expect(line).toMatch(/\/etc\/letsencrypt\/live\/profk\.uz\/(fullchain|privkey)\.pem;/);
         }

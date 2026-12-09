@@ -112,7 +112,8 @@ describe('[P1-3] inline <script> blocks have been extracted', () => {
 });
 
 describe('[P1-3] nginx production CSP no longer permits unsafe-inline on script-src', () => {
-    const nginxConf = read('nginx-config/nginx.production.conf'); // [B-012] moved to nginx-config/
+    // [B-012] moved to nginx-config/; [R-30] /uk*-локации подставлены из uk-locations.infrasafe.conf.
+    const nginxConf = require('../helpers/nginxConfig').readEdgeConfig('nginx.production.conf');
 
     test('Content-Security-Policy header exists in https server block', () => {
         expect(nginxConf).toMatch(/add_header\s+Content-Security-Policy\s+"[^"]+"/);

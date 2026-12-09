@@ -17,10 +17,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const CONFIG = fs.readFileSync(
+// [R-30] /uk*-локации подставлены из uk-locations.profk.conf — как их видит nginx.
+const CONFIG = require('../helpers/nginxConfig').inlineUkLocations(fs.readFileSync(
     path.join(__dirname, '../../../nginx-config/nginx.profk.conf'),
     'utf8'
-);
+));
 
 /** Тело server-блока по его server_name. */
 function serverBlock(serverName) {
@@ -83,11 +84,11 @@ describe('[SE-1] карта имущества не делит origin с InfraSa
     // переменная в proxy_pass резолвится в момент ЗАПРОСА, а не разбора
     // конфига. На проде он проявился как 502 при полностью «валидном» конфиге.
     test('в каждом server-блоке с переменной в proxy_pass объявлен resolver', () => {
-        const blocks = ['profk.uz', 'assets.profk.uz']
+        const blocks = ['profk.uz', 'assets.profk.uz', 'uk.profk.uz']
             .map(name => [name, serverBlock(name)])
             .filter(([, body]) => body && /proxy_pass\s+http:\/\/\$/.test(body));
 
-        expect(blocks.length).toBeGreaterThan(0);
+        expect(blocks.map(([name]) => name)).toEqual(['profk.uz', 'assets.profk.uz', 'uk.profk.uz']);
         for (const [name, body] of blocks) {
             // `server` не наследует resolver от соседнего `server` — он должен
             // быть либо в самом блоке, либо на уровне http.

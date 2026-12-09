@@ -1,5 +1,10 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
+const NGINX_DIR = path.resolve(__dirname, '../../../nginx-config');
+
 /**
  * [CO-11] Минимальный разбор nginx-конфига — ровно под одну ловушку.
  *
@@ -120,4 +125,22 @@ function summarizeVhost(vhostBody, snippets = {}) {
     };
 }
 
-module.exports = { stripComments, tlsVhosts, topLevelLocations, addHeaderNames, includedSnippets, effectiveHeaders, summarizeVhost };
+/**
+ * [R-30] /uk*-локации живут в nginx-config/uk-locations.<slug>.conf и
+ * подключаются `include` в два server-блока. Разбору нужен текст там, где его
+ * видит nginx, — поэтому строка include заменяется содержимым файла.
+ * Отсутствующий файл бросает исключение, как и `nginx -t`.
+ */
+function inlineUkLocations(source) {
+    return source.replace(
+        /^[ \t]*include\s+\/etc\/nginx\/custom\/(uk-locations\.[\w-]+\.conf)\s*;[^\n]*$/gm,
+        (_, file) => fs.readFileSync(path.join(NGINX_DIR, file), 'utf8')
+    );
+}
+
+/** Боевой edge-конфиг из nginx-config/ с подставленными /uk*-локациями. */
+function readEdgeConfig(name) {
+    return inlineUkLocations(fs.readFileSync(path.join(NGINX_DIR, name), 'utf8'));
+}
+
+module.exports = { NGINX_DIR, inlineUkLocations, readEdgeConfig, stripComments, tlsVhosts, topLevelLocations, addHeaderNames, includedSnippets, effectiveHeaders, summarizeVhost };
