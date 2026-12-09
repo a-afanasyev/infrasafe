@@ -23,7 +23,9 @@ const CONFS = {
 
 const stripComments = (raw) => raw.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 
-const load = (name) => stripComments(fs.readFileSync(path.join(root, 'nginx-config', name), 'utf8'));
+// [R-30] /uk*-локации подставлены из uk-locations.<slug>.conf — как их видит nginx.
+const { readEdgeConfig } = require('../helpers/nginxConfig');
+const load = (name) => stripComments(readEdgeConfig(name));
 
 // server-блоки объявлены с отступом в 4 пробела; делим по ним.
 const serverBlocks = (conf) => conf.split(/^\s{4}server\s*\{/m).slice(1);

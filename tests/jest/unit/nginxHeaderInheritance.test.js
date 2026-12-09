@@ -40,7 +40,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { tlsVhosts, summarizeVhost, addHeaderNames } = require('../helpers/nginxConfig');
+const { tlsVhosts, summarizeVhost, addHeaderNames, inlineUkLocations } = require('../helpers/nginxConfig');
 
 const ROOT = path.resolve(__dirname, '../../../');
 const CONFIGS = ['nginx-config/nginx.production.conf', 'nginx-config/nginx.profk.conf'];
@@ -97,7 +97,8 @@ const ALLOWED = Object.freeze({
 describe('[CO-11] ни один location не теряет заголовки безопасности молча', () => {
     for (const rel of CONFIGS) {
         describe(rel, () => {
-            const source = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+            // [R-30] /uk*-локации подставлены из uk-locations.<slug>.conf — как их видит nginx.
+            const source = inlineUkLocations(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
             const vhosts = tlsVhosts(source);
 
             test('каждый TLS-вхост несёт полный набор на уровне server', () => {

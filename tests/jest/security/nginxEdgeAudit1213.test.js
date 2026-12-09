@@ -15,10 +15,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { stripComments, tlsVhosts, topLevelLocations, summarizeVhost, addHeaderNames } = require('../helpers/nginxConfig');
+const { stripComments, tlsVhosts, topLevelLocations, summarizeVhost, addHeaderNames, readEdgeConfig } = require('../helpers/nginxConfig');
 
 const root = path.join(__dirname, '../../..');
-const read = (name) => fs.readFileSync(path.join(root, 'nginx-config', name), 'utf8');
+// [R-30] /uk*-локации подставлены из uk-locations.<slug>.conf — как их видит nginx.
+const read = readEdgeConfig;
 
 const CONFS = {
     'nginx.production.conf': { domain: 'infrasafe.uz', snippet: 'infrasafe' },

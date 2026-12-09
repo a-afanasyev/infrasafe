@@ -33,7 +33,8 @@ describe('[Q-32] мёртвый frontend-контейнер удалён', () =>
 
     test('ни один edge-конфиг не проксирует на frontend', () => {
         for (const f of ['nginx-config/nginx.production.conf', 'nginx-config/nginx.profk.conf']) {
-            expect(read(f)).not.toMatch(/proxy_pass\s+http:\/\/frontend\b|"frontend:\d+"/);
+            // [R-30] с подставленными uk-locations.<slug>.conf
+            expect(require('../helpers/nginxConfig').inlineUkLocations(read(f))).not.toMatch(/proxy_pass\s+http:\/\/frontend\b|"frontend:\d+"/);
         }
     });
 });

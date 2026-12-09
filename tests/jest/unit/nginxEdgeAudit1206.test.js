@@ -23,7 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { stripComments, tlsVhosts, topLevelLocations } = require('../helpers/nginxConfig');
+const { stripComments, tlsVhosts, topLevelLocations, inlineUkLocations } = require('../helpers/nginxConfig');
 
 const ROOT = path.resolve(__dirname, '../../../');
 const CONFIGS = {
@@ -31,7 +31,8 @@ const CONFIGS = {
     profk: 'nginx-config/nginx.profk.conf',
 };
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// [R-30] /uk*-локации подставлены из uk-locations.<slug>.conf — как их видит nginx.
+const read = (rel) => inlineUkLocations(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 const UK_COOKIE_PATH = /proxy_cookie_path\s+~\^\/\(\?!uk\/\)\s+\/uk\/;/;
 const UK_COOKIE_DOMAIN = /proxy_cookie_domain\s+~\.\*\s+\$host;/;
 const OUR_UPSTREAMS = new Set(['app']);

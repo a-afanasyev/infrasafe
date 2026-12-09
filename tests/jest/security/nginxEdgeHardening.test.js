@@ -14,11 +14,8 @@
  * Comment lines are stripped so explanatory prose can't satisfy a match.
  */
 
-const fs = require('fs');
-const path = require('path');
-
-const root = path.join(__dirname, '../../..');
-const confRaw = fs.readFileSync(path.join(root, 'nginx-config/nginx.production.conf'), 'utf8');
+// [R-30] /uk*-локации подставлены из uk-locations.infrasafe.conf — как их видит nginx.
+const confRaw = require('../helpers/nginxConfig').readEdgeConfig('nginx.production.conf');
 // Strip `#` comment lines — assert on real directives only.
 const conf = confRaw.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 

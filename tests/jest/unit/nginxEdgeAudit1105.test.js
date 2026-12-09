@@ -21,7 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { stripComments, tlsVhosts, topLevelLocations } = require('../helpers/nginxConfig');
+const { stripComments, tlsVhosts, topLevelLocations, inlineUkLocations } = require('../helpers/nginxConfig');
 
 const ROOT = path.resolve(__dirname, '../../../');
 const CONFIGS = {
@@ -29,7 +29,8 @@ const CONFIGS = {
     profk: 'nginx-config/nginx.profk.conf',
 };
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// [R-30] /uk*-локации подставлены из uk-locations.<slug>.conf — как их видит nginx.
+const read = (rel) => inlineUkLocations(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 
 describe.each(Object.entries(CONFIGS))('[аудит 05.11] %s', (slug, rel) => {
     const raw = read(rel);

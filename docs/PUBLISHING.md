@@ -37,7 +37,8 @@
 | неизвестный путь | 301 → `/` | fallback `location /` уходит в `/index.html` |
 | `/about.html`, `/documentation.html` | Страницы проекта | `frontend-html/` |
 | `/login.html`, `/admin.html` | Вход и админка | `frontend-html/` |
-| `/uk/…` | Панель УК (внешний сервис) | прокси, см. скилл `uk-integration` |
+| `/uk/…` | Панель УК (внешний сервис) | прокси, см. скилл `uk-integration`; локации — `nginx-config/uk-locations.infrasafe.conf` |
+| `https://uk.infrasafe.uz/uk/…` | Та же панель УК на своём origin (R-30); `/` и всё вне `/uk*` — 404 | тот же `uk-locations.infrasafe.conf`, server `uk.infrasafe.uz` |
 | `/api/…`, `/health` | Бэкенд | прокси в контейнер `app` |
 | `https://monitor.infrasafe.uz/` | Заглушка «Идёт разработка» (503, noindex) | хост-локальный `extra/extmon.conf`, см. ниже |
 
@@ -56,6 +57,7 @@
 | `/index.html`, `/map` | Карта (`/map` — через fallback) |
 | `/solutions/…` | 404 (проверено после выкатки `c81014f`) |
 | `/uk/…`, `/health`, `/login.html` | как на infrasafe.uz |
+| `https://uk.profk.uz/` | 302 → `/uk/home`; `/uk/…` — та же панель УК (R-30, `uk-locations.profk.conf`), всё прочее — 404; режим обслуживания гасит и его |
 
 Лендинг на profk **не раздаётся**. Каталог `frontend-html/` общий, поэтому в
 `nginx.profk.conf` стоит `location ^~ /solutions/ { return 404; }`. Пункта
