@@ -149,6 +149,18 @@ describe.each(Object.entries(CONFS))('%s', (file, { domain, snippet }) => {
             }
             expect(location('^~ /uk/api/resource/').body).toMatch(/limit_req\s+zone=uk_api_cred\b/);
         });
+
+        test('п. 4 — служебные ручки access-api и news-watch закрыты снаружи, дашбордные — нет', () => {
+            for (const p of ['/uk/api/v1/access/metrics', '/uk/api/v2/news-watch/inbox', '/uk/api/v2/news-watch/sources']) {
+                for (const uri of [p, `${p}/`]) {
+                    const loc = location(`= ${uri}`);
+                    expect([uri, loc && loc.body.trim()]).toEqual([uri, 'return 404;']);
+                }
+            }
+            for (const uri of ['/uk/api/v2/news-watch/config', '/uk/api/v2/news-watch/items']) {
+                expect([uri, location(`= ${uri}`)]).toEqual([uri, undefined]);
+            }
+        });
     });
 });
 
