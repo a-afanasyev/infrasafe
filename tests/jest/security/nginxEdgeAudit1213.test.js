@@ -124,6 +124,32 @@ describe.each(Object.entries(CONFS))('%s', (file, { domain, snippet }) => {
             expect(fallback.body).not.toMatch(/index\.html/);
         });
     });
+
+    describe('аудит УК №13 (16.12.2026) — хвосты периметра', () => {
+        test('п. 8 — HSTS без preload: домены в список не поданы', () => {
+            expect(conf).toMatch(/Strict-Transport-Security/);
+            expect(conf).not.toMatch(/Strict-Transport-Security\s+"[^"]*preload/);
+        });
+
+        test('п. 8 — dotfiles под /uk/ отвечают 404 (серверный regex под ^~ не срабатывает)', () => {
+            const uk = location('^~ /uk/');
+            expect(uk).toBeDefined();
+            expect(uk.body).toMatch(/location\s+~\s+\/\\\.\(\?!well-known\/\)\s*\{\s*return 404;\s*\}/);
+        });
+
+        test('п. 4 — вход resource-api в credential-зоне, проверка сессии `me` — нет', () => {
+            const res = mapRegexes(mapBody(httpLevel, '$uri', '$uk_cred_limit_key'));
+            const hit = (uri) => res.some((re) => re.test(uri));
+            // До rewrite и после: limit_req вычисляет ключ уже по /v1/auth/…
+            for (const uri of ['/uk/api/resource/v1/auth/login', '/v1/auth/login']) {
+                expect([uri, hit(uri)]).toEqual([uri, true]);
+            }
+            for (const uri of ['/uk/api/resource/v1/auth/me', '/v1/auth/me', '/uk/api/resource/v1/meters', '/v1/meters']) {
+                expect([uri, hit(uri)]).toEqual([uri, false]);
+            }
+            expect(location('^~ /uk/api/resource/').body).toMatch(/limit_req\s+zone=uk_api_cred\b/);
+        });
+    });
 });
 
 describe('A13-17 — assets.profk.uz не раздаёт резервные копии', () => {

@@ -39,6 +39,8 @@ MV_REFRESH_ENABLED=true                  # в тестах false; иначе н�
 MV_REFRESH_INTERVAL_SECONDS=60           # по умолчанию 60, зажат в [10, 3600]
 INTEGRATION_LOG_RETENTION_ENABLED=true   # [A12-10] суточная очистка integration_log; false — рубильник
 INTEGRATION_LOG_RETENTION_DAYS=90        # срок хранения журнала интеграции с УК, зажат в [30, 365]
+ANON_HIDDEN_BUILDING_IDS=                 # [аудит УК №13, п. 14] building_id через запятую — не показываются в анонимной
+                                          # выдаче /buildings-metrics (служебный объект синтетики УК). id у площадок свои.
 
 # Интеграция с УК — секреты только в ENV (Sprint 9 / FIX-007, разделение по O5):
 INFRASAFE_WEBHOOK_SECRET   # Проверка УК→InfraSafe (подписывает УК, проверяем мы).

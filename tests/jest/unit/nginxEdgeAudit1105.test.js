@@ -56,10 +56,17 @@ describe.each(Object.entries(CONFIGS))('[аудит 05.11] %s', (slug, rel) => {
         }
     });
 
-    test('[S-PERIM-8] наши /api/ и /health по-прежнему с $proxy_add_x_forwarded_for (trust proxy=1)', () => {
-        const apiBlock = src.match(/location\s+\/api\/\s*\{[\s\S]*?\n\s{8}\}/);
-        expect(apiBlock).not.toBeNull();
-        expect(apiBlock[0]).toMatch(/X-Forwarded-For\s+\$proxy_add_x_forwarded_for/);
+    // [аудит УК №13, п. 5] Раньше /api/ и /health дописывали клиентский XFF
+    // ($proxy_add_x_forwarded_for). Приложению это не вредило (trust proxy=1
+    // берёт правый элемент), но поддельная цепочка уходила в журналы. Edge —
+    // первый hop: передаём только реальный адрес, как в апстримы УК.
+    test('[S-PERIM-8] наши /api/ и /health тоже получают X-Forwarded-For = $remote_addr', () => {
+        for (const re of [/location\s+\/api\/\s*\{[\s\S]*?\n\s{8}\}/, /location\s+\/health\s*\{[\s\S]*?\n\s{8}\}/]) {
+            const block = src.match(re);
+            expect(block).not.toBeNull();
+            expect(block[0]).toMatch(/X-Forwarded-For\s+\$remote_addr;/);
+        }
+        expect(src).not.toMatch(/\$proxy_add_x_forwarded_for/);
     });
 
     test('[S-PERIM-4] $request_id в log_format и уходит в app заголовком X-Correlation-ID (/api/ и /health)', () => {
