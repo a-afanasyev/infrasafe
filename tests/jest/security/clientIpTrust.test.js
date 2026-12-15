@@ -88,14 +88,16 @@ describe('A13-18 — код не читает заголовки адреса в
 describe.each(['nginx.production.conf', 'nginx.profk.conf'])('A13-18 — %s: edge → приложение в один переход', (file) => {
     const conf = read(`nginx-config/${file}`).split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
 
-    test('/api/ и /health проксируются прямо на app:3000 и дописывают $remote_addr', () => {
+    test('/api/ и /health проксируются прямо на app:3000 и передают только $remote_addr', () => {
         for (const upstreamVar of ['app_upstream', 'health_upstream']) {
             expect(conf).toMatch(new RegExp(`set\\s+\\$${upstreamVar}\\s+"app:3000";`));
         }
-        // $proxy_add_x_forwarded_for = клиентское значение + ", $remote_addr":
-        // правым элементом всегда оказывается адрес, который видел сам nginx.
-        const appended = conf.match(/proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for;/g) || [];
-        expect(appended.length).toBe(2);
+        // [аудит УК №13, п. 5] Раньше здесь был $proxy_add_x_forwarded_for:
+        // правый элемент — адрес, который видел nginx, так что req.ip был верен,
+        // но поддельный левый уходил в журналы. Теперь заголовок — один $remote_addr.
+        expect(conf).not.toMatch(/\$proxy_add_x_forwarded_for/);
+        const own = conf.match(/proxy_set_header\s+X-Forwarded-For\s+\$remote_addr;/g) || [];
+        expect(own.length).toBeGreaterThanOrEqual(2);
     });
 
     test('ни один блок не пробрасывает клиентский X-Forwarded-For как есть', () => {

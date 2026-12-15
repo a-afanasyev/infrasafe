@@ -59,7 +59,59 @@ function sanitizePopupContent(html) {
         ALLOW_UNKNOWN_PROTOCOLS: false
     };
     
-    return DOMPurify.sanitize(String(html), popupConfig);
+    // [аудит УК №13, п. 10] `style` нужен шаблонам попапов (отступы, цвета
+    // темы), но целиком он даёт CSS-инъекцию: наложение для кликджекинга,
+    // подмену вида, утечку через url(). Хук пропускает только свойства из
+    // POPUP_STYLE_RULES и ставится на время одного вызова — общий инстанс
+    // DOMPurify остаётся нетронутым.
+    DOMPurify.addHook('uponSanitizeAttribute', restrictPopupStyle);
+    try {
+        return DOMPurify.sanitize(String(html), popupConfig);
+    } finally {
+        DOMPurify.removeHook('uponSanitizeAttribute', restrictPopupStyle);
+    }
+}
+
+// Без отрицательных значений и с потолком: margin: -999em или width: 999%
+// закрывали бы карту и без position.
+const POPUP_SIZE = /^(\d{1,3}px|\d{1,2}%|100%|0)$/;
+const POPUP_LENGTHS = /^(\d{1,2}(\.\d+)?(px|em)?\s*){1,4}$/;
+const COLOR_SRC = '(#[0-9a-f]{3,8}|[a-z]{3,20}|rgba?\\(\\s*[\\d.,\\s%]+\\))';
+const POPUP_COLOR = new RegExp(`^${COLOR_SRC}$`, 'i');
+
+/** Свойство → допустимое значение. Чего здесь нет, то вырезается. */
+const POPUP_STYLE_RULES = {
+    margin: POPUP_LENGTHS, 'margin-top': POPUP_LENGTHS, 'margin-bottom': POPUP_LENGTHS,
+    padding: POPUP_LENGTHS, 'padding-top': POPUP_LENGTHS, 'padding-bottom': POPUP_LENGTHS,
+    color: POPUP_COLOR, 'background-color': POPUP_COLOR,
+    'font-size': /^\d{1,2}(\.\d+)?(px|em|rem)$/,
+    'font-weight': /^(normal|bold|[1-9]00)$/,
+    'font-style': /^(normal|italic)$/,
+    'text-align': /^(left|right|center)$/,
+    width: POPUP_SIZE, 'min-width': POPUP_SIZE, 'max-width': POPUP_SIZE,
+    display: /^(none|block|inline|inline-block|table-row)$/,
+    'border-top': new RegExp(`^\\d{1,2}px (solid|dashed|dotted) ${COLOR_SRC}$`, 'i'),
+};
+
+/** Хук DOMPurify: оставляет в style только объявления из POPUP_STYLE_RULES. */
+function restrictPopupStyle(_node, data) {
+    if (data.attrName !== 'style') return;
+    const kept = String(data.attrValue)
+        .split(';')
+        .map((decl) => {
+            const idx = decl.indexOf(':');
+            if (idx === -1) return null;
+            const prop = decl.slice(0, idx).trim().toLowerCase();
+            const value = decl.slice(idx + 1).trim();
+            const rule = POPUP_STYLE_RULES[prop];
+            return rule && rule.test(value) ? `${prop}: ${value}` : null;
+        })
+        .filter(Boolean);
+    if (kept.length === 0) {
+        data.keepAttr = false;
+    } else {
+        data.attrValue = kept.join('; ');
+    }
 }
 
 /**

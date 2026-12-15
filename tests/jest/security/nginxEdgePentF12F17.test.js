@@ -108,7 +108,7 @@ describe.each(Object.entries(CONFS))('%s (%s)', (file, domain) => {
             const api = locationBlock(conf, 'location /api/ {');
             expect(api).not.toBeNull();
             // `if` — отдельный контекст со своим набором add_header: считаем без него.
-            const HSTS = /add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains; preload"\s+always;/g;
+            const HSTS = /add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains"\s+always;/g;
             const preflight = (api.match(/if \(\$request_method = 'OPTIONS'\) \{[^}]*\}/) || [''])[0];
             const own = api.replace(preflight, '');
             expect(own.match(HSTS)).toHaveLength(1);
@@ -120,7 +120,7 @@ describe.each(Object.entries(CONFS))('%s (%s)', (file, domain) => {
         test('/uk/ (SPA УК) ставит HSTS, но НЕ XFO — clickjacking там через frame-ancestors (F-08)', () => {
             const uk = locationBlock(conf, 'location ^~ /uk/ {');
             expect(uk).not.toBeNull();
-            expect(uk.match(/add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains; preload"\s+always;/g)).toHaveLength(1);
+            expect(uk.match(/add_header\s+Strict-Transport-Security\s+"max-age=31536000; includeSubDomains"\s+always;/g)).toHaveLength(1);
             expect(uk).not.toMatch(/add_header\s+X-Frame-Options/);
             expect(uk).toMatch(/frame-ancestors 'self' https:\/\/web\.telegram\.org/);
         });

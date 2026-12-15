@@ -138,6 +138,23 @@ const mapAnonymousRow = (row) => ({
 });
 
 /**
+ * [аудит УК №13, п. 14] Здания, скрытые из анонимной выдачи: служебный объект
+ * синтетики УК («QA Здание 1») приходит синхронизацией и нужен
+ * `src/cli/uk-synthetic.js`, но публичной карте он не нужен. id у площадок
+ * разные, поэтому список задаётся окружением, а не кодом. Читается на каждый
+ * запрос — сменить список можно без пересборки, перезапуском app.
+ */
+const isVisibleToAnonymous = () => {
+    const hidden = new Set(
+        String(process.env.ANON_HIDDEN_BUILDING_IDS || '')
+            .split(',')
+            .map((s) => Number(s.trim()))
+            .filter((n) => Number.isInteger(n) && n > 0)
+    );
+    return (row) => !hidden.has(Number(row.building_id));
+};
+
+/**
  * Parse a bbox string "lat_min,lng_min,lat_max,lng_max" into tuple.
  * Returns null if unset, throws Error on invalid format.
  */
@@ -210,7 +227,7 @@ const getBuildingsWithMetrics = async (isAuthenticated, options = {}) => {
 
     const buildings = isAuthenticated
         ? result.rows.map(mapAuthenticatedRow)
-        : result.rows.map(mapAnonymousRow);
+        : result.rows.filter(isVisibleToAnonymous()).map(mapAnonymousRow);
 
     logger.info(`Retrieved ${buildings.length} buildings with metrics for map (limit=${limit}, bbox=${bbox ? 'set' : 'none'})`);
 

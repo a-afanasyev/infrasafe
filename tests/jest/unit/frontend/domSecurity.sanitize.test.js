@@ -65,6 +65,55 @@ describe('[CO-4] sanitizePopupContent', () => {
     });
 });
 
+// [аудит УК №13, п. 10] style в попапах разрешён только списком безопасных
+// свойств: оформление наших шаблонов живёт, наложение для кликджекинга — нет.
+describe('[аудит УК №13] style в попапах', () => {
+    const styleOf = (html, selector = 'p, div') => {
+        const div = document.createElement('div');
+        div.innerHTML = DOMSecurity.sanitizePopupContent(html);
+        const el = div.querySelector(selector);
+        return el ? el.getAttribute('style') : null;
+    };
+
+    beforeEach(loadPurify);
+
+    test('оформление наших шаблонов сохраняется', () => {
+        expect(styleOf('<p style="margin: 5px 0; color: #2d3748;">x</p>'))
+            .toBe('margin: 5px 0; color: #2d3748');
+        expect(styleOf('<table><tr><td style="font-size: 11px; font-weight: 600; color: rgb(26, 84, 144);">x</td></tr></table>', 'td'))
+            .toBe('font-size: 11px; font-weight: 600; color: rgb(26, 84, 144)');
+        expect(styleOf('<div style="min-width: 280px;">x</div>')).toBe('min-width: 280px');
+        // попап ЛЭП (map-layers-control.js)
+        expect(styleOf('<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,0.1);">x</div>'))
+            .toBe('margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,0.1)');
+        expect(styleOf('<p style="margin: 0 0 10px 0; color: #1a202c;">x</p>')).toBe('margin: 0 0 10px 0; color: #1a202c');
+        expect(styleOf('<table><tr style="display: none;"><td>x</td></tr></table>', 'tr')).toBe('display: none');
+    });
+
+    test('позиционирование и наложение вырезаются, безопасные соседи остаются', () => {
+        expect(styleOf('<div style="position: fixed; top: 0; left: 0; z-index: 9999; width: 100%; color: red;">x</div>'))
+            .toBe('width: 100%; color: red');
+        expect(styleOf('<div style="transform: scale(50); opacity: 0;">x</div>')).toBeNull();
+    });
+
+    test('значения с url(), expression и экранированием отбрасываются', () => {
+        expect(styleOf('<div style="background: url(https://evil.example/x.png); color: red;">x</div>')).toBe('color: red');
+        expect(styleOf('<div style="color: expression(alert(1));">x</div>')).toBeNull();
+        expect(styleOf('<div style="color: \\72 ed;">x</div>')).toBeNull();
+    });
+
+    test('размеры ограничены: попап не растягивается на весь экран', () => {
+        expect(styleOf('<div style="width: 99999px; height: 50px; min-width: 250px;">x</div>')).toBe('min-width: 250px');
+        expect(styleOf('<div style="width: 999%; margin: -999em; color: red;">x</div>')).toBe('color: red');
+        expect(styleOf('<div style="width: 100%;">x</div>')).toBe('width: 100%');
+    });
+
+    test('хук снимается: обычный DOMPurify.sanitize после вызова style не трогает', () => {
+        DOMSecurity.sanitizePopupContent('<p style="position: fixed">x</p>');
+        expect(global.DOMPurify.sanitize('<p style="position: fixed">x</p>')).toMatch(/position: fixed/);
+    });
+});
+
 describe('[CO-4] setSecureText', () => {
     test('setSecureText кладёт строку, а не разметку', () => {
         const el = document.createElement('div');

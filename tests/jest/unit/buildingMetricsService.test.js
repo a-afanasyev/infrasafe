@@ -142,6 +142,39 @@ describe('buildingMetricsService', () => {
         });
     });
 
+    // [аудит УК №13, п. 14] Служебный объект синтетики УК («QA Здание 1»)
+    // приходит синхронизацией и нужен uk-synthetic, но анониму его показывать незачем.
+    describe('ANON_HIDDEN_BUILDING_IDS', () => {
+        const rows = [
+            { ...mockDbRow, building_id: 1 },
+            { ...mockDbRow, building_id: 14, building_name: 'QA Здание 1' },
+            { ...mockDbRow, building_id: 15 },
+        ];
+        afterEach(() => { delete process.env.ANON_HIDDEN_BUILDING_IDS; });
+
+        test('аноним не видит перечисленные здания, pagination.total считает видимые', async () => {
+            process.env.ANON_HIDDEN_BUILDING_IDS = ' 14 , 99 ';
+            db.query.mockResolvedValueOnce({ rows });
+            const result = await getBuildingsWithMetrics(false);
+            expect(result.data.map((b) => b.building_id)).toEqual([1, 15]);
+            expect(result.pagination.total).toBe(2);
+        });
+
+        test('авторизованный пользователь видит все здания', async () => {
+            process.env.ANON_HIDDEN_BUILDING_IDS = '14';
+            db.query.mockResolvedValueOnce({ rows });
+            const result = await getBuildingsWithMetrics(true);
+            expect(result.data.map((b) => b.building_id)).toEqual([1, 14, 15]);
+        });
+
+        test('переменная пуста или с мусором — ничего не скрывается', async () => {
+            process.env.ANON_HIDDEN_BUILDING_IDS = 'abc,,-3';
+            db.query.mockResolvedValueOnce({ rows });
+            const result = await getBuildingsWithMetrics(false);
+            expect(result.data).toHaveLength(3);
+        });
+    });
+
     describe('authenticated external_id', () => {
         test('authenticated response also includes external_id', async () => {
             db.query.mockResolvedValue({ rows: [mockDbRow] });
