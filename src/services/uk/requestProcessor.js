@@ -21,6 +21,7 @@
  */
 
 const IntegrationLog = require('../../models/IntegrationLog');
+const { claimInboundEvent, latestOtherEvent, isStaleEvent } = require('./inboundEvent');
 const AlertRequestMap = require('../../models/AlertRequestMap');
 const UkRequest = require('../../models/UkRequest');
 const logger = require('../../utils/logger');
@@ -30,6 +31,8 @@ const configProxy = require('./configProxy');
 
 const { UK_TERMINAL_STATUSES, ARM_TERMINAL_STATUSES } = require('./ukStatusConstants');
 const TERMINAL_STATUSES = UK_TERMINAL_STATUSES;
+// События, несущие статус заявки: порядок [U-18] сверяется между ними.
+const STATUS_EVENTS = ['request.status_changed', 'request.reconcile'];
 
 // [CodeQL js/log-injection] Strip CR/LF/TAB and cap length so attacker-shaped
 // values from the webhook payload (event_id, request_number, status) cannot
@@ -51,9 +54,10 @@ const loggableScalar = (value) => {
     return undefined;
 };
 
-const minimalLogPayload = ({ event_id, event, request }) => ({
+const minimalLogPayload = ({ event_id, event, timestamp, request }) => ({
     event_id: loggableScalar(event_id),
     event: loggableScalar(event),
+    timestamp: loggableScalar(timestamp),   // [U-18] порядок событий
     request: Object.fromEntries(
         LOGGED_REQUEST_FIELDS
             .map((field) => [field, loggableScalar(request?.[field])])
@@ -70,40 +74,26 @@ class UKRequestProcessor {
     async handleRequestWebhook(payload) {
         const { event_id, event, request: ukRequest } = payload;
 
-        // Insert pending log entry first — UNIQUE constraint on event_id
-        // prevents concurrent processing of the same event (TOCTOU race protection)
-        let logEntry;
-        try {
-            logEntry = await IntegrationLog.create({
-                event_id,
-                direction: 'from_uk',
-                entity_type: 'request',
-                entity_id: String(ukRequest.request_number || '').slice(0, 50),
-                action: event,
-                payload: minimalLogPayload(payload),
-                status: 'pending'
-            });
-        } catch (logError) {
-            // UNIQUE violation: either a concurrent delivery of this event, or
-            // [Variant A, 2026-07-22] a UK redelivery after our earlier
-            // processing failed (status='error' row — deterministic event_ids
-            // retry with the SAME id). Atomic reclaim disambiguates: exactly
-            // one caller flips error→pending and reprocesses.
-            if (logError.code === '23505') {
-                logEntry = await IntegrationLog.reclaimErrorByEventId(event_id);
-                if (!logEntry) {
-                    logger.info(`handleRequestWebhook: concurrent duplicate event_id ${safeLogValue(event_id)}, skipping`);
-                    return;
-                }
-                logger.info(`handleRequestWebhook: reclaimed error row for event_id ${safeLogValue(event_id)}, reprocessing`);
-            } else {
-                throw logError;
-            }
+        const logEntry = await claimInboundEvent({
+            event_id,
+            direction: 'from_uk',
+            entity_type: 'request',
+            entity_id: String(ukRequest.request_number || '').slice(0, 50),
+            action: event,
+            payload: minimalLogPayload(payload)
+        });
+        if (!logEntry) {
+            logger.info(`handleRequestWebhook: event_id ${safeLogValue(event_id)} already processed, skipping`);
+            return;
         }
 
         try {
             // Invalidate request counts cache on any request event
             configProxy.invalidateRequestCache();
+
+            // [U-18] Статус, пришедший раньше request.created: тогда номер заявки
+            // ещё не был привязан и статус применить было не к чему.
+            let earlyStatus = null;
 
             // For request.created — match by `source_event_id` (which is our
             // AlertRequestMap.idempotency_key, also the uk_outbox.event_id we
@@ -127,6 +117,10 @@ class UKRequestProcessor {
                     const mapping = await AlertRequestMap.findByIdempotencyKey(sourceEventId);
                     if (mapping) {
                         await AlertRequestMap.markSent(mapping.id, ukRequest.request_number);
+                        if (!ARM_TERMINAL_STATUSES.includes(mapping.status)) {
+                            const latest = await latestOtherEvent(logEntry, STATUS_EVENTS);
+                            earlyStatus = latest?.payload.request?.new_status ?? latest?.payload.request?.status ?? null;
+                        }
                         logger.info(
                             `handleRequestWebhook: request.created matched mapping ${mapping.id} ` +
                             `via source_event_id, uk_request_number=${safeLogValue(ukRequest.request_number)}`
@@ -159,13 +153,19 @@ class UKRequestProcessor {
             // also carries `old_status`). Prefer `new_status` when both
             // present. Empty/missing both → skip the status-changed branch
             // (validator at webhookRoutes.js:140 already 400s on this).
-            const ukStatus = ukRequest.new_status ?? ukRequest.status;
+            const isStatusEvent = STATUS_EVENTS.includes(event);
+            const ukStatus = isStatusEvent ? (ukRequest.new_status ?? ukRequest.status) : earlyStatus;
 
             // [request.reconcile — UK contract 2026-07-23] Reconcile shares the
             // status_changed flow: an existing ARM row is updated in place
             // (criterion c — a terminal status heals a missed auto-resolve),
             // while a number with no ARM row diverges per event below.
-            if ((event === 'request.status_changed' || event === 'request.reconcile') && ukStatus) {
+            if (isStatusEvent && await isStaleEvent(logEntry, payload, STATUS_EVENTS)) {
+                logger.warn(
+                    `handleRequestWebhook: ${safeLogValue(event)} заявки ${safeLogValue(ukRequest.request_number)} ` +
+                    `запоздало, пропущено (event_id ${safeLogValue(event_id)})`
+                );
+            } else if (ukStatus) {
                 // Find mapping by request number
                 const mapping = await AlertRequestMap.findByRequestNumber(ukRequest.request_number);
                 // [Sprint 9.2.1 / FIX-007] No mapping is an expected case

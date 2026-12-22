@@ -35,28 +35,6 @@ const getBuildingPower = async (req, res, next) => {
     }
 };
 
-const getLinesPower = async (req, res, next) => {
-    try {
-        return res.status(200).json({
-            success: true,
-            data: [],
-            count: 0
-        });
-    } catch (error) {
-        logger.error(`Error in getLinesPower: ${error.message}`);
-        next(error);
-    }
-};
-
-const getLinePower = async (req, res, next) => {
-    try {
-        return sendError(res, 404, 'Line power data not found');
-    } catch (error) {
-        logger.error(`Error in getLinePower: ${error.message}`);
-        next(error);
-    }
-};
-
 const getTransformersPower = async (req, res, next) => {
     try {
         const transformers = await powerAnalyticsService.getTransformersPower();
@@ -90,24 +68,9 @@ const getTransformerPower = async (req, res, next) => {
     }
 };
 
-const refreshPowerViews = async (req, res, next) => {
-    try {
-        return res.status(200).json({
-            success: true,
-            message: 'Power calculation is performed in real-time, no refresh needed'
-        });
-    } catch (error) {
-        logger.error(`Error in refreshPowerViews: ${error.message}`);
-        next(error);
-    }
-};
-
 module.exports = {
     getBuildingsPower,
     getBuildingPower,
-    getLinesPower,
-    getLinePower,
     getTransformersPower,
-    getTransformerPower,
-    refreshPowerViews
+    getTransformerPower
 };

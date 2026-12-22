@@ -42,7 +42,7 @@ jest.mock('../../../src/services/uk/alertForwarder', () => ({
 }));
 
 jest.mock('../../../src/models/AlertRule', () => ({
-    findByTypeAndSeverity: jest.fn()
+    findPolicyByTypeAndSeverity: jest.fn()
 }));
 
 const db = require('../../../src/config/database');
@@ -90,7 +90,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('skips alert when fewer than 2 anomalous samples since last healthy', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(baseRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(baseRule);
             db.query.mockResolvedValueOnce(faultRow(0, 1));
 
             const result = await alertService.createAlert(baseAlert);
@@ -104,7 +104,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('skips alert when continuous fault has not lasted long enough', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(baseRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(baseRule);
             db.query.mockResolvedValueOnce(faultRow(5000, 5));
 
             const result = await alertService.createAlert(baseAlert);
@@ -116,7 +116,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('proceeds to INSERT when continuous fault held ≥ min_persistence_seconds', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(baseRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(baseRule);
             db.query
                 .mockResolvedValueOnce(faultRow(20000, 5)) // gate
                 .mockResolvedValueOnce({ rows: [{ alert_id: 42, created_at: new Date().toISOString() }] }); // INSERT
@@ -132,7 +132,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         // [R-04] Обычный путь течи терпит одиночный здоровый сэмпл (разрыв —
         // два здоровых подряд, «2 из последних 3»); поведение — в alertCore.db.
         test('gate is flap-tolerant fault shaped, window starts at NOW() − max(2×min, 600s)', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(baseRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(baseRule);
             db.query.mockResolvedValueOnce(faultRow(0, 0));
             const before = Date.now();
 
@@ -250,7 +250,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('WARNING gate denies when fewer than 2 out-of-range samples since last healthy', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(warnRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(warnRule);
             db.query.mockResolvedValueOnce(faultRow(0, 1));
 
             const result = await alertService.createAlert(baseAlert);
@@ -263,7 +263,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('WARNING gate proceeds when continuous fault held ≥ min_persistence_seconds', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(warnRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(warnRule);
             db.query
                 .mockResolvedValueOnce(faultRow(70_000, 5))
                 .mockResolvedValueOnce({ rows: [{ alert_id: 401, created_at: new Date().toISOString() }] });
@@ -279,7 +279,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
             // Regression for the bug found during dev smoke 2026-05-27: the
             // WARNING predicate references only $1..$4, so 6 params make
             // Postgres fail "bind message supplies 6 parameters".
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(warnRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(warnRule);
             db.query.mockResolvedValueOnce(faultRow(0, 0));
 
             await alertService.createAlert(baseAlert);
@@ -288,7 +288,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('CRITICAL gate passes exactly 6 SQL params and uses the 2+ phases / deep band predicate', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(critRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(critRule);
             db.query
                 .mockResolvedValueOnce(faultRow(15_000, 3))
                 .mockResolvedValueOnce({ rows: [{ alert_id: 402, created_at: new Date().toISOString() }] });
@@ -303,7 +303,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('denies when continuous fault held too short', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(warnRule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(warnRule);
             db.query.mockResolvedValueOnce(faultRow(20_000, 2));
 
             const result = await alertService.createAlert(baseAlert);
@@ -340,7 +340,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('denies when fewer than 2 sub-threshold samples since last healthy', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             db.query.mockResolvedValueOnce(faultRow(0, 1));
 
             const result = await alertService.createAlert(baseAlert);
@@ -352,7 +352,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('proceeds when continuous fault held ≥ min_persistence_seconds', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             db.query
                 .mockResolvedValueOnce(faultRow(15_000, 4))
                 .mockResolvedValueOnce({ rows: [{ alert_id: 500, created_at: new Date().toISOString() }] });
@@ -381,7 +381,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         const heldRow = (load) => ({ rows: [{ name: 'T', capacity_kva: 500, buildings_count: '3', sample_count: '3', load_percent: String(load) }] });
 
         test('held load below threshold → denied, no INSERT', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             db.query.mockResolvedValueOnce(heldRow(60));
 
             const result = await alertService.createAlert(alert);
@@ -392,14 +392,14 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('no controller with a held pair → denied', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             db.query.mockResolvedValueOnce({ rows: [{ sample_count: '0' }] });
 
             expect(await alertService.createAlert(alert)).toBeNull();
         });
 
         test('held load at threshold → INSERT', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             db.query
                 .mockResolvedValueOnce(heldRow(85))
                 .mockResolvedValueOnce({ rows: [{ alert_id: 98, created_at: new Date().toISOString() }] });
@@ -411,7 +411,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('no threshold_used → proceeds to INSERT without querying metrics (fail-open)', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue({
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue({
                 id: 1,
                 alert_type: 'TRANSFORMER_OVERLOAD',
                 severity: 'WARNING',
@@ -442,7 +442,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
 
     describe('affected-buildings gate', () => {
         test('skips when fewer buildings affected than min_affected_buildings', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue({
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue({
                 id: 1,
                 alert_type: 'TRANSFORMER_OVERLOAD',
                 severity: 'WARNING',
@@ -469,7 +469,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('proceeds when buildings ≥ min', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue({
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue({
                 id: 1,
                 alert_type: 'TRANSFORMER_OVERLOAD',
                 severity: 'WARNING',
@@ -496,7 +496,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         });
 
         test('default min=1 is no-op (existing single-building alerts unaffected)', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue({
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue({
                 id: 1,
                 alert_type: 'TRANSFORMER_OVERLOAD',
                 severity: 'WARNING',
@@ -529,7 +529,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
         const leak = { type: 'LEAK_DETECTED', severity: 'CRITICAL', infrastructure_type: 'controller', infrastructure_id: 3, message: 'leak', data: {} };
 
         test('ordinary path returns null and does not INSERT', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
             alertService._isTupleMutedOrVerifying.mockResolvedValue(true);
 
             const result = await alertService.createAlert(leak);
@@ -558,7 +558,7 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
 
     describe('no matching AlertRule', () => {
         test('proceeds to INSERT (no rule → no gate)', async () => {
-            AlertRule.findByTypeAndSeverity.mockResolvedValue(null);
+            AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(null);
             db.query.mockResolvedValueOnce({ rows: [{ alert_id: 60, created_at: new Date().toISOString() }] });
 
             const result = await alertService.createAlert({
@@ -594,8 +594,8 @@ describe('AlertService — Sprint 10 persistence + buildings gates', () => {
             }, { bypassGates: true });
 
             expect(result).not.toBeNull();
-            // AlertRule.findByTypeAndSeverity NOT called
-            expect(AlertRule.findByTypeAndSeverity).not.toHaveBeenCalled();
+            // AlertRule.findPolicyByTypeAndSeverity NOT called
+            expect(AlertRule.findPolicyByTypeAndSeverity).not.toHaveBeenCalled();
             // only the INSERT query
             expect(db.query).toHaveBeenCalledTimes(1);
         });

@@ -54,59 +54,6 @@ describe('AccountLockout model', () => {
         });
     });
 
-    describe('recordFailedAttempt', () => {
-        test('upserts with (login, maxAttempts, lockoutMs) and returns attempt/lock state', async () => {
-            db.query.mockResolvedValueOnce({
-                rows: [{ failed_attempts: 5, locked_until: new Date('2026-01-01T01:00:00Z') }]
-            });
-
-            const result = await AccountLockout.recordFailedAttempt('alice', 5, 900000);
-
-            expect(result).toEqual({
-                failed_attempts: 5,
-                locked_until: expect.any(Date)
-            });
-            const [sql, params] = db.query.mock.calls[0];
-            expect(sql).toMatch(/INSERT INTO account_lockout/i);
-            expect(sql).toMatch(/ON CONFLICT \(login\) DO UPDATE/i);
-            // The lock is only set once the incremented counter reaches the max.
-            // [N-03] …where an EXPIRED lock restarts the count at 1 inside the
-            // same statement. Behaviour is pinned against real Postgres in
-            // tests/jest/db/accountLockout.db.test.js — this only guards shape.
-            expect(sql).toMatch(/ELSE account_lockout\.failed_attempts \+ 1 END\) >= \$2/i);
-            expect(sql).toMatch(/WHEN account_lockout\.locked_until <= NOW\(\) THEN 1/i);
-            // H-1: the lockout write and the users.account_locked_until mirror
-            // are a single atomic CTE statement — never two sequential queries.
-            expect(sql).toMatch(/WITH lock_state AS/i);
-            expect(sql).toMatch(/UPDATE users/i);
-            expect(sql).toMatch(/SET account_locked_until = lock_state\.locked_until/i);
-            // lockoutMs is bound as a string for the interval cast (not a number);
-            // userId defaults to null when the caller doesn't resolve a user.
-            expect(params).toEqual(['alice', 5, '900000', null]);
-            expect(typeof params[2]).toBe('string');
-        });
-
-        test('binds the interval milliseconds as a string even for a large value', async () => {
-            db.query.mockResolvedValueOnce({ rows: [{ failed_attempts: 1, locked_until: null }] });
-
-            await AccountLockout.recordFailedAttempt('bob', 3, 86400000);
-
-            const [, params] = db.query.mock.calls[0];
-            expect(params[2]).toBe('86400000');
-        });
-
-        test('passes userId through as the 4th param so the CTE can mirror the lock onto users', async () => {
-            db.query.mockResolvedValueOnce({
-                rows: [{ failed_attempts: 5, locked_until: new Date('2026-01-01T01:00:00Z') }]
-            });
-
-            await AccountLockout.recordFailedAttempt('alice', 5, 900000, 42);
-
-            const [, params] = db.query.mock.calls[0];
-            expect(params).toEqual(['alice', 5, '900000', 42]);
-        });
-    });
-
     describe('clearAttempts', () => {
         test('deletes the lockout row for the login and nothing else', async () => {
             db.query.mockResolvedValueOnce({ rowCount: 1 });

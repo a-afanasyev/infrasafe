@@ -9,7 +9,9 @@
 jest.mock('../../../src/models/IntegrationLog', () => ({
     create: jest.fn(),
     updateStatus: jest.fn(),
-    reclaimErrorByEventId: jest.fn(),
+    reclaimByEventId: jest.fn(),
+    findRecentFromUK: jest.fn(async () => []),
+    hasOtherPendingFromUK: jest.fn(async () => false),
 }));
 jest.mock('../../../src/models/AlertRequestMap', () => ({
     findByRequestNumber: jest.fn(),

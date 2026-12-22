@@ -73,13 +73,13 @@ describe('MetricController', () => {
         });
 
         test('passes parsed query params to service', async () => {
-            req.query = { page: '3', limit: '25', sort: 'value', order: 'asc' };
+            req.query = { page: '3', limit: '25', sort: 'controller_id', order: 'asc' };
             metricService.getAllMetrics.mockResolvedValue(mockPaginated);
 
             await getAllMetrics(req, res, next);
 
             // [SEC-33] order normalized to uppercase by boundary validateSortOrder
-            expect(metricService.getAllMetrics).toHaveBeenCalledWith(3, 25, 'value', 'ASC');
+            expect(metricService.getAllMetrics).toHaveBeenCalledWith(3, 25, 'controller_id', 'ASC');
         });
 
         test('uses defaults for missing query params', async () => {

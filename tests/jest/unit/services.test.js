@@ -38,7 +38,6 @@ jest.mock('../../../src/services/cacheService', () => ({
 // Мокаем persistent account lockout (Phase 12B.3 / SEC-NEW-004)
 jest.mock('../../../src/models/AccountLockout', () => ({
   get: jest.fn().mockResolvedValue(null),
-  recordFailedAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
   reserveAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
   releaseAttempt: jest.fn().mockResolvedValue(undefined),
   clearAttempts: jest.fn().mockResolvedValue(undefined),

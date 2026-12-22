@@ -143,10 +143,10 @@ describe('AlertRule.update — Sprint 10 PR-5', () => {
         test('single field update writes UPDATE + audit row', async () => {
             const updated = { ...baseRule, min_persistence_seconds: 30 };
             db.query
-                .mockResolvedValueOnce({ rows: [baseRule] })   // findById SELECT
-                .mockResolvedValueOnce({ rows: [updated] });    // UPDATE
+                .mockResolvedValueOnce({ rows: [baseRule] });  // findById SELECT
             mockClient.query
                 .mockResolvedValueOnce({}) // BEGIN
+                .mockResolvedValueOnce({ rows: [updated] }) // UPDATE
                 .mockResolvedValueOnce({ rows: [{ id: 1, field_name: 'min_persistence_seconds' }] }) // INSERT
                 .mockResolvedValueOnce({}); // COMMIT
 
@@ -155,9 +155,9 @@ describe('AlertRule.update — Sprint 10 PR-5', () => {
             expect(result.rule.min_persistence_seconds).toBe(30);
             expect(result.changes).toHaveLength(1);
             // UPDATE SQL has the dynamic SET clause for just one field
-            const updateSql = db.query.mock.calls[1][0];
+            const updateSql = mockClient.query.mock.calls[1][0];
             expect(updateSql).toContain('SET min_persistence_seconds = $2');
-            expect(db.query.mock.calls[1][1]).toEqual([4, 30]);
+            expect(mockClient.query.mock.calls[1][1]).toEqual([4, 30]);
         });
 
         test('multi-field update writes one audit row per changed field', async () => {
@@ -167,10 +167,10 @@ describe('AlertRule.update — Sprint 10 PR-5', () => {
                 max_reopens_per_24h: 5
             };
             db.query
-                .mockResolvedValueOnce({ rows: [baseRule] })
-                .mockResolvedValueOnce({ rows: [updated] });
+                .mockResolvedValueOnce({ rows: [baseRule] });
             mockClient.query
                 .mockResolvedValueOnce({}) // BEGIN
+                .mockResolvedValueOnce({ rows: [updated] }) // UPDATE
                 .mockResolvedValueOnce({ rows: [{ field_name: 'min_persistence_seconds' }] })
                 .mockResolvedValueOnce({ rows: [{ field_name: 'max_reopens_per_24h' }] })
                 .mockResolvedValueOnce({}); // COMMIT
@@ -266,36 +266,36 @@ describe('AlertRule.update — Sprint 10 PR-5', () => {
         };
 
         test('принимает валидную пару и пишет её одним UPDATE', async () => {
-            db.query
-                .mockResolvedValueOnce({ rows: [yearRound] })                                  // findById
-                .mockResolvedValueOnce({ rows: [{ ...heating }] });                            // UPDATE
-            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+            db.query.mockResolvedValueOnce({ rows: [yearRound] });   // findById
+            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] })
+                .mockResolvedValueOnce({})   // BEGIN
+                .mockResolvedValueOnce({ rows: [{ ...heating }] });
 
             const { rule } = await AlertRule.update(4, { season_from: '10-15', season_to: '04-15' });
 
             expect(rule.season_from).toBe('10-15');
-            const sql = db.query.mock.calls[1][0];
+            const sql = mockClient.query.mock.calls[1][0];
             expect(sql).toContain('season_from = $2');
             expect(sql).toContain('season_to = $3');
         });
 
         test('снимает окно, если оба поля null', async () => {
-            db.query
-                .mockResolvedValueOnce({ rows: [heating] })
+            db.query.mockResolvedValueOnce({ rows: [heating] });   // findById
+            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] })
+                .mockResolvedValueOnce({})   // BEGIN
                 .mockResolvedValueOnce({ rows: [{ ...yearRound }] });
-            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
 
             const { rule } = await AlertRule.update(4, { season_from: null, season_to: null });
 
             expect(rule.season_from).toBeNull();
-            expect(db.query.mock.calls[1][1]).toEqual([4, null, null]);
+            expect(mockClient.query.mock.calls[1][1]).toEqual([4, null, null]);
         });
 
         test('частичный PATCH законен, если второе поле уже стоит в строке', async () => {
-            db.query
-                .mockResolvedValueOnce({ rows: [heating] })                                    // season_from уже '10-15'
+            db.query.mockResolvedValueOnce({ rows: [heating] });   // findById
+            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] })
+                .mockResolvedValueOnce({})   // BEGIN
                 .mockResolvedValueOnce({ rows: [{ ...heating, season_to: '04-30' }] });
-            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
 
             const { rule } = await AlertRule.update(4, { season_to: '04-30' });
 
@@ -319,10 +319,10 @@ describe('AlertRule.update — Sprint 10 PR-5', () => {
         );
 
         test('02-29 допустима (високосный год; длину месяца без года не проверить)', async () => {
-            db.query
-                .mockResolvedValueOnce({ rows: [yearRound] })
+            db.query.mockResolvedValueOnce({ rows: [yearRound] });   // findById
+            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] })
+                .mockResolvedValueOnce({})   // BEGIN
                 .mockResolvedValueOnce({ rows: [{ ...yearRound, season_from: '02-01', season_to: '02-29' }] });
-            mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
 
             const { rule } = await AlertRule.update(4, { season_from: '02-01', season_to: '02-29' });
 

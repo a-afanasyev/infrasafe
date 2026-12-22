@@ -252,13 +252,15 @@ class UKWebhookVerifier {
      * status='error' is NOT a duplicate: UK's deterministic event_ids mean a
      * retry after our 5xx carries the SAME id, and treating the failed row as
      * "already processed" would drop the event permanently. The handlers'
-     * insert-first path pairs with IntegrationLog.reclaimErrorByEventId so
+     * insert-first path pairs with IntegrationLog.reclaimByEventId so
      * the retry re-claims the error row race-safely.
      */
     async isDuplicateEvent(eventId) {
         const entry = await IntegrationLog.findByEventId(eventId);
         if (entry === null) return false;
-        return entry.status !== 'error';
+        // [U-03] pending — тоже не дубль: идёт обработка или процесс упал.
+        // Решает claimInboundEvent (захват, 503 или пропуск).
+        return entry.status !== 'error' && entry.status !== 'pending';
     }
 }
 

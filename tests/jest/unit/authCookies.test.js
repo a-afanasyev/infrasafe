@@ -285,6 +285,8 @@ jest.mock('../../../src/services/authService', () => ({
     changePassword: jest.fn(),
     blacklistToken: jest.fn(),
     // [N-03] verify2FA ведёт счётчик промахов второго фактора.
+    release2FAAttempt: jest.fn().mockResolvedValue(undefined),
+    reserve2FAAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
     recordFailed2FA: jest.fn().mockResolvedValue(undefined),
     clearFailed2FA: jest.fn().mockResolvedValue(undefined)
 }));

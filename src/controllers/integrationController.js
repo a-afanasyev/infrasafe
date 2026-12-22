@@ -174,37 +174,6 @@ const handlers = {
     },
 
     /**
-     * POST /logs/retry/:id
-     * Marks a failed/error log entry as 'pending' for retry.
-     * Phase 1: marks for retry only; actual re-execution handled in Phase 2+.
-     */
-    async retryLog(req, res, next) {
-        try {
-            const id = parseInt(req.params.id, 10);
-            if (isNaN(id) || id < 1) {
-                return sendError(res, 400, 'Invalid log entry ID');
-            }
-            const log = await IntegrationLog.findById(id);
-            if (!log) {
-                return sendError(res, 404, 'Log entry not found');
-            }
-            if (log.status !== 'error' && log.status !== 'failed') {
-                return sendError(res, 400, `Cannot retry log entry with status '${log.status}'. Only 'error' or 'failed' entries can be retried.`);
-            }
-            // [AR-11] Было два автокоммита подряд: сперва статус, потом счётчик.
-            // Между ними строка уже 'pending', а счётчик ещё старый — окно, в
-            // которое параллельный обработчик мог взять запись повторно.
-            await IntegrationLog.markForRetry(id);
-            return res.json({ success: true, message: 'Marked for retry' });
-        } catch (error) {
-            logger.error(`integrationController.retryLog error: ${error.message}`);
-            // [AR-12] Проброс вместо собственной 500: канонический ответ
-            // формирует errorHandler, и он же прячет внутренние детали.
-            return next(error);
-        }
-    },
-
-    /**
      * GET /rules
      * Returns all alert rules.
      */

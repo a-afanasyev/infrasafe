@@ -196,7 +196,7 @@ describe('webhookRoutes', () => {
             const body = {
                 event_id: '550e8400-e29b-41d4-a716-446655440000',
                 event: 'building.created',
-                building: { id: 15, name: 'Дом 42' }
+                building: { id: 15, name: 'Дом 42', address: 'ул. Навои, 42', town: 'Ташкент' }
             };
 
             const res = await request(app)
@@ -208,6 +208,27 @@ describe('webhookRoutes', () => {
             expect(res.body.success).toBe(false);
         });
 
+        it('[U-03] событие ещё обрабатывается → 503 и Retry-After', async () => {
+            ukIntegrationService.isEnabled.mockResolvedValue(true);
+            ukIntegrationService.verifyWebhookSignature.mockResolvedValue(true);
+            ukIntegrationService.isDuplicateEvent.mockResolvedValue(false);
+            ukIntegrationService.handleBuildingWebhook.mockRejectedValue(
+                Object.assign(new Error('busy'), { code: 'EVENT_IN_PROGRESS' })
+            );
+
+            const res = await request(app)
+                .post('/building')
+                .set('x-webhook-signature', 't=1234567890,v1=abc123')
+                .send({
+                    event_id: '550e8400-e29b-41d4-a716-446655440000',
+                    event: 'building.created',
+                    building: { id: 15, name: 'Дом 42', address: 'ул. Навои, 42', town: 'Ташкент' }
+                });
+
+            expect(res.status).toBe(503);
+            expect(res.headers['retry-after']).toBe('60');
+        });
+
         it('returns 200 for duplicate event_id', async () => {
             ukIntegrationService.isEnabled.mockResolvedValue(true);
             ukIntegrationService.verifyWebhookSignature.mockResolvedValue(true);
@@ -216,7 +237,7 @@ describe('webhookRoutes', () => {
             const body = {
                 event_id: '550e8400-e29b-41d4-a716-446655440000',
                 event: 'building.created',
-                building: { id: 15 }
+                building: { id: 15, name: 'Дом 42', address: 'ул. Навои, 42', town: 'Ташкент' }
             };
 
             const res = await request(app)

@@ -20,12 +20,6 @@ const SRC = path.join(__dirname, '../../../src');
 /**
  * Разрешённые исключения — с причиной, а не «так исторически».
  *
- * `models/AccountLockout.js`: два UPDATE по `users` входят в один CTE-запрос
- * вместе с изменением `account_lockout`. Вынести их в модель значит разбить
- * атомарный запрос на два и получить окно, в котором счётчик неудачных
- * попыток и зеркальная колонка `users.account_locked_until` расходятся.
- * Атомарность здесь важнее единообразия слоёв.
- *
  * `cli/create-admin.js`: все запросы идут в ОДНОЙ транзакции на собственном
  * соединении под advisory-локом — так устроена защита от гонки при
  * bootstrap-создании первого администратора. Методы модели работают через пул
@@ -35,7 +29,6 @@ const SRC = path.join(__dirname, '../../../src');
  */
 const ALLOWED = new Set([
     path.join(SRC, 'models', 'User.js'),
-    path.join(SRC, 'models', 'AccountLockout.js'),
     path.join(SRC, 'cli', 'create-admin.js'),
 ]);
 

@@ -103,7 +103,7 @@ describe('Sprint 9 / FIX-007 — end-to-end outbound flow', () => {
             if (/SELECT \* FROM alert_request_map WHERE idempotency_key/.test(sql)) {
                 return Promise.resolve({ rows: [{ id: 99, status: 'pending', infrasafe_alert_id: 7 }] });
             }
-            if (/UPDATE alert_request_map SET status = \$1, uk_request_number/.test(sql)) {
+            if (/UPDATE alert_request_map[\s\S]*uk_request_number/.test(sql)) {
                 return Promise.resolve({ rows: [{ id: 99, status: 'sent' }] });
             }
             return Promise.resolve({ rows: [] });
@@ -133,7 +133,7 @@ describe('Sprint 9 / FIX-007 — end-to-end outbound flow', () => {
         // outbox + ARM transitions invoked
         const sqls = db.query.mock.calls.map(c => c[0]);
         expect(sqls.some(s => /UPDATE uk_outbox/.test(s) && /SET status = 'sent'/.test(s))).toBe(true);
-        expect(sqls.some(s => /UPDATE alert_request_map.*uk_request_number/.test(s))).toBe(true);
+        expect(sqls.some(s => /UPDATE alert_request_map[\s\S]*uk_request_number/.test(s))).toBe(true);
         // [B-022] advisory unlock now happens on the checked-out client.
         const clientSqls = db.__mockClient.query.mock.calls.map(c => c[0]);
         expect(clientSqls.some(s => /pg_advisory_unlock/.test(s))).toBe(true);

@@ -34,6 +34,7 @@ const path = require('path');
 
 const db = require('../../../src/config/database');
 const AccountLockout = require('../../../src/models/AccountLockout');
+const User = require('../../../src/models/User');
 
 // Защита от запуска по живой базе: тест создаёт и чистит таблицы, и попадание
 // в dev/prod-базу стоило бы данных. Требуем, чтобы имя БД само себя объявляло
@@ -51,8 +52,7 @@ const LOCKOUT_DDL = fs.readFileSync(
     'utf8'
 );
 
-// Минимальный стенд для `users`: CTE в recordFailedAttempt трогает ровно два
-// столбца, и воспроизводить здесь всю боевую таблицу незачем. Если запрос
+// Минимальный стенд для `users`: User.lockUntil трогает один столбец, и воспроизводить здесь всю боевую таблицу незачем. Если запрос
 // когда-нибудь начнёт трогать третий — тест упадёт на неизвестном столбце,
 // что и есть нужный сигнал.
 const USERS_DDL = `
@@ -98,9 +98,9 @@ async function userLockedUntil() {
     return rows[0].account_locked_until;
 }
 
-describe('[R2-24] recordFailedAttempt — счётчик', () => {
+describe('[R2-24] reserveAttempt — счётчик', () => {
     test('первая неудача создаёт строку со счётчиком 1 и без блокировки', async () => {
-        const result = await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+        const result = await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
 
         expect(result.failed_attempts).toBe(1);
         expect(result.locked_until).toBeNull();
@@ -109,7 +109,7 @@ describe('[R2-24] recordFailedAttempt — счётчик', () => {
     test('повторные неудачи накапливаются, а не перезаписывают', async () => {
         const seen = [];
         for (let i = 0; i < 3; i += 1) {
-            const r = await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            const r = await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
             seen.push(r.failed_attempts);
         }
 
@@ -120,28 +120,28 @@ describe('[R2-24] recordFailedAttempt — счётчик', () => {
 
     test('блокировка защёлкивается ровно на попытке номер maxAttempts', async () => {
         for (let i = 1; i < MAX_ATTEMPTS; i += 1) {
-            const r = await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            const r = await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
             expect(r.locked_until).toBeNull();
         }
 
-        const last = await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+        const last = await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
         expect(last.failed_attempts).toBe(MAX_ATTEMPTS);
         expect(last.locked_until).not.toBeNull();
     });
 
     test('счётчики разных login независимы', async () => {
-        await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
-        await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
-        const other = await AccountLockout.recordFailedAttempt('someone-else', MAX_ATTEMPTS, LOCKOUT_MS, null);
+        await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
+        await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
+        const other = await AccountLockout.reserveAttempt('someone-else', MAX_ATTEMPTS, LOCKOUT_MS);
 
         expect(other.failed_attempts).toBe(1);
     });
 });
 
-describe('[R2-24] recordFailedAttempt — длительность блокировки', () => {
+describe('[R2-24] reserveAttempt — длительность блокировки', () => {
     test('locked_until отстоит от текущего момента примерно на lockoutMs', async () => {
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
         }
         const record = await AccountLockout.get('victim');
 
@@ -159,68 +159,52 @@ describe('[R2-24] recordFailedAttempt — длительность блокир�
         // обязано остаться валидным интервалом, а не свалить запрос.
         const oddMs = LOCKOUT_MS + 0.5;
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, oddMs, userId);
+            await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, oddMs);
         }
         const record = await AccountLockout.get('victim');
         expect(record.locked_until).not.toBeNull();
     });
 
-    test('неудача после блокировки продлевает окно (скользящее, не фиксированное)', async () => {
+    test('попытка сверх порога окно НЕ продлевает', async () => {
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
         }
         const first = (await AccountLockout.get('victim')).locked_until;
 
-        await new Promise((resolve) => setTimeout(resolve, 1100));
-        await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
-        const second = (await AccountLockout.get('victim')).locked_until;
+        await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS * 2);
 
-        // Фиксируем фактическое поведение CASE-ветки: она пересчитывает
-        // NOW() + interval на КАЖДОЙ попытке после порога. Продолжающийся
-        // перебор отодвигает разблокировку — так и задумано.
-        expect(new Date(second).getTime()).toBeGreaterThan(new Date(first).getTime());
+        expect((await AccountLockout.get('victim')).locked_until).toEqual(first);
     });
 });
 
-describe('[R2-24] зеркало на users.account_locked_until', () => {
-    test('до блокировки строка пользователя не трогается', async () => {
-        await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
-
+describe('[U-14] User.lockUntil — блокировка учётной записи', () => {
+    test('резервация строку пользователя не трогает, lockUntil — ставит срок', async () => {
+        let r;
+        for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
+            r = await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
+        }
         expect(await userLockedUntil()).toBeNull();
+
+        await User.lockUntil(userId, r.locked_until);
+        expect(await userLockedUntil()).toEqual(r.locked_until);
     });
 
-    test('блокировка попадает на users в том же запросе', async () => {
-        for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
-        }
+    test('более поздний срок не сокращается', async () => {
+        const late = new Date(Date.now() + 2 * LOCKOUT_MS);
+        await User.lockUntil(userId, late);
+        await User.lockUntil(userId, new Date(Date.now() + LOCKOUT_MS));
 
-        // H-1: auth-middleware смотрит именно на этот столбец. Если CTE не
-        // сработает, блокировка не отзовёт уже выданный JWT — а это и была
-        // исходная уязвимость, ради которой CTE появился.
-        const mirrored = await userLockedUntil();
-        expect(mirrored).not.toBeNull();
-
-        const record = await AccountLockout.get('victim');
-        expect(new Date(mirrored).getTime()).toBe(new Date(record.locked_until).getTime());
-    });
-
-    test('без userId строка пользователя не трогается вовсе', async () => {
-        for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, null);
-        }
-
-        // Неизвестный login (несуществующий аккаунт) обязан копить счётчик,
-        // но не может ссылаться ни на какую строку users.
-        expect(await userLockedUntil()).toBeNull();
-        expect((await AccountLockout.get('victim')).locked_until).not.toBeNull();
+        expect(await userLockedUntil()).toEqual(late);
     });
 });
 
 describe('[R2-24] clearAttempts', () => {
     test('удаляет счётчик, но блокировку учётной записи не снимает [R-05]', async () => {
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
         }
+
+        await User.lockUntil(userId, new Date(Date.now() + LOCKOUT_MS));
 
         await AccountLockout.clearAttempts('victim');
 
@@ -238,7 +222,7 @@ describe('[R2-24] cleanup', () => {
     test('удаляет только протухшие записи и не трогает активную блокировку', async () => {
         // Активная блокировка.
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            await AccountLockout.reserveAttempt('victim', MAX_ATTEMPTS, LOCKOUT_MS);
         }
         // Старая запись с истёкшей блокировкой.
         await db.query(
@@ -246,7 +230,7 @@ describe('[R2-24] cleanup', () => {
              VALUES ('stale', 5, NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '2 days')`
         );
         // Свежая незаблокированная запись — под условие возраста не подпадает.
-        await AccountLockout.recordFailedAttempt('recent', MAX_ATTEMPTS, LOCKOUT_MS, null);
+        await AccountLockout.reserveAttempt('recent', MAX_ATTEMPTS, LOCKOUT_MS);
 
         const deleted = await AccountLockout.cleanup(24 * 60 * 60 * 1000);
 
@@ -263,7 +247,7 @@ describe('[R2-24] cleanup', () => {
 // после разблокировки запирал бы снова. Отдельный «прочитать → очистить →
 // записать» ревью отклонило: между чтением и очисткой параллельный запрос мог
 // выставить свежую блокировку, и устаревшая очистка её стирала.
-describe('[N-03] recordFailedAttempt — истёкшая блокировка', () => {
+describe('[N-03] reserveAttempt — истёкшая блокировка', () => {
     const insertExpired = () => db.query(
         `INSERT INTO account_lockout (login, failed_attempts, first_attempt_at, last_attempt_at, locked_until)
          VALUES ('2fa:user:1', $1, NOW() - INTERVAL '1 hour', NOW() - INTERVAL '20 minutes', NOW() - INTERVAL '1 minute')`,
@@ -273,11 +257,10 @@ describe('[N-03] recordFailedAttempt — истёкшая блокировка',
     test('первая неудача после истечения начинает счёт заново, а не запирает', async () => {
         await insertExpired();
 
-        const r = await AccountLockout.recordFailedAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+        const r = await AccountLockout.reserveAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS);
 
         expect(r.failed_attempts).toBe(1);
         expect(r.locked_until).toBeNull();
-        expect(await userLockedUntil()).toBeNull();
     });
 
     test('после сброса блокировка снова защёлкивается ровно на пороге', async () => {
@@ -285,20 +268,19 @@ describe('[N-03] recordFailedAttempt — истёкшая блокировка',
 
         let r;
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            r = await AccountLockout.recordFailedAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            r = await AccountLockout.reserveAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS);
         }
 
         expect(r.failed_attempts).toBe(MAX_ATTEMPTS);
         expect(r.locked_until).not.toBeNull();
-        expect(await userLockedUntil()).not.toBeNull();
     });
 
     test('действующая блокировка при неудаче не сбрасывается', async () => {
         for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
-            await AccountLockout.recordFailedAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+            await AccountLockout.reserveAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS);
         }
 
-        const r = await AccountLockout.recordFailedAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS, userId);
+        const r = await AccountLockout.reserveAttempt('2fa:user:1', MAX_ATTEMPTS, LOCKOUT_MS);
 
         expect(r.failed_attempts).toBe(MAX_ATTEMPTS + 1);
         expect(r.locked_until).not.toBeNull();

@@ -1,6 +1,9 @@
 const db = require('../config/database');
 const logger = require('../utils/logger');
 
+// Обработка события — секунды (statement_timeout 30 с); 10 минут — уже авария.
+const PENDING_STALE_MINUTES = 10;
+
 class IntegrationLog {
     /**
      * Create a new integration log entry
@@ -54,6 +57,38 @@ class IntegrationLog {
             [String(days)]
         );
         return rowCount;
+    }
+
+    /**
+     * [U-18] Применяется ли прямо сейчас другое событие УК той же сущности.
+     * Старше PENDING_STALE_MINUTES — брошенное упавшим процессом, не считается.
+     * @returns {Promise<boolean>}
+     */
+    static async hasOtherPendingFromUK(entityType, entityId, excludeId) {
+        const { rows } = await db.query(
+            `SELECT 1 FROM integration_log
+             WHERE direction = 'from_uk' AND entity_type = $1 AND entity_id = $2
+               AND id <> $3 AND status = 'pending'
+               AND created_at >= NOW() - make_interval(mins => $4::int)
+             LIMIT 1`,
+            [entityType, entityId, excludeId, PENDING_STALE_MINUTES]
+        );
+        return rows.length > 0;
+    }
+
+    /**
+     * [U-18] Последние применённые события УК той же сущности, кроме excludeId.
+     * @returns {Promise<Array<{action:string, payload:Object}>>}
+     */
+    static async findRecentFromUK(entityType, entityId, excludeId) {
+        const { rows } = await db.query(
+            `SELECT action, payload FROM integration_log
+             WHERE direction = 'from_uk' AND entity_type = $1 AND entity_id = $2
+               AND id <> $3 AND status = 'success'
+             ORDER BY id DESC LIMIT 50`,
+            [entityType, entityId, excludeId]
+        );
+        return rows;
     }
 
     /**
@@ -145,66 +180,36 @@ class IntegrationLog {
     /**
      * [Variant A — UK deterministic event_id contract, 2026-07-22]
      * Atomically reclaim a failed inbound event row for reprocessing.
+     * [U-03] Also a `pending` row older than PENDING_STALE_MINUTES: the process
+     * died mid-handling. The claim moves created_at to NOW(), so a concurrent
+     * redelivery sees a fresh `pending` and cannot claim it again.
      * With deterministic event_ids a sender retry carries the SAME id, so a
      * leftover status='error' row must not permanently swallow the redelivery.
-     * The `AND status = 'error'` guard makes the claim race-safe: of N
+     * The status guard makes the claim race-safe: of N
      * concurrent redeliveries exactly one wins the UPDATE (row → pending),
      * the rest match nothing and skip — same TOCTOU property the insert-first
      * UNIQUE constraint gives fresh events.
      * @param {string} eventId - The event_id of the failed row
-     * @returns {Promise<Object|null>} - Reclaimed row, or null if no error row matched
+     * @returns {Promise<Object|null>} - Reclaimed row, or null if nothing to reclaim
      */
-    static async reclaimErrorByEventId(eventId) {
+    static async reclaimByEventId(eventId) {
         try {
             const { rows } = await db.query(
                 `UPDATE integration_log
-                SET status = 'pending', error_message = NULL, retry_count = retry_count + 1
-                WHERE event_id = $1 AND status = 'error'
+                SET status = 'pending', error_message = NULL, retry_count = retry_count + 1, created_at = NOW()
+                WHERE event_id = $1 AND direction = 'from_uk'
+                  AND (status = 'error'
+                       OR (status = 'pending' AND created_at < NOW() - make_interval(mins => $2::int)))
                 RETURNING *`,
-                [eventId]
+                [eventId, PENDING_STALE_MINUTES]
             );
             if (rows.length) {
-                logger.info(`Reclaimed error integration log entry for retry, ID: ${rows[0].id}`);
+                logger.info(`Reclaimed integration log entry for retry, ID: ${rows[0].id}`);
                 return rows[0];
             }
             return null;
         } catch (error) {
-            logger.error(`Error in IntegrationLog.reclaimErrorByEventId: ${error.message}`);
-            throw error;
-        }
-    }
-
-    /**
-     * [AR-11] Пометить запись к повтору: статус в 'pending' и счётчик +1
-     * ОДНИМ запросом.
-     *
-     * `retryLog` в контроллере делал это двумя автокоммитами — `updateStatus`,
-     * затем `incrementRetry`. Между ними существовало окно, в котором строка
-     * уже 'pending', а счётчик ещё старый: параллельный обработчик мог взять её
-     * в работу повторно, а падение между вызовами оставляло счётчик
-     * рассинхронизированным навсегда.
-     *
-     * Транзакция здесь была бы лишней: обе правки — по одной и той же строке
-     * одной таблицы, и один UPDATE атомарен по определению. Отдельный метод, а
-     * не связка в контроллере, — потому что «пометить к повтору» это одна
-     * операция предметной области, а не две технические.
-     *
-     * @param {number} id
-     * @returns {Promise<Object|null>} обновлённая строка или null
-     */
-    static async markForRetry(id) {
-        try {
-            const { rows } = await db.query(
-                `UPDATE integration_log
-                SET status = 'pending', retry_count = retry_count + 1
-                WHERE id = $1
-                RETURNING *`,
-                [id]
-            );
-            logger.info(`Marked integration log ${id} for retry`);
-            return rows.length ? rows[0] : null;
-        } catch (error) {
-            logger.error(`Error in IntegrationLog.markForRetry: ${error.message}`);
+            logger.error(`Error in IntegrationLog.reclaimByEventId: ${error.message}`);
             throw error;
         }
     }

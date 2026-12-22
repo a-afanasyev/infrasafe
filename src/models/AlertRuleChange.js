@@ -16,73 +16,27 @@ const logger = require('../utils/logger');
 
 class AlertRuleChange {
     /**
-     * Record a single field change.
-     *
-     * @param {Object} data
-     * @param {number} data.rule_id
-     * @param {number} [data.changed_by]   — user_id (null for system writes)
-     * @param {string} data.field_name
-     * @param {string|number|boolean|null} data.old_value
-     * @param {string|number|boolean|null} data.new_value
-     * @param {string} [data.reason]
+     * Журнал правки правила: по строке на изменённое поле. [U-15] Пишется
+     * клиентом транзакции самой правки (AlertRule) — вместе с ней или никак.
      */
-    static async create(data) {
-        const { rule_id, changed_by = null, field_name, old_value, new_value, reason = null } = data;
-        if (!rule_id || !field_name) {
-            throw new Error('AlertRuleChange.create: rule_id and field_name are required');
-        }
-        try {
-            const result = await db.query(
+    static async createBatch(changes, client) {
+        const inserted = [];
+        for (const c of changes) {
+            const result = await client.query(
                 `INSERT INTO alert_rule_changes
                     (rule_id, changed_by, field_name, old_value, new_value, reason, changed_at)
                  VALUES ($1, $2, $3, $4, $5, $6, NOW())
                  RETURNING *`,
                 [
-                    rule_id, changed_by, field_name,
-                    old_value === null || old_value === undefined ? null : String(old_value),
-                    new_value === null || new_value === undefined ? null : String(new_value),
-                    reason
+                    c.rule_id, c.changed_by || null, c.field_name,
+                    c.old_value === null || c.old_value === undefined ? null : String(c.old_value),
+                    c.new_value === null || c.new_value === undefined ? null : String(c.new_value),
+                    c.reason || null
                 ]
             );
-            return result.rows[0];
-        } catch (error) {
-            logger.error(`AlertRuleChange.create error: ${error.message}`);
-            throw error;
+            inserted.push(result.rows[0]);
         }
-    }
-
-    /**
-     * Record multiple field changes atomically. Used by AlertRule.update
-     * when PATCH touches several fields. Wraps in a single transaction so
-     * either all audit rows commit or none do.
-     */
-    static async createBatch(changes) {
-        if (!Array.isArray(changes) || changes.length === 0) return [];
-        // [AR-11] Транзакция через общий хелпер: BEGIN/COMMIT, откат при
-        // исключении, пометка испорченного клиента и возврат в пул живут
-        // теперь в одном месте (db.withTransaction), а не копией здесь.
-        return db.withTransaction(async (client) => {
-            const inserted = [];
-            for (const c of changes) {
-                const result = await client.query(
-                    `INSERT INTO alert_rule_changes
-                        (rule_id, changed_by, field_name, old_value, new_value, reason, changed_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, NOW())
-                     RETURNING *`,
-                    [
-                        c.rule_id, c.changed_by || null, c.field_name,
-                        c.old_value === null || c.old_value === undefined ? null : String(c.old_value),
-                        c.new_value === null || c.new_value === undefined ? null : String(c.new_value),
-                        c.reason || null
-                    ]
-                );
-                inserted.push(result.rows[0]);
-            }
-            return inserted;
-        }, { context: 'AlertRuleChange.createBatch' }).catch((error) => {
-            logger.error(`AlertRuleChange.createBatch error: ${error.message}`);
-            throw error;
-        });
+        return inserted;
     }
 
     /**

@@ -310,8 +310,8 @@ class AlertController {
                 return sendError(res, 404, 'Алерт не найден');
             }
 
-            if (!Number.isFinite(Number(duration_hours)) || Number(duration_hours) <= 0) {
-                return sendError(res, 400, 'duration_hours должен быть положительным числом (1..24)');
+            if (!Number.isInteger(Number(duration_hours)) || Number(duration_hours) <= 0) {
+                return sendError(res, 400, 'duration_hours должен быть целым числом часов (1..24)');
             }
             if (Number(duration_hours) > AlertSuppression.MAX_SUPPRESSION_HOURS) {
                 return sendError(res, 400, `Максимальная длительность подавления ${AlertSuppression.MAX_SUPPRESSION_HOURS} часов`);

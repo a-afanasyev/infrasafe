@@ -22,7 +22,7 @@ if (!/test/i.test(DB_NAME)) {
 const ROOT = path.join(__dirname, '../../..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const INIT = read('database/init/01_init_database.sql');
-const M047 = read('database/migrations/047_transformer_load_sum.sql');
+const M053 = read('database/migrations/053_transformer_load_phase_voltage.sql');
 const M052 = read('database/migrations/052_analytics_history_default_partition.sql');
 
 function extract(sql, re, what) {
@@ -43,7 +43,7 @@ const DDL = [
     table('logs'),
     table('analytics_history'),
     extract(INIT, /CREATE TABLE IF NOT EXISTS analytics_history_(?:current|prev)[\s\S]*?;/g, 'analytics_history partitions'),
-    extract(M047, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?GROUP BY[^;]*;/, 'mv_transformer_load_realtime'),
+    extract(M053, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?GROUP BY[^;]*;/, 'mv_transformer_load_realtime'),
     extract(INIT, /CREATE OR REPLACE FUNCTION archive_daily_analytics\(\)[\s\S]*?\$\$ LANGUAGE plpgsql;/, 'archive_daily_analytics'),
 ].join('\n');
 

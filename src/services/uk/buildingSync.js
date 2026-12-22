@@ -16,6 +16,7 @@
 
 const crypto = require('crypto');
 const IntegrationLog = require('../../models/IntegrationLog');
+const { claimInboundEvent, isStaleEvent } = require('./inboundEvent');
 const Building = require('../../models/Building');
 const logger = require('../../utils/logger');
 const { isValidBuildingEvent, isValidUUID, validateCoordinate } = require('../../utils/webhookValidation');
@@ -76,39 +77,27 @@ class UKBuildingSync {
             externalId = this._generateExternalId(ukBuilding.id);
         }
 
-        // Insert pending log entry first — UNIQUE constraint on event_id
-        // prevents concurrent processing of the same event (TOCTOU race protection)
-        let logEntry;
-        try {
-            logEntry = await IntegrationLog.create({
-                event_id,
-                direction: 'from_uk',
-                entity_type: 'building',
-                entity_id: ukBuilding.id?.toString(),
-                action: event,
-                payload,
-                status: 'pending'
-            });
-        } catch (logError) {
-            // UNIQUE violation: either another request is processing this
-            // event concurrently, or [Variant A, 2026-07-22] this is a UK
-            // redelivery of an event whose earlier processing failed (row
-            // left with status='error' — deterministic event_ids retry with
-            // the SAME id). Atomic reclaim disambiguates: exactly one caller
-            // flips error→pending and reprocesses; everyone else skips.
-            if (logError.code === '23505') {
-                logEntry = await IntegrationLog.reclaimErrorByEventId(event_id);
-                if (!logEntry) {
-                    logger.info(`Concurrent duplicate event_id ${safeLogValue(event_id)}, skipping`);
-                    return;
-                }
-                logger.info(`handleBuildingWebhook: reclaimed error row for event_id ${safeLogValue(event_id)}, reprocessing`);
-            } else {
-                throw logError;
-            }
+        const logEntry = await claimInboundEvent({
+            event_id,
+            direction: 'from_uk',
+            entity_type: 'building',
+            entity_id: ukBuilding.id?.toString(),
+            action: event,
+            payload
+        });
+        if (!logEntry) {
+            logger.info(`handleBuildingWebhook: event_id ${safeLogValue(event_id)} already processed, skipping`);
+            return;
         }
 
         try {
+            // [U-18] Более новое событие здания уже применено — это запоздало.
+            if (await isStaleEvent(logEntry, payload)) {
+                logger.warn(`handleBuildingWebhook: ${safeLogValue(event)} здания УК ${safeLogValue(ukBuilding.id)} запоздало, пропущено (event_id ${safeLogValue(event_id)})`);
+                await IntegrationLog.updateStatus(logEntry.id, 'success');
+                return;
+            }
+
             const existing = await Building.findByExternalId(externalId);
 
             if (event === 'building.deleted') {

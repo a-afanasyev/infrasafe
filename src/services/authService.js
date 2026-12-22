@@ -863,50 +863,49 @@ class AuthService {
         throw error;
     }
 
-    // Запись неудачной попытки входа (atomic UPSERT, survives restart / scale-out)
-    // H-1: when `userId` is known, the model mirrors a fresh lock onto
-    // `users.account_locked_until` in the SAME statement — that column (not
-    // the `account_lockout` table) is what auth middleware actually enforces
-    // on already-issued access tokens. Without this, a brute-force lockout
-    // never revoked a still-valid JWT.
-    async recordFailedAttempt(login, userId = null, maxAttempts = this.maxLoginAttempts) {
-        const lockoutDuration = this._lockoutDurationMs();
-
-        const result = await AccountLockout.recordFailedAttempt(
-            login,
-            maxAttempts,
-            lockoutDuration,
-            userId
-        );
-        const failedAttempts = result?.failed_attempts ?? 0;
-        const lockedUntil = result?.locked_until ?? null;
-        if (lockedUntil && failedAttempts >= maxAttempts) {
-            logger.warn(
-                `Аккаунт login_hash=${loginHash(login)}${userId != null ? ` user_id=${userId}` : ''} ` +
-                'заблокирован из-за превышения лимита попыток входа'
-            );
-            if (userId != null) {
-                // Invalidate findUserById's cache too, for any non-auth-decision
-                // caller still reading through it (getUserForAuth is uncached).
-                await cacheService.invalidate(`${this.cachePrefix}:user:${userId}`);
-            }
+    /**
+     * [U-14] Зарезервировать попытку, промах которой запирает учётную запись
+     * целиком (2FA, повторная проверка пароля), ДО самой сверки. Прежде промах
+     * писался после неё, и параллельный залп сверялся весь: из 20 запросов —
+     * 20 при пороге 5.
+     *
+     * Исход: промах — `_settleAccountMiss`, успех — снять счётчик.
+     * @returns {Promise<{failed_attempts:number, locked_until:Date|null}>}
+     * @throws {Error} code=ACCOUNT_LOCKED — попыток не осталось, сверять нельзя.
+     */
+    async _reserveAccountAttempt(key) {
+        const reservation = await AccountLockout.reserveAttempt(key, this.maxLoginAttempts, this._lockoutDurationMs());
+        if (reservation.failed_attempts > this.maxLoginAttempts) {
+            return this._rejectLocked(key);
         }
+        return reservation;
+    }
+
+    // Запирает учётную запись именно промах, а не резервация: иначе верный код
+    // пятой попыткой оставлял бы владельца запертым.
+    async _settleAccountMiss(userId, reservation) {
+        if (reservation.failed_attempts < this.maxLoginAttempts) return;
+        await User.lockUntil(userId, reservation.locked_until);
+        logger.warn(`Учётная запись user_id=${userId} заблокирована: превышен лимит попыток второго фактора или повторной проверки пароля`);
     }
 
     /**
-     * [N-03] Промах второго фактора. Порог и длительность — те же, что у
-     * пароля; на пороге блокировка зеркалится в `users.account_locked_until`
-     * (userId передаётся), а его проверяют и вход, и verifyTempToken.
-     *
-     * Истёкшая блокировка сбрасывается внутри того же атомарного UPSERT
-     * (`AccountLockout.recordFailedAttempt`): у ключа 2FA нет своего
-     * checkAccountLockout на входе. Отдельный шаг «прочитать → очистить»
-     * здесь был и отклонён ревью — между чтением и очисткой параллельный
-     * промах успевал выставить свежую блокировку, и устаревшая очистка её
-     * стирала.
+     * [N-03/U-14] Попытка второго фактора: зарезервировать до сверки кода.
+     * Порог и длительность — те же, что у пароля; `users.account_locked_until`
+     * проверяют и вход, и verifyTempToken.
      */
-    async recordFailed2FA(userId) {
-        await this.recordFailedAttempt(twoFaLockoutKey(userId), userId);
+    async reserve2FAAttempt(userId) {
+        return this._reserveAccountAttempt(twoFaLockoutKey(userId));
+    }
+
+    /** [U-14] Вернуть попытку: код так и не сверялся (2FA не включена, сбой). */
+    async release2FAAttempt(userId) {
+        await AccountLockout.releaseAttempt(twoFaLockoutKey(userId), this.maxLoginAttempts);
+    }
+
+    /** [N-03] Промах второго фактора; reservation — из reserve2FAAttempt. */
+    async recordFailed2FA(userId, reservation) {
+        await this._settleAccountMiss(userId, reservation);
     }
 
     /**
@@ -1146,9 +1145,11 @@ class AuthService {
             return { ok: false, reason: 'no_user' };
         }
 
+        // [U-14] Попытка резервируется до bcrypt.
+        const reservation = await this._reserveAccountAttempt(reauthLockoutKey(userId));
         const isValid = await bcrypt.compare(password, hash);
         if (!isValid) {
-            await this.recordFailedAttempt(reauthLockoutKey(userId), userId);
+            await this._settleAccountMiss(userId, reservation);
             return { ok: false, reason: 'bad_password' };
         }
 

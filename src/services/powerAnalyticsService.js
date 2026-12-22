@@ -110,7 +110,10 @@ const TRANSFORMERS_POWER_QUERY = `
     FROM transformers t
     LEFT JOIN buildings b ON b.primary_transformer_id = t.transformer_id OR b.backup_transformer_id = t.transformer_id
     LEFT JOIN controllers c ON c.building_id = b.building_id
+    -- [U-05] Дом на резерве питается от своего основного трансформатора: он
+    -- виден в счётчиках, но его ток сюда не идёт (как в MV и алертинге).
     LEFT JOIN latest_metrics lm ON lm.controller_id = c.controller_id
+                               AND b.primary_transformer_id = t.transformer_id
     GROUP BY t.transformer_id, t.name, t.power_kva
 `;
 
@@ -121,12 +124,15 @@ const mapTransformerPowerRow = (row) => {
     const total_power_kw = power_ph1_kw + power_ph2_kw + power_ph3_kw;
 
     const capacity_kva = parseFloat(row.capacity_kva) || 0;
-    const load_percent = capacity_kva > 0 ? (total_power_kw / capacity_kva) * 100 : 0;
+    // [U-01] Мощность трансформатора — полная (кВА), поэтому активная делится на
+    // cos φ; без этого карта занижала загрузку на 5 % против алертинга.
+    const toLoadPercent = (kw, kva) => (kva > 0 ? (kw / POWER_FACTOR / kva) * 100 : 0);
+    const load_percent = toLoadPercent(total_power_kw, capacity_kva);
 
     const capacity_per_phase = capacity_kva / 3;
-    const load_percent_ph1 = capacity_per_phase > 0 ? (power_ph1_kw / capacity_per_phase) * 100 : 0;
-    const load_percent_ph2 = capacity_per_phase > 0 ? (power_ph2_kw / capacity_per_phase) * 100 : 0;
-    const load_percent_ph3 = capacity_per_phase > 0 ? (power_ph3_kw / capacity_per_phase) * 100 : 0;
+    const load_percent_ph1 = toLoadPercent(power_ph1_kw, capacity_per_phase);
+    const load_percent_ph2 = toLoadPercent(power_ph2_kw, capacity_per_phase);
+    const load_percent_ph3 = toLoadPercent(power_ph3_kw, capacity_per_phase);
 
     return {
         id: row.id,

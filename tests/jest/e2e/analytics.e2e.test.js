@@ -37,9 +37,4 @@ describe('E2E: Analytics & Power Analytics', () => {
     const res = await authed(token).get('/api/power-analytics/transformers');
     expect(res.status).toBe(200);
   });
-
-  test('GET /api/power-analytics/lines — line power', async () => {
-    const res = await authed(token).get('/api/power-analytics/lines');
-    expect(res.status).toBe(200);
-  });
 });

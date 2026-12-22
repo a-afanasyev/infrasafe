@@ -44,7 +44,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 // (no matching rule → gates short-circuit). Tests in this file pre-date the
 // gate logic and assume createAlert goes straight to INSERT.
 jest.mock('../../../src/models/AlertRule', () => ({
-    findByTypeAndSeverity: jest.fn().mockResolvedValue(null)
+    findPolicyByTypeAndSeverity: jest.fn().mockResolvedValue(null)
 }));
 
 const db = require('../../../src/config/database');

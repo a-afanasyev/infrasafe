@@ -136,12 +136,14 @@ class AnalyticsService {
             }
 
             // Получаем из материализованного представления
+            let isFallback = false;
             const data = await this.materializedViewBreaker.execute(async () => {
                 return await Transformer.getAllWithLoadAnalytics();
             },
             // Fallback: получаем базовые данные
             async () => {
                 logger.warn('Используем fallback для списка всех трансформаторов');
+                isFallback = true;
                 // [AUD-039] Transformer.findAll returns { data, pagination } (paginated),
                 // unlike the old PowerTransformer.findAll array — unwrap to keep the
                 // array contract this fallback promises. Large limit ≈ "all".
@@ -149,8 +151,8 @@ class AnalyticsService {
                 return data;
             });
 
-            // Сохраняем в кэш
-            await cacheService.set(cacheKey, data, { ttl: 120 }); // 2 минуты
+            // [U-13] Список без нагрузки не кэшируем — как и в getTransformerLoad.
+            if (!isFallback) await cacheService.set(cacheKey, data, { ttl: 120 }); // 2 минуты
 
             return data;
         });
@@ -169,14 +171,11 @@ class AnalyticsService {
                 return cached;
             }
 
-            const data = await this.materializedViewBreaker.execute(async () => {
-                return await Transformer.getOverloadedTransformers(actualThreshold);
-            },
-            // Fallback: пустой массив для избежания ошибок
-            async () => {
-                logger.warn('Fallback: возвращаем пустой список перегруженных трансформаторов');
-                return [];
-            });
+            // [U-13] Без запасного ответа: пустой список при отказе БД читался бы
+            // как «перегрузок нет».
+            const data = await this.materializedViewBreaker.execute(
+                () => Transformer.getOverloadedTransformers(actualThreshold)
+            );
 
             await cacheService.set(cacheKey, data, { ttl: 30 }); // 30 секунд
 
@@ -311,17 +310,27 @@ class AnalyticsService {
             }
 
             // Запрос исторических данных для прогноза
+            // [U-06] Ток трансформатора — СУММА по контроллерам домов, для
+            // которых он основной; среднее берётся внутри часа и контроллера.
+            // Сумма почасовых максимумов — верхняя оценка пика.
             const query = `
-                SELECT
-                    DATE_TRUNC('hour', m.timestamp) as hour,
-                    AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as avg_amperage,
-                    MAX(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as max_amperage
-                FROM metrics m
-                JOIN controllers c ON m.controller_id = c.controller_id
-                JOIN buildings b ON c.building_id = b.building_id
-                WHERE (b.primary_transformer_id = $1 OR b.backup_transformer_id = $1)
-                  AND m.timestamp > NOW() - INTERVAL '7 days'
-                GROUP BY DATE_TRUNC('hour', m.timestamp)
+                WITH per_controller AS (
+                    SELECT
+                        DATE_TRUNC('hour', m.timestamp) as hour,
+                        m.controller_id,
+                        AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as avg_amperage,
+                        MAX(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as max_amperage
+                    FROM metrics m
+                    JOIN controllers c ON m.controller_id = c.controller_id
+                    JOIN buildings b ON c.building_id = b.building_id
+                    WHERE b.primary_transformer_id = $1
+                      AND m.timestamp > NOW() - INTERVAL '7 days'
+                      AND (m.amperage_ph1 IS NOT NULL OR m.amperage_ph2 IS NOT NULL OR m.amperage_ph3 IS NOT NULL)
+                    GROUP BY 1, 2
+                )
+                SELECT hour, SUM(avg_amperage) as avg_amperage, SUM(max_amperage) as max_amperage
+                FROM per_controller
+                GROUP BY hour
                 ORDER BY hour DESC
                 LIMIT 168
             `;

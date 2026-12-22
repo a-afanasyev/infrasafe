@@ -25,6 +25,8 @@ const db = require('../../../src/config/database');
 const alertService = require('../../../src/services/alertService');
 const alertGates = require('../../../src/services/alert/alertGates');
 const alertQueries = require('../../../src/services/alert/alertQueries');
+const analyticsService = require('../../../src/services/analyticsService');
+const powerAnalyticsService = require('../../../src/services/powerAnalyticsService');
 const Transformer = require('../../../src/models/Transformer');
 const AlertRule = require('../../../src/models/AlertRule');
 const AlertSuppression = require('../../../src/models/AlertSuppression');
@@ -41,7 +43,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const INIT = read('database/init/01_init_database.sql');
 const INIT_UK = read('database/init/03_uk_integration.sql');
 const M020 = read('database/migrations/020_mv_refresh_definer_wrapper.sql');
-const M047 = read('database/migrations/047_transformer_load_sum.sql');
+const M053 = read('database/migrations/053_transformer_load_phase_voltage.sql');
 
 function extract(sql, re, what) {
     const found = sql.match(re);
@@ -65,15 +67,16 @@ const DDL = [
     read('database/migrations/025_alert_verifications.sql'),
     read('database/migrations/026_alert_suppressions.sql'),
     read('database/migrations/027_alert_lifecycle_v2.sql'),
+    extract(read('database/migrations/029_alert_rule_changes.sql'), /CREATE TABLE IF NOT EXISTS alert_rule_changes \([\s\S]*?\n\);/, 'alert_rule_changes'),
     read('database/migrations/033_alert_verifications_last_checked.sql'),
     read('database/migrations/034_alert_verifications_dispatch.sql'),
     read('database/migrations/041_alert_rules_season_window.sql'),
-    extract(M047, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?GROUP BY[^;]*;/, 'mv_transformer_load_realtime'),
-    extract(M047, /CREATE UNIQUE INDEX idx_mv_transformer_load_id[\s\S]*?;/, 'idx_mv_transformer_load_id'),
+    extract(M053, /CREATE MATERIALIZED VIEW mv_transformer_load_realtime AS[\s\S]*?GROUP BY[^;]*;/, 'mv_transformer_load_realtime'),
+    extract(M053, /CREATE UNIQUE INDEX idx_mv_transformer_load_id[\s\S]*?;/, 'idx_mv_transformer_load_id'),
     extract(M020, /CREATE OR REPLACE FUNCTION public\.refresh_mv_transformer_load\(\)[\s\S]*?\$\$;/, 'refresh_mv_transformer_load'),
 ].join('\n');
 
-const TABLES = ['alert_verifications', 'alert_suppressions', 'infrastructure_alerts', 'alert_rules',
+const TABLES = ['alert_verifications', 'alert_suppressions', 'infrastructure_alerts', 'alert_rule_changes', 'alert_rules',
     'metrics', 'controllers', 'buildings', 'transformers', 'users'];
 
 async function dropAll() {
@@ -119,7 +122,7 @@ beforeAll(async () => {
     await db.query(DDL);
 
     const tr = await db.query(
-        `INSERT INTO transformers (name, power_kva, voltage_kv) VALUES ('ТП-перегруз', 100, 10) RETURNING transformer_id`
+        `INSERT INTO transformers (name, power_kva, voltage_kv) VALUES ('ТП-перегруз', 57.5, 10) RETURNING transformer_id`
     );
     transformerId = tr.rows[0].transformer_id;
     const b = await db.query(
@@ -143,7 +146,7 @@ beforeEach(() => {
 describe('[Q-01/Q-02] перегрузка трансформатора по данным MV', () => {
     test('метрики → тик обновления MV → создан алерт о перегрузке', async () => {
         const c = await newController('Q01-1');
-        // 3 × 80 А = 240 А; 240 × 0.4 / 100 кВА × 100 = 96 % ≥ порога CRITICAL (95).
+        // 3 × 80 А = 240 А; 240 × 0.23 / 57.5 кВА × 100 = 96 % ≥ порога CRITICAL (95).
         // [R-02] Два сэмпла: одиночный выброс алерта больше не даёт.
         await sample(c, 90, { amperage_ph1: 80, amperage_ph2: 80, amperage_ph3: 80 });
         await sample(c, 30, { amperage_ph1: 80, amperage_ph2: 80, amperage_ph3: 80 });
@@ -272,6 +275,9 @@ const AMPS = (a) => {
     return { amperage_ph1: Math.round((a - 2 * third) * 100) / 100, amperage_ph2: third, amperage_ph3: third };
 };
 
+// [U-01] При 230 В на фазу 3 × 400 А дают на такой мощности ровно 96 %.
+const KVA = 287.5;
+
 // Свой трансформатор на каждый тест: загрузка — сумма по всем его контроллерам.
 async function newFeeder(tag, kva, nBuildings) {
     const tr = await db.query(
@@ -301,11 +307,13 @@ async function eachSample(controllers, agoSec, amps) {
 
 const window15 = () => new Date(Date.now() - 15 * 60 * 1000);
 
+const V230 = { electricity_ph1: 230, electricity_ph2: 230, electricity_ph3: 230 };
+
 describe('[R-01] загрузка трансформатора — сумма по домам', () => {
-    test('три дома по 400 А под 500 кВА ≈ 96 % — и в MV, и в текущей загрузке', async () => {
+    test('[U-01/U-05/U-06] три дома по 400 А под 500 кВА — 276 кВА = 55,2 %: MV, текущая загрузка, карта и прогноз сходятся', async () => {
         const { tid, controllers } = await newFeeder('R01', 500, 3);
         await eachSample(controllers, 90, 400);
-        await eachSample(controllers, 30, 400);
+        for (const c of controllers) await sample(c, 30, { ...AMPS(400), ...V230 });
         // Замолчавший контроллер не разбавляет сумму.
         const silent = await db.query(
             `INSERT INTO buildings (name, address, town, latitude, longitude, primary_transformer_id)
@@ -323,15 +331,23 @@ describe('[R-01] загрузка трансформатора — сумма п
         const bc = await db.query(
             `INSERT INTO controllers (serial_number, building_id, status) VALUES ('R01-backup', $1, 'online') RETURNING controller_id`,
             [backup.rows[0].building_id]);
-        await sample(bc.rows[0].controller_id, 30, AMPS(400));
+        await sample(bc.rows[0].controller_id, 30, { ...AMPS(400), ...V230 });
 
         await db.query('SELECT public.refresh_mv_transformer_load()');
         const mv = await Transformer.getLoadAnalytics(tid);
-        expect(mv.load_percent).toBeCloseTo(96, 5);
+        expect(mv.load_percent).toBeCloseTo(55.2, 5);
         expect(mv.avg_total_amperage).toBeCloseTo(1200, 5);
 
         const current = await alertQueries.getTransformerLoadSince(tid, window15());
-        expect(current.load_percent).toBeCloseTo(96, 5);
+        expect(current.load_percent).toBeCloseTo(55.2, 5);
+
+        // Карта: дом на резерве виден в счётчике, но не в нагрузке.
+        const map = await powerAnalyticsService.getTransformerPower(tid);
+        expect(Number(map.load_percent)).toBeCloseTo(55.2, 1);
+        expect(map.buildings_count).toBe(5);
+
+        const forecast = await analyticsService.getPeakLoadForecast(tid, 1);
+        expect(Number(forecast.historical_data[0].avg_amperage)).toBeCloseTo(1200, 5);
     });
 
     test('у трансформатора без метрик загрузка в MV — 0, а не NULL (как прежде)', async () => {
@@ -345,7 +361,7 @@ describe('[R-01] загрузка трансформатора — сумма п
 
 describe('[R-02/R-07] обычный путь решает по текущей загрузке', () => {
     test('перегрузка → алерт; после закрытия свежие здоровые сэмплы при высоком среднем — нового алерта нет', async () => {
-        const { tid, controllers } = await newFeeder('R02', 500, 3);
+        const { tid, controllers } = await newFeeder('R02', KVA, 3);
         for (const ago of [400, 340, 280, 220, 160, 100]) await eachSample(controllers, ago, 500);
 
         const created = await alertService.checkTransformerLoad(tid);
@@ -370,7 +386,7 @@ describe('[R-02/R-07] обычный путь решает по текущей �
     });
 
     test('только устаревшие сэмплы (старше окна) — алерта нет', async () => {
-        const { tid, controllers } = await newFeeder('R02-stale', 500, 3);
+        const { tid, controllers } = await newFeeder('R02-stale', KVA, 3);
         await eachSample(controllers, 1300, 500);
         await eachSample(controllers, 1200, 500);
         await db.query('SELECT public.refresh_mv_transformer_load()');
@@ -381,7 +397,7 @@ describe('[R-02/R-07] обычный путь решает по текущей �
     });
 
     test('одиночный выброс — алерта нет', async () => {
-        const { tid, controllers } = await newFeeder('R02-spike', 500, 3);
+        const { tid, controllers } = await newFeeder('R02-spike', KVA, 3);
         await eachSample(controllers, 120, 100);
         await eachSample(controllers, 60, 100);
         await eachSample(controllers, 0, 500);
@@ -391,7 +407,7 @@ describe('[R-02/R-07] обычный путь решает по текущей �
     });
 
     test('[R-07] здоровая проверка не взводит cooldown: перегрузка на следующем тике даёт алерт', async () => {
-        const { tid, controllers } = await newFeeder('R07', 500, 3);
+        const { tid, controllers } = await newFeeder('R07', KVA, 3);
         await eachSample(controllers, 200, 100);
         await eachSample(controllers, 140, 100);
         expect(await alertService.checkTransformerLoad(tid)).toBeNull();
@@ -406,7 +422,7 @@ describe('[R-02/R-07] обычный путь решает по текущей �
     // TRANSFORMER_CHECK, и вторая параллельная проверка создавала алерт, а
     // первая получала дубль (23505) и не считала его. Путь создания теперь один.
     test('[R-09] checkAllTransformers считает созданный алерт, проверка идёт один раз', async () => {
-        const { tid, controllers } = await newFeeder('R09', 500, 3);
+        const { tid, controllers } = await newFeeder('R09', KVA, 3);
         await eachSample(controllers, 90, 500);
         await eachSample(controllers, 30, 500);
 
@@ -433,7 +449,7 @@ describe('[R-03/R-08] глушение по семейству типов и п�
     });
 
     test('CRITICAL на верификации: загрузка в зоне WARNING не даёт обычного алерта, переоткрытие верификатора — даёт', async () => {
-        const { tid, controllers } = await newFeeder('R03', 500, 3);
+        const { tid, controllers } = await newFeeder('R03', KVA, 3);
         await eachSample(controllers, 200, 500);
         await eachSample(controllers, 140, 500);
         const critical = await alertService.checkTransformerLoad(tid);
@@ -444,7 +460,7 @@ describe('[R-03/R-08] глушение по семейству типов и п�
         expect((await alertRows('TRANSFORMER_CRITICAL_OVERLOAD', 'transformer', tid))[0].status).toBe('resolved_verifying');
         const observationSince = new Date(Date.now() - 5000);
 
-        // 3 × 375 А × 0.4 / 500 = 90 % — зона WARNING; два сэмпла на контроллер
+        // 3 × 375 А × 0.23 / 287.5 = 90 % — зона WARNING; два сэмпла на контроллер
         // после закрытия, разнесённые больше чем на min_persistence (60 с у WARNING)
         // нельзя без ожидания, поэтому старый сэмпл WARNING лежит до закрытия.
         await eachSample(controllers, 70, 375);
@@ -509,7 +525,7 @@ describe('[R-21] подавление глушит точный тип, вери
     });
 
     test('подавлен OVERLOAD, загрузка ≥ критической → CRITICAL создаётся', async () => {
-        const { tid, controllers } = await newFeeder('R21-warn', 500, 3);
+        const { tid, controllers } = await newFeeder('R21-warn', KVA, 3);
         await eachSample(controllers, 200, 500);
         await eachSample(controllers, 140, 500);
         await suppress(tid, 'TRANSFORMER_OVERLOAD');
@@ -519,7 +535,7 @@ describe('[R-21] подавление глушит точный тип, вери
     });
 
     test('подавлен CRITICAL → CRITICAL заглушён', async () => {
-        const { tid, controllers } = await newFeeder('R21-crit', 500, 3);
+        const { tid, controllers } = await newFeeder('R21-crit', KVA, 3);
         await eachSample(controllers, 200, 500);
         await eachSample(controllers, 140, 500);
         await suppress(tid, 'TRANSFORMER_CRITICAL_OVERLOAD');
@@ -549,14 +565,14 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
 
     // Три дома, у всех есть история за сутки; `silent` последних в окне не прислал.
     async function feeder(tag, amps, silent) {
-        const f = await newFeeder(tag, 500, 3);
+        const f = await newFeeder(tag, KVA, 3);
         await eachSample(f.controllers, 3600, amps);
         await eachSample(f.controllers.slice(silent), 90, amps);
         await eachSample(f.controllers.slice(silent), 30, amps);
         return f;
     }
 
-    test('3 × 400 А на 500 кВА, один замолчал: 64 % — не «здоров», verify не может заключить', async () => {
+    test('3 × 400 А на 287,5 кВА, один замолчал: 64 % — не «здоров», verify не может заключить', async () => {
         const { tid } = await feeder('R22-silent', 400, 1);
 
         const load = await alertQueries.getTransformerLoadSince(tid, window15());
@@ -617,7 +633,7 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
     });
 
     test('режим удержания: contributing — только контроллеры с парой сэмплов, expected — все не в обслуживании', async () => {
-        const { tid, controllers } = await newFeeder('R22-hold', 500, 3);
+        const { tid, controllers } = await newFeeder('R22-hold', KVA, 3);
         await eachSample(controllers, 3600, 400);
         await eachSample(controllers.slice(0, 2), 200, 400);
         await eachSample(controllers.slice(0, 2), 100, 400);
@@ -630,7 +646,7 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
     });
 
     test('[R-25] контроллер молчит больше суток — сумма всё равно неполная', async () => {
-        const { tid, controllers } = await newFeeder('R25-silent', 500, 3);
+        const { tid, controllers } = await newFeeder('R25-silent', KVA, 3);
         await sample(controllers[2], 2 * 86400, AMPS(400)); // последний ток — двое суток назад
         await eachSample(controllers.slice(0, 2), 90, 100);
         await eachSample(controllers.slice(0, 2), 30, 100);
@@ -643,7 +659,7 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
     });
 
     test('[R-25] контроллер в обслуживании (maintenance) не ожидается', async () => {
-        const { tid, controllers } = await newFeeder('R25-maint', 500, 3);
+        const { tid, controllers } = await newFeeder('R25-maint', KVA, 3);
         await db.query(`UPDATE controllers SET status = 'maintenance' WHERE controller_id = $1`, [controllers[2]]);
         await eachSample(controllers.slice(0, 2), 90, 100);
         await eachSample(controllers.slice(0, 2), 30, 100);
@@ -658,6 +674,56 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
 
         expect(await alertService.checkTransformerLoad(tid)).toBeNull();
         expect(outcomesFor()).toEqual(['no_data']);
+    });
+});
+
+describe('[U-04] выключенное правило не снимает фильтры', () => {
+    const setEnabled = (on) => db.query("UPDATE alert_rules SET enabled = $1 WHERE alert_type = 'LEAK_DETECTED'", [on]);
+    afterEach(() => setEnabled(true));
+
+    test('одиночный выброс датчика — ни одного алерта', async () => {
+        await setEnabled(false);
+        const c = await newController('U04-spike');
+        await sample(c, 0, { leak_sensor: true });
+
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).toBeNull();
+        expect(await alertRows('LEAK_DETECTED', 'controller', c)).toHaveLength(0);
+    });
+
+    test('подавление действует, устойчивая авария без подавления — алерт есть', async () => {
+        await setEnabled(false);
+        const c = await newController('U04-held');
+        for (const ago of [120, 60, 0]) await sample(c, ago, { leak_sensor: true });
+        const mute = await db.query(
+            `INSERT INTO alert_suppressions (infrastructure_type, infrastructure_id, alert_type, suppress_until, reason)
+             VALUES ('controller', $1, 'LEAK_DETECTED', NOW() + INTERVAL '1 hour', 'faulty_sensor') RETURNING *`, [c]);
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).toBeNull();
+
+        await db.query('DELETE FROM alert_suppressions WHERE infrastructure_id = $1', [mute.rows[0].infrastructure_id]);
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).not.toBeNull();
+    });
+});
+
+describe('[U-15] правка правила и журнал — одна транзакция', () => {
+    const rule = async () => (await db.query("SELECT * FROM alert_rules WHERE alert_type = 'LEAK_DETECTED' AND severity = 'CRITICAL'")).rows[0];
+
+    test('журнал не записался — правило не изменилось', async () => {
+        const before = await rule();
+        const ghost = 999999; // такого пользователя нет: вставка в журнал падает (FK)
+
+        await expect(AlertRule.update(before.id, { min_persistence_seconds: 77 }, ghost)).rejects.toThrow();
+        await expect(AlertRule.toggleEnabled(before.id, !before.enabled, ghost)).rejects.toThrow();
+
+        expect(await rule()).toEqual(before);
+    });
+
+    test('обычная правка — и правило, и строка журнала', async () => {
+        const before = await rule();
+        const { changes } = await AlertRule.update(before.id, { min_persistence_seconds: before.min_persistence_seconds + 1 });
+
+        expect(changes).toHaveLength(1);
+        expect((await rule()).min_persistence_seconds).toBe(before.min_persistence_seconds + 1);
+        await AlertRule.update(before.id, { min_persistence_seconds: before.min_persistence_seconds });
     });
 });
 

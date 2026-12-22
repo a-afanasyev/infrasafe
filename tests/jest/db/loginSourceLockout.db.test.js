@@ -401,12 +401,14 @@ describe('[Q-11] параллельная пачка не обгоняет сч�
 // счётчиков вызывался с user_id, и модель заодно обнуляла
 // `users.account_locked_until`. Знающий пароль гнал вход параллельно с пятым
 // неверным кодом и получал по попытке кода на каждый вход вместо 5 за 15 минут.
+const miss2FA = async () => authService.recordFailed2FA(userId, await authService.reserve2FAAttempt(userId));
+
 describe('[R-05] вход по паролю не снимает блокировку 2FA', () => {
     let verifySpy;
     afterEach(() => { verifySpy.mockRestore(); });
 
     test('пятый промах 2FA во время сверки пароля: блокировка остаётся, верный код отвергнут', async () => {
-        for (let i = 0; i < 4; i++) await authService.recordFailed2FA(userId);
+        for (let i = 0; i < 4; i++) await miss2FA();
 
         // Вход останавливается внутри сверки пароля — проверку блокировки он
         // уже прошёл, сброс счётчиков ещё впереди.
@@ -423,7 +425,7 @@ describe('[R-05] вход по паролю не снимает блокиров
 
         const pending = login('victim', PASSWORD, A);
         await atVerify;
-        await authService.recordFailed2FA(userId);
+        await miss2FA();
         expect((await sessionLock()).getTime()).toBeGreaterThan(Date.now());
 
         release();

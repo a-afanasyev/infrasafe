@@ -872,7 +872,7 @@ SELECT
 
     CASE
         WHEN t.power_kva > 0 THEN
-            LEAST(100, COALESCE(SUM(pc.avg_amperage), 0) * 0.4 / t.power_kva * 100)
+            LEAST(100, COALESCE(SUM(pc.avg_amperage), 0) * 0.23 / t.power_kva * 100)
         ELSE 0
     END as load_percent,
 

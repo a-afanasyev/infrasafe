@@ -90,3 +90,17 @@ describe('AlertController.getActiveAlerts', () => {
         expect(callArgs[1].limit).toBe(200);
     });
 });
+
+// [U-11] Дробные часы проходили проверку и падали в SQL на `$4::int` — 500.
+describe('AlertController.suppressAlert — длительность', () => {
+    test.each([0.5, 1.5, 0, 'abc', undefined])('duration_hours=%p → 400', async (duration_hours) => {
+        alertService.getAlertById = jest.fn().mockResolvedValue({ infrastructure_type: 'controller', infrastructure_id: 1, type: 'LEAK_DETECTED' });
+        const res = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+
+        await alertController.suppressAlert({ params: { alertId: '1' }, body: { duration_hours, reason: 'faulty_sensor' } }, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(next).not.toHaveBeenCalled();
+    });
+});

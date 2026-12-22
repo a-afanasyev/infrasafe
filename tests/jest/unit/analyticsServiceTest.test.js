@@ -194,12 +194,11 @@ describe('AnalyticsService', () => {
             expect(result).toEqual(data);
         });
 
-        test('uses fallback empty array when MV fails', async () => {
+        test('[U-13] отказ MV — ошибка, а не «перегрузок нет»', async () => {
             Transformer.getOverloadedTransformers.mockRejectedValue(new Error('MV error'));
 
-            const result = await analyticsService.getOverloadedTransformers();
-
-            expect(result).toEqual([]);
+            await expect(analyticsService.getOverloadedTransformers()).rejects.toThrow('MV error');
+            expect(cacheService.set).not.toHaveBeenCalled();
         });
 
         test('caches result with short TTL', async () => {

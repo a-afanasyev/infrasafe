@@ -68,8 +68,8 @@ describe('AdminControllerController', () => {
             expect(dataQuery).toContain('status');
         });
 
-        test('applies manufacturer filter', async () => {
-            req.query = { manufacturer: 'ACME' };
+        test('applies vendor filter', async () => {
+            req.query = { vendor: 'ACME' };
             db.query
                 .mockResolvedValueOnce({ rows: [] })
                 .mockResolvedValueOnce({ rows: [{ count: '0' }] });
@@ -77,7 +77,7 @@ describe('AdminControllerController', () => {
             await getOptimizedControllers(req, res, next);
 
             const dataQuery = db.query.mock.calls.find(c => /LIMIT/.test(c[0]))[0];
-            expect(dataQuery).toContain('manufacturer');
+            expect(dataQuery).toContain('vendor');
         });
 
         test('applies search filter via serial_number ILIKE', async () => {

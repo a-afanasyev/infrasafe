@@ -22,7 +22,6 @@ jest.mock('../../../src/services/cacheService', () => ({
 
 jest.mock('../../../src/models/AccountLockout', () => ({
     get: jest.fn().mockResolvedValue(null),
-    recordFailedAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
     reserveAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
     releaseAttempt: jest.fn().mockResolvedValue(undefined),
     clearAttempts: jest.fn().mockResolvedValue(undefined),
@@ -333,7 +332,7 @@ describe('AuthService', () => {
         // H-1 username↔email bypass: account_lockout is keyed by the exact
         // string submitted, so checkAccountLockout('username') never sees a
         // lock recorded under the same account's email (or vice versa).
-        // users.account_locked_until (mirrored by recordFailedAttempt) is the
+        // users.account_locked_until (set by User.lockUntil) is the
         // identity-keyed source of truth and must be checked authoritatively
         // once the user row is resolved.
         test('throws ACCOUNT_LOCKED when locked by username but logging in with email', async () => {
@@ -417,7 +416,6 @@ describe('AuthService', () => {
                 ['src:203.0.113.10|uid:7', 5, expect.any(Number)],
                 ['acct:uid:7', 50, expect.any(Number)],
             ]);
-            expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
         });
 
         // [R-11] Успех снимает только свой источник; из общего тормоза
@@ -968,103 +966,6 @@ describe('AuthService', () => {
 
             expect(compareSpy).toHaveBeenCalled();
             compareSpy.mockRestore();
-        });
-    });
-
-    describe('recordFailedAttempt', () => {
-        test('delegates to AccountLockout.recordFailedAttempt with config, userId defaults to null', async () => {
-            // SEC-11: pin jitter to 0 so the base lockout window is asserted
-            const crypto = require('crypto');
-            const randomIntSpy = jest.spyOn(crypto, 'randomInt').mockReturnValue(0);
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({ failed_attempts: 1, locked_until: null });
-
-            await authService.recordFailedAttempt('user1');
-
-            expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledWith(
-                'user1',
-                5,               // maxLoginAttempts
-                15 * 60 * 1000,  // lockoutDuration (base, jitter pinned to 0)
-                null             // no resolved user (e.g. unknown login)
-            );
-            randomIntSpy.mockRestore();
-        });
-
-        // H-1: when the login resolved to a real user (wrong-password branch),
-        // the userId must be threaded through so the model's CTE can mirror
-        // the lock onto users.account_locked_until.
-        test('passes userId through when the caller resolved a user', async () => {
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({ failed_attempts: 1, locked_until: null });
-
-            await authService.recordFailedAttempt('user1', 42);
-
-            expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledWith(
-                'user1', 5, expect.any(Number), 42
-            );
-        });
-
-        test('logs lockout warning when max attempts reached', async () => {
-            const logger = require('../../../src/utils/logger');
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({
-                failed_attempts: 5,
-                locked_until: new Date(Date.now() + 900000),
-            });
-
-            await authService.recordFailedAttempt('user1');
-
-            expect(logger.warn).toHaveBeenCalledWith(
-                expect.stringContaining('заблокирован')
-            );
-        });
-
-        // H-1: once the threshold is reached, the cached findUserById entry
-        // for that user must be dropped too — otherwise a non-auth caller
-        // could keep reading a stale (unlocked) copy for up to 5 min.
-        test('invalidates the cached user entry when the threshold is reached and userId is known', async () => {
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({
-                failed_attempts: 5,
-                locked_until: new Date(Date.now() + 900000),
-            });
-
-            await authService.recordFailedAttempt('user1', 42);
-
-            expect(cacheService.invalidate).toHaveBeenCalledWith('auth:user:42');
-        });
-
-        test('does not invalidate cache when userId is unknown', async () => {
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({
-                failed_attempts: 5,
-                locked_until: new Date(Date.now() + 900000),
-            });
-
-            await authService.recordFailedAttempt('user1');
-
-            expect(cacheService.invalidate).not.toHaveBeenCalled();
-        });
-
-        // SEC-11: the 15-min lockout window must carry cryptographic jitter so
-        // it is not a fixed, predictable interval an attacker can synchronize
-        // against. Jitter MUST come from crypto.randomInt (CSPRNG), never a JS
-        // Math.random PRNG.
-        test('adds crypto.randomInt jitter to the lockout window', async () => {
-            const crypto = require('crypto');
-            const randomIntSpy = jest.spyOn(crypto, 'randomInt').mockReturnValue(42000);
-            AccountLockout.recordFailedAttempt.mockResolvedValueOnce({ failed_attempts: 1, locked_until: null });
-
-            await authService.recordFailedAttempt('user1');
-
-            // crypto.randomInt must be consulted for the jitter
-            expect(randomIntSpy).toHaveBeenCalled();
-
-            const [login, maxAttempts, lockoutMs] = AccountLockout.recordFailedAttempt.mock.calls[0];
-            expect(login).toBe('user1');
-            expect(maxAttempts).toBe(5);
-            // base window (15 min) + the mocked jitter (42000 ms)
-            expect(lockoutMs).toBe(15 * 60 * 1000 + 42000);
-            // bounded: base ≤ window ≤ base + max jitter (LOCKOUT_JITTER_MAX_MS = 3 min)
-            expect(lockoutMs).toBeGreaterThanOrEqual(15 * 60 * 1000);
-            expect(lockoutMs).toBeLessThanOrEqual(15 * 60 * 1000 + 3 * 60 * 1000);
-
-            randomIntSpy.mockRestore();
         });
     });
 

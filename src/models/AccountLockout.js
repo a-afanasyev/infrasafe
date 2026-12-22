@@ -25,66 +25,6 @@ async function get(login) {
 }
 
 /**
- * Atomically record a failed attempt. Lock the account if `failed_attempts`
- * reaches `maxAttempts`. When `userId` is known (the login resolved to a
- * real user), the same statement mirrors the resulting `locked_until` onto
- * `users.account_locked_until` — H-1: this is what authenticateJWT/
- * authenticateRefresh actually enforce, so it MUST land atomically with the
- * lockout row itself. A single CTE statement (not two sequential queries)
- * means a mid-write failure can never leave the lockout recorded here but
- * not reflected on `users` — the caller either sees both applied or the
- * whole statement throws and nothing is applied.
- *
- * @param {string} login
- * @param {number} maxAttempts
- * @param {number} lockoutMs
- * @param {number | null} [userId] — when null (unresolved login), only the
- *   `account_lockout` row is written; `users` is untouched.
- * @returns {Promise<{ failed_attempts: number, locked_until: Date | null }>}
- */
-async function recordFailedAttempt(login, maxAttempts, lockoutMs, userId = null) {
-    const { rows } = await db.query(
-        `
-        WITH lock_state AS (
-            INSERT INTO account_lockout (login, failed_attempts, first_attempt_at, last_attempt_at, locked_until)
-            VALUES ($1, 1, NOW(), NOW(), NULL)
-            ON CONFLICT (login) DO UPDATE SET
-                -- [N-03] Истёкшая блокировка сбрасывается здесь же, в том же
-                -- атомарном запросе: счёт начинается заново, как с чистого
-                -- листа. Отдельное «прочитать → очистить → записать» теряло
-                -- параллельно выставленную свежую блокировку.
-                failed_attempts = CASE
-                    WHEN account_lockout.locked_until <= NOW() THEN 1
-                    ELSE account_lockout.failed_attempts + 1
-                END,
-                first_attempt_at = CASE
-                    WHEN account_lockout.locked_until <= NOW() THEN NOW()
-                    ELSE account_lockout.first_attempt_at
-                END,
-                last_attempt_at = NOW(),
-                locked_until = CASE
-                    WHEN (CASE WHEN account_lockout.locked_until <= NOW() THEN 1
-                               ELSE account_lockout.failed_attempts + 1 END) >= $2
-                    THEN NOW() + ($3 || ' milliseconds')::interval
-                    WHEN account_lockout.locked_until <= NOW() THEN NULL
-                    ELSE account_lockout.locked_until
-                END
-            RETURNING failed_attempts, locked_until
-        ),
-        user_update AS (
-            UPDATE users
-            SET account_locked_until = lock_state.locked_until
-            FROM lock_state
-            WHERE users.user_id = $4 AND lock_state.locked_until IS NOT NULL
-        )
-        SELECT failed_attempts, locked_until FROM lock_state
-        `,
-        [login, maxAttempts, String(lockoutMs), userId]
-    );
-    return rows[0];
-}
-
-/**
  * [Q-11] Зарезервировать попытку входа ДО сверки пароля: один атомарный UPSERT
  * увеличивает счётчик и возвращает новое значение. Вызывающий пропускает
  * попытку к bcrypt, только если `failed_attempts <= maxAttempts`, — поэтому
@@ -93,10 +33,10 @@ async function recordFailedAttempt(login, maxAttempts, lockoutMs, userId = null)
  * снимает её через clearAttempts (счётчик источника) или возвращает свою
  * резервацию через releaseAttempt (общий тормоз, R-11).
  *
- * Отличия от recordFailedAttempt: действующая блокировка НЕ продлевается
- * (иначе отбитые попытки держали бы её вечно — для общего тормоза это
- * анонимный DoS), а `users` не трогается (парольный промах на учётную запись
- * целиком не влияет). Истёкшая блокировка, как и там, сбрасывает счёт на 1.
+ * Действующая блокировка НЕ продлевается (иначе отбитые попытки держали бы её
+ * вечно — для общего тормоза это анонимный DoS), `users` не трогается: запереть
+ * учётную запись целиком — отдельное решение вызывающего (User.lockUntil).
+ * Истёкшая блокировка сбрасывает счёт на 1.
  *
  * [R-11] Так же сбрасывает счёт незапертая строка, чьё окно (`first_attempt_at`)
  * старше ATTEMPT_WINDOW_MS. Резервацию делает и успешный вход, поэтому
@@ -208,7 +148,6 @@ async function cleanup(staleAfterMs = 24 * 60 * 60 * 1000) {
 
 module.exports = {
     get,
-    recordFailedAttempt,
     reserveAttempt,
     releaseAttempt,
     clearAttempts,

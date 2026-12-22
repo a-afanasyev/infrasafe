@@ -20,7 +20,7 @@ const LIST_CONFIG = {
     searchColumns: ['serial_number'],
     filters: [
         { param: 'status',       kind: 'exact' },
-        { param: 'manufacturer', kind: 'exact' },
+        { param: 'vendor',       kind: 'exact' },
         { param: 'building_id',  kind: 'exact' },
     ],
 };

@@ -326,7 +326,20 @@ async function disableTotp(userId) {
     await invalidateCache(userId);
 }
 
+/**
+ * [U-14] Запереть учётную запись целиком (промахи 2FA и повторной проверки
+ * пароля). Более поздний срок, поставленный параллельно, не сокращается.
+ */
+async function lockUntil(userId, until) {
+    await db.query(
+        'UPDATE users SET account_locked_until = GREATEST(account_locked_until, $2) WHERE user_id = $1',
+        [userId, until]
+    );
+    await invalidateCache(userId);
+}
+
 module.exports = {
+    lockUntil,
     AUTH_PROJECTION,
     invalidateCache,
     findAuthProjection,
