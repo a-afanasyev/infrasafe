@@ -31,7 +31,7 @@ jest.mock('../../../src/models/IntegrationLog', () => ({
     create: jest.fn(),
     findByEventId: jest.fn(),
     updateStatus: jest.fn(),
-    reclaimErrorByEventId: jest.fn()
+    reclaimByEventId: jest.fn()
 }));
 jest.mock('../../../src/models/Building', () => ({
     findByExternalId: jest.fn(),
@@ -602,11 +602,21 @@ describe('UKIntegrationService — Phase 3-5', () => {
             const uniqueError = new Error('duplicate key');
             uniqueError.code = '23505';
             IntegrationLog.create.mockRejectedValue(uniqueError);
-            IntegrationLog.reclaimErrorByEventId.mockResolvedValue(null);
+            IntegrationLog.reclaimByEventId.mockResolvedValue(null);
+            IntegrationLog.findByEventId.mockResolvedValue({ id: 7, status: 'success' });
 
             await service.handleRequestWebhook(basePayload);
 
-            expect(IntegrationLog.reclaimErrorByEventId).toHaveBeenCalledWith(basePayload.event_id);
+            expect(IntegrationLog.reclaimByEventId).toHaveBeenCalledWith(basePayload.event_id);
+            expect(AlertRequestMap.findByRequestNumber).not.toHaveBeenCalled();
+        });
+
+        it('[U-03] событие ещё обрабатывается — отказ, а не молчаливый пропуск', async () => {
+            IntegrationLog.create.mockRejectedValue(Object.assign(new Error('duplicate key'), { code: '23505' }));
+            IntegrationLog.reclaimByEventId.mockResolvedValue(null);
+            IntegrationLog.findByEventId.mockResolvedValue({ id: 7, status: 'pending' });
+
+            await expect(service.handleRequestWebhook(basePayload)).rejects.toMatchObject({ code: 'EVENT_IN_PROGRESS' });
             expect(AlertRequestMap.findByRequestNumber).not.toHaveBeenCalled();
         });
 
@@ -618,12 +628,12 @@ describe('UKIntegrationService — Phase 3-5', () => {
             const uniqueError = new Error('duplicate key');
             uniqueError.code = '23505';
             IntegrationLog.create.mockRejectedValue(uniqueError);
-            IntegrationLog.reclaimErrorByEventId.mockResolvedValue({ id: 11, status: 'pending' });
+            IntegrationLog.reclaimByEventId.mockResolvedValue({ id: 11, status: 'pending' });
             AlertRequestMap.findByRequestNumber.mockResolvedValue(null);
 
             await service.handleRequestWebhook(basePayload);
 
-            expect(IntegrationLog.reclaimErrorByEventId).toHaveBeenCalledWith(basePayload.event_id);
+            expect(IntegrationLog.reclaimByEventId).toHaveBeenCalledWith(basePayload.event_id);
             expect(AlertRequestMap.findByRequestNumber).toHaveBeenCalledWith('REQ-100');
             expect(IntegrationLog.updateStatus).toHaveBeenCalledWith(11, 'success');
         });

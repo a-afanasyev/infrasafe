@@ -14,7 +14,6 @@
  *   L-7   `Controller.create` пишет `status` без whitelist, а CHECK в БД нет
  *         (проверено на живой схеме: у `controllers` ни одного check-constraint).
  *         Образец рядом: `WaterLine.assertValidStatus` (M-12).
- *   AR-11 `retryLog` меняет строку `integration_log` двумя автокоммитами.
  */
 
 jest.mock('../../../src/config/database', () => ({ query: jest.fn() }));
@@ -168,26 +167,5 @@ describe('[L-7] Controller.create: whitelist статуса', () => {
     test('отсутствующий статус проходит — дефолт ставит БД', async () => {
         await Controller.create({ serial_number: 'SN-1', building_id: 1 });
         expect(db.query).toHaveBeenCalled();
-    });
-});
-
-describe('[AR-11] retryLog: одна запись вместо двух автокоммитов', () => {
-    const IntegrationLog = require('../../../src/models/IntegrationLog');
-
-    beforeEach(() => {
-        jest.clearAllMocks();
-        db.query.mockResolvedValue({ rows: [{ id: 7, status: 'pending', retry_count: 3 }] });
-    });
-
-    test('markForRetry меняет статус и счётчик ОДНИМ запросом', async () => {
-        await IntegrationLog.markForRetry(7);
-
-        // Два автокоммита оставляли окно, в котором строка уже 'pending', но
-        // счётчик ещё старый: параллельный ретрай мог пройти повторно.
-        expect(db.query).toHaveBeenCalledTimes(1);
-        const [sql, params] = db.query.mock.calls[0];
-        expect(sql).toMatch(/retry_count\s*=\s*retry_count\s*\+\s*1/);
-        expect(sql).toMatch(/status/);
-        expect(params).toEqual([7]);
     });
 });

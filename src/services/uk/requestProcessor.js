@@ -21,6 +21,7 @@
  */
 
 const IntegrationLog = require('../../models/IntegrationLog');
+const { claimInboundEvent } = require('./inboundEvent');
 const AlertRequestMap = require('../../models/AlertRequestMap');
 const UkRequest = require('../../models/UkRequest');
 const logger = require('../../utils/logger');
@@ -70,35 +71,17 @@ class UKRequestProcessor {
     async handleRequestWebhook(payload) {
         const { event_id, event, request: ukRequest } = payload;
 
-        // Insert pending log entry first — UNIQUE constraint on event_id
-        // prevents concurrent processing of the same event (TOCTOU race protection)
-        let logEntry;
-        try {
-            logEntry = await IntegrationLog.create({
-                event_id,
-                direction: 'from_uk',
-                entity_type: 'request',
-                entity_id: String(ukRequest.request_number || '').slice(0, 50),
-                action: event,
-                payload: minimalLogPayload(payload),
-                status: 'pending'
-            });
-        } catch (logError) {
-            // UNIQUE violation: either a concurrent delivery of this event, or
-            // [Variant A, 2026-07-22] a UK redelivery after our earlier
-            // processing failed (status='error' row — deterministic event_ids
-            // retry with the SAME id). Atomic reclaim disambiguates: exactly
-            // one caller flips error→pending and reprocesses.
-            if (logError.code === '23505') {
-                logEntry = await IntegrationLog.reclaimErrorByEventId(event_id);
-                if (!logEntry) {
-                    logger.info(`handleRequestWebhook: concurrent duplicate event_id ${safeLogValue(event_id)}, skipping`);
-                    return;
-                }
-                logger.info(`handleRequestWebhook: reclaimed error row for event_id ${safeLogValue(event_id)}, reprocessing`);
-            } else {
-                throw logError;
-            }
+        const logEntry = await claimInboundEvent({
+            event_id,
+            direction: 'from_uk',
+            entity_type: 'request',
+            entity_id: String(ukRequest.request_number || '').slice(0, 50),
+            action: event,
+            payload: minimalLogPayload(payload)
+        });
+        if (!logEntry) {
+            logger.info(`handleRequestWebhook: event_id ${safeLogValue(event_id)} already processed, skipping`);
+            return;
         }
 
         try {

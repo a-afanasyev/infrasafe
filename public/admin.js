@@ -3982,17 +3982,6 @@ document.addEventListener("DOMContentLoaded", function () {
             timeCell.textContent = new Date(log.created_at).toLocaleString('ru-RU');
             tr.appendChild(timeCell);
 
-            const actionsCell = document.createElement('td');
-            if (log.status === 'error' || log.status === 'failed') {
-                const retryBtn = document.createElement('button');
-                retryBtn.textContent = '↻ Повторить';
-                retryBtn.className = 'btn btn-small';
-                retryBtn.dataset.logId = log.id;
-                retryBtn.addEventListener('click', () => retryIntegrationLog(log.id));
-                actionsCell.appendChild(retryBtn);
-            }
-            tr.appendChild(actionsCell);
-
             tbody.appendChild(tr);
         });
 
@@ -4027,24 +4016,6 @@ document.addEventListener("DOMContentLoaded", function () {
                 });
                 paginationEl.appendChild(nextBtn);
             }
-        }
-    }
-
-    async function retryIntegrationLog(logId) {
-        try {
-            const response = await fetch(`${backendURL}/integration/logs/retry/${logId}`, {
-                method: 'POST',
-                headers: {}
-            });
-            const data = await response.json();
-            if (data.success) {
-                showToast('Повтор запущен', 'success');
-                loadIntegrationLogs();
-            } else {
-                showToast('Ошибка повтора: ' + ApiError.extractApiError(data, 'Неизвестная ошибка'), 'error');
-            }
-        } catch (error) {
-            console.error('Failed to retry log:', error);
         }
     }
 

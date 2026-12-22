@@ -456,58 +456,28 @@ describe('webhookRoutes — POST /request', () => {
     // POST /building — additional validation tests
     // -------------------------------------------------------------------------
     describe('POST /building — extended validation', () => {
-        it('rejects building.name exceeding 500 characters', async () => {
-            ukIntegrationService.isDuplicateEvent.mockResolvedValue(false);
+        const VALID = { id: 1, name: 'Дом 1', address: 'ул. Навои, 1', town: 'Ташкент' };
+        const send = (event, building) => request(app)
+            .post('/building')
+            .set('x-webhook-signature', 't=1234567890,v1=abc123')
+            .send({ event_id: '550e8400-e29b-41d4-a716-446655440000', event, building });
 
-            const body = {
-                event_id: '550e8400-e29b-41d4-a716-446655440000',
-                event: 'building.created',
-                building: { id: 1, name: 'N'.repeat(501) }
-            };
-
-            const res = await request(app)
-                .post('/building')
-                .set('x-webhook-signature', 't=1234567890,v1=abc123')
-                .send(body);
+        it.each([
+            ['name', null], ['name', '  '], ['name', { a: 1 }], ['name', 'N'.repeat(101)],
+            ['address', undefined], ['address', 'A'.repeat(501)],
+            ['town', ''], ['town', 'T'.repeat(101)],
+        ])('[U-12] building.%s = %p → 400', async (field, value) => {
+            const res = await send('building.created', { ...VALID, [field]: value });
 
             expect(res.status).toBe(400);
-            expect(res.body.message).toBe('building.name exceeds maximum length');
+            expect(res.body.message).toContain(`building.${field}`);
         });
 
-        it('rejects building.address exceeding 500 characters', async () => {
+        it('[U-12] building.deleted не требует текстовых полей', async () => {
             ukIntegrationService.isDuplicateEvent.mockResolvedValue(false);
+            ukIntegrationService.handleBuildingWebhook.mockResolvedValue();
 
-            const body = {
-                event_id: '550e8400-e29b-41d4-a716-446655440000',
-                event: 'building.created',
-                building: { id: 1, address: 'A'.repeat(501) }
-            };
-
-            const res = await request(app)
-                .post('/building')
-                .set('x-webhook-signature', 't=1234567890,v1=abc123')
-                .send(body);
-
-            expect(res.status).toBe(400);
-            expect(res.body.message).toBe('building.address exceeds maximum length');
-        });
-
-        it('rejects building.town exceeding 200 characters', async () => {
-            ukIntegrationService.isDuplicateEvent.mockResolvedValue(false);
-
-            const body = {
-                event_id: '550e8400-e29b-41d4-a716-446655440000',
-                event: 'building.created',
-                building: { id: 1, town: 'T'.repeat(201) }
-            };
-
-            const res = await request(app)
-                .post('/building')
-                .set('x-webhook-signature', 't=1234567890,v1=abc123')
-                .send(body);
-
-            expect(res.status).toBe(400);
-            expect(res.body.message).toBe('building.town exceeds maximum length');
+            expect((await send('building.deleted', { id: 1 })).status).toBe(200);
         });
 
         it('rejects negative building.id', async () => {

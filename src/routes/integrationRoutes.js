@@ -24,12 +24,11 @@ router.get('/building-requests/:externalId', integrationController.getBuildingRe
 router.get('/config', integrationController.getConfig);
 router.put('/config', integrationController.updateConfig);
 router.get('/logs', integrationController.getLogs);
-// [R2-16] БЕЗ validateIntParam: getLogById/retryLog валидируют id сами
+// [R2-16] БЕЗ validateIntParam: getLogById валидирует id сами
 // (parseInt + isNaN + id < 1) и отдают собственный 400 с внятным сообщением.
 // Guard тут ничего не чинил бы, а только подменил форму ответа на конверт
 // express-validator — сломав контракт, на который уже опираются тесты.
 router.get('/logs/:id', integrationController.getLogById);
-router.post('/logs/retry/:id', integrationController.retryLog);
 router.get('/rules', integrationController.getRules);
 
 // [Sprint 10 PR-5] Rules admin endpoints — all admin-only via the

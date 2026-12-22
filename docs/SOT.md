@@ -333,7 +333,6 @@ CRUD: GET `/`, GET `/:id`, POST `/`, PUT `/:id`, DELETE `/:id` — JWT required
 | PUT | `/config` | JWT+Admin | Обновление конфигурации |
 | GET | `/logs` | JWT+Admin | Логи интеграции (фильтры) |
 | GET | `/logs/:id` | JWT+Admin | Лог-запись по ID |
-| POST | `/logs/retry/:id` | JWT+Admin | Повтор неудачной операции |
 | GET | `/rules` | JWT+Admin | Правила маппинга алертов |
 
 ---

@@ -19,8 +19,20 @@
  */
 
 const ukIntegrationService = require('../services/ukIntegrationService');
+const { EVENT_IN_PROGRESS } = require('../services/uk/inboundEvent');
 const logger = require('../utils/logger');
 const { isValidUUID, isValidRequestEvent, isValidBuildingEvent } = require('../utils/webhookValidation');
+
+// Обязательные поля здания и пределы: name/town — varchar(100), address — text.
+const BUILDING_TEXT_LIMITS = { name: 100, address: 500, town: 100 };
+
+const IN_PROGRESS_RETRY_AFTER_SEC = 60;
+
+/** [U-03] Событие ещё обрабатывается: УК должна повторить, а не забыть его. */
+function sendInProgress(res) {
+    res.set('Retry-After', String(IN_PROGRESS_RETRY_AFTER_SEC));
+    return res.status(503).json({ success: false, message: 'Event is being processed, retry later' });
+}
 
 /**
  * POST /api/webhooks/uk/building — события зданий от УК.
@@ -58,14 +70,19 @@ async function handleBuilding(req, res) {
             return res.status(400).json({ success: false, message: 'Invalid building.id: must be a positive integer' });
         }
 
-        if (building.name && String(building.name).length > 500) {
-            return res.status(400).json({ success: false, message: 'building.name exceeds maximum length' });
-        }
-        if (building.address && String(building.address).length > 500) {
-            return res.status(400).json({ success: false, message: 'building.address exceeds maximum length' });
-        }
-        if (building.town && String(building.town).length > 200) {
-            return res.status(400).json({ success: false, message: 'building.town exceeds maximum length' });
+        // [U-12] Пустое обязательное поле и строка длиннее столбца падали в БД
+        // 500-й, и УК повторяла заведомо негодное событие.
+        if (event !== 'building.deleted') {
+            const invalid = Object.entries(BUILDING_TEXT_LIMITS).find(([field, max]) => {
+                const value = building[field];
+                return typeof value !== 'string' || !value.trim() || value.length > max;
+            });
+            if (invalid) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Invalid building.${invalid[0]}: must be a non-empty string up to ${invalid[1]} characters`
+                });
+            }
         }
 
         if (await ukIntegrationService.isDuplicateEvent(event_id)) {
@@ -76,6 +93,7 @@ async function handleBuilding(req, res) {
 
         return res.status(200).json({ success: true });
     } catch (error) {
+        if (error.code === EVENT_IN_PROGRESS) return sendInProgress(res);
         logger.error(`POST /webhooks/uk/building error: ${error.message}`);
         return res.status(500).json({ success: false, message: 'Internal server error' });
     }
@@ -144,6 +162,7 @@ async function handleRequest(req, res) {
 
         return res.status(200).json({ success: true });
     } catch (error) {
+        if (error.code === EVENT_IN_PROGRESS) return sendInProgress(res);
         logger.error(`POST /webhooks/uk/request error: ${error.message}`);
         return res.status(500).json({ success: false, message: 'Internal server error' });
     }

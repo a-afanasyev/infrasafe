@@ -9,8 +9,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 jest.mock('../../../src/models/IntegrationLog', () => ({
     findAll: jest.fn(),
     findById: jest.fn(),
-    updateStatus: jest.fn(),
-    markForRetry: jest.fn()
+    updateStatus: jest.fn()
 }));
 jest.mock('../../../src/models/AlertRule', () => ({ findAll: jest.fn() }));
 jest.mock('../../../src/utils/logger', () => ({
@@ -165,42 +164,6 @@ describe('integrationRoutes coverage (supertest)', () => {
             IntegrationLog.findById.mockRejectedValue(new Error('DB failure'));
 
             const res = await request(app).get('/integration/logs/1');
-
-            expect(res.status).toBe(500);
-            expect(res.body.success).toBe(false);
-            expect(res.body.error.status).toBe(500);
-        });
-    });
-
-    // -----------------------------------------------------------------
-    // POST /integration/logs/retry/:id — error paths (lines 151, 167-168)
-    // -----------------------------------------------------------------
-    describe('POST /integration/logs/retry/:id', () => {
-        test('returns 400 for invalid (non-numeric) ID', async () => {
-            const res = await request(app).post('/integration/logs/retry/abc');
-
-            expect(res.status).toBe(400);
-            expect(res.body.success).toBe(false);
-            expect(res.body.error.message).toBe('Invalid log entry ID');
-        });
-
-        test('returns 400 when log status is success', async () => {
-            IntegrationLog.findById.mockResolvedValue({ id: 1, status: 'success' });
-
-            const res = await request(app).post('/integration/logs/retry/1');
-
-            expect(res.status).toBe(400);
-            expect(res.body.success).toBe(false);
-            // [AR-4] Текст ошибки живёт в error.message.
-            expect(res.body.error.message).toContain("Cannot retry log entry with status 'success'");
-            expect(IntegrationLog.updateStatus).not.toHaveBeenCalled();
-            expect(IntegrationLog.markForRetry).not.toHaveBeenCalled();
-        });
-
-        test('returns 500 when findById throws', async () => {
-            IntegrationLog.findById.mockRejectedValue(new Error('DB failure'));
-
-            const res = await request(app).post('/integration/logs/retry/1');
 
             expect(res.status).toBe(500);
             expect(res.body.success).toBe(false);

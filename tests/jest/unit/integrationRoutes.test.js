@@ -8,8 +8,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 jest.mock('../../../src/models/IntegrationLog', () => ({
     findAll: jest.fn(),
     findById: jest.fn(),
-    updateStatus: jest.fn(),
-    markForRetry: jest.fn()   // [AR-11]
+    updateStatus: jest.fn()
 }));
 jest.mock('../../../src/models/AlertRule', () => ({ findAll: jest.fn() }));
 jest.mock('../../../src/middleware/auth', () => ({ isAdmin: (req, res, next) => next() }));
@@ -244,60 +243,6 @@ describe('integrationRoutes handlers', () => {
             expect(res.json).toHaveBeenCalledWith(
                 expect.objectContaining({ success: false })
             );
-        });
-    });
-
-    // -------------------------------------------------------------------------
-    // retryLog
-    // -------------------------------------------------------------------------
-    describe('retryLog', () => {
-        test('marks a failed entry as pending and increments retry', async () => {
-            const mockLog = { id: 3, status: 'failed' };
-            IntegrationLog.findById.mockResolvedValue(mockLog);
-            IntegrationLog.markForRetry.mockResolvedValue({ id: 3, status: 'pending', retry_count: 1 });
-
-            const { req, res, next } = createMockReqRes({}, {}, { id: '3' });
-            await handlers.retryLog(req, res, next);
-
-            // [AR-11] Один вызов вместо двух автокоммитов: статус и счётчик
-            // меняются одним UPDATE, окна рассинхронизации больше нет.
-            expect(IntegrationLog.markForRetry).toHaveBeenCalledWith(3);
-            expect(IntegrationLog.updateStatus).not.toHaveBeenCalled();
-            expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Marked for retry' });
-        });
-
-        test('marks an error entry as pending and increments retry', async () => {
-            const mockLog = { id: 7, status: 'error' };
-            IntegrationLog.findById.mockResolvedValue(mockLog);
-            IntegrationLog.markForRetry.mockResolvedValue({ id: 7, status: 'pending', retry_count: 2 });
-
-            const { req, res, next } = createMockReqRes({}, {}, { id: '7' });
-            await handlers.retryLog(req, res, next);
-
-            expect(IntegrationLog.markForRetry).toHaveBeenCalledWith(7);
-            expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Marked for retry' });
-        });
-
-        test('returns 400 for a non-failed entry (status: success)', async () => {
-            const mockLog = { id: 10, status: 'success' };
-            IntegrationLog.findById.mockResolvedValue(mockLog);
-
-            const { req, res, next } = createMockReqRes({}, {}, { id: '10' });
-            await handlers.retryLog(req, res, next);
-
-            expect(IntegrationLog.updateStatus).not.toHaveBeenCalled();
-            expect(IntegrationLog.markForRetry).not.toHaveBeenCalled();
-            expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
-        });
-
-        test('returns 404 when log entry does not exist', async () => {
-            IntegrationLog.findById.mockResolvedValue(null);
-
-            const { req, res, next } = createMockReqRes({}, {}, { id: '404' });
-            await handlers.retryLog(req, res, next);
-
-            expect(res.status).toHaveBeenCalledWith(404);
         });
     });
 
