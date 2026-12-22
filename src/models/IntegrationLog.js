@@ -60,6 +60,22 @@ class IntegrationLog {
     }
 
     /**
+     * [U-18] Последние принятые от УК события той же сущности, кроме самого
+     * excludeId. `pending` тоже считается: оно прямо сейчас применяется.
+     * @returns {Promise<Array<{action:string, payload:Object}>>}
+     */
+    static async findRecentFromUK(entityType, entityId, excludeId) {
+        const { rows } = await db.query(
+            `SELECT action, payload FROM integration_log
+             WHERE direction = 'from_uk' AND entity_type = $1 AND entity_id = $2
+               AND id <> $3 AND status IN ('pending', 'success')
+             ORDER BY id DESC LIMIT 50`,
+            [entityType, entityId, excludeId]
+        );
+        return rows;
+    }
+
+    /**
      * Find a log entry by event ID
      * @param {string} eventId - The event ID to search for
      * @returns {Promise<Object|null>} - Log entry or null

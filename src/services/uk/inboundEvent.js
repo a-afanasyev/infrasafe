@@ -41,4 +41,43 @@ async function claimInboundEvent(data) {
     throw busy;
 }
 
-module.exports = { claimInboundEvent, EVENT_IN_PROGRESS };
+// Метка дальше этого запаса в будущем — сбой часов, а не порядок событий:
+// иначе одно такое событие запирало бы сущность для всех следующих.
+const MAX_FUTURE_MS = 5 * 60 * 1000;
+
+/** Время создания события на стороне УК, мс; NaN — нет или не разобрать. */
+function eventTime(payload) {
+    const time = typeof payload?.timestamp === 'string' ? Date.parse(payload.timestamp) : NaN;
+    return time > Date.now() + MAX_FUTURE_MS ? NaN : time;
+}
+
+/**
+ * [U-18] Самое свежее по времени события из уже принятых для той же сущности.
+ * УК повторяет доставку до 30 минут, поэтому порядок прихода — не порядок событий.
+ *
+ * ponytail: проверка и запись — не одна транзакция. Два события одной сущности,
+ * пришедшие в одну миллисекунду, могут разойтись; если УК начнёт слать их
+ * параллельно — advisory-лок на сущность.
+ *
+ * @param {Object} logEntry - Строка захваченного события.
+ * @param {string[]} [actions] - Какие события учитывать (по умолчанию все).
+ * @returns {Promise<{time:number, payload:Object}|null>}
+ */
+async function latestOtherEvent(logEntry, actions = null) {
+    const rows = await IntegrationLog.findRecentFromUK(logEntry.entity_type, logEntry.entity_id, logEntry.id);
+    return rows
+        .filter((row) => !actions || actions.includes(row.action))
+        .map((row) => ({ time: eventTime(row.payload), payload: row.payload }))
+        .filter(({ time }) => !Number.isNaN(time))
+        .reduce((latest, item) => (latest && latest.time >= item.time ? latest : item), null);
+}
+
+/** [U-18] Запоздало ли событие. Без разборчивого времени — применяем как раньше. */
+async function isStaleEvent(logEntry, payload, actions = null) {
+    const time = eventTime(payload);
+    if (Number.isNaN(time)) return false;
+    const latest = await latestOtherEvent(logEntry, actions);
+    return latest !== null && latest.time > time;
+}
+
+module.exports = { claimInboundEvent, latestOtherEvent, isStaleEvent, EVENT_IN_PROGRESS };

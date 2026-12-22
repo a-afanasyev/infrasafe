@@ -75,7 +75,7 @@ init-скрипты запускает entrypoint docker.
 - **Rate Limiting**: `src/middleware/rateLimiter.js` — brute-force and DDoS protection
 - **Graceful Shutdown**: SIGTERM/SIGINT handling in `src/server.js` — close HTTP server + DB pool
 - **Health Check**: `GET /health` — DB ping, returns `{ status: 'healthy' }` or 503
-- **Webhook HMAC Verification**: `src/services/ukIntegrationService.js` — HMAC-SHA256 signature with replay protection (300s tolerance), format `t=<timestamp>,v1=<hex>`. Событие, ещё числящееся в `integration_log` как `pending`, — не дубль: повтор получает 503 + `Retry-After`, а через 10 мин перехватывает его атомарно (`src/services/uk/inboundEvent.js`, U-03)
+- **Webhook HMAC Verification**: `src/services/ukIntegrationService.js` — HMAC-SHA256 signature with replay protection (300s tolerance), format `t=<timestamp>,v1=<hex>`. Событие, ещё числящееся в `integration_log` как `pending`, — не дубль: повтор получает 503 + `Retry-After`, а через 10 мин перехватывает его атомарно (`src/services/uk/inboundEvent.js`, U-03). Порядок событий — по `timestamp` тела, а не по приходу: запоздавшее пропускается с 200, статус раньше `request.created` применяется при привязке (U-18)
 - **Webhook Validation**: `src/utils/webhookValidation.js` — UUID, enum whitelist validation for webhook payloads
 - **Integration Event Logging**: `integration_log` table — audit trail for all UK sync operations with retry tracking
 - **Raw Body Preservation**: `src/server.js` — `req.rawBody` captured for webhook signature verification

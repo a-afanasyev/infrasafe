@@ -61,7 +61,11 @@ class AlertRequestMap {
     static async markSent(id, requestNumber) {
         try {
             const result = await db.query(
-                `UPDATE alert_request_map SET status = $1, uk_request_number = $2, updated_at = NOW()
+                // [U-18] Запоздавшее подтверждение не открывает закрытую заявку
+                // и не стирает уже привязанный номер.
+                `UPDATE alert_request_map
+                 SET status = CASE WHEN status = 'resolved' THEN status ELSE $1 END,
+                     uk_request_number = COALESCE($2, uk_request_number), updated_at = NOW()
                  WHERE id = $3 RETURNING *`,
                 ['sent', requestNumber, id]
             );

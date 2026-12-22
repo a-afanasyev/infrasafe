@@ -16,7 +16,7 @@
 
 const crypto = require('crypto');
 const IntegrationLog = require('../../models/IntegrationLog');
-const { claimInboundEvent } = require('./inboundEvent');
+const { claimInboundEvent, isStaleEvent } = require('./inboundEvent');
 const Building = require('../../models/Building');
 const logger = require('../../utils/logger');
 const { isValidBuildingEvent, isValidUUID, validateCoordinate } = require('../../utils/webhookValidation');
@@ -91,6 +91,13 @@ class UKBuildingSync {
         }
 
         try {
+            // [U-18] Более новое событие здания уже применено — это запоздало.
+            if (await isStaleEvent(logEntry, payload)) {
+                logger.warn(`handleBuildingWebhook: ${safeLogValue(event)} здания УК ${safeLogValue(ukBuilding.id)} запоздало, пропущено (event_id ${safeLogValue(event_id)})`);
+                await IntegrationLog.updateStatus(logEntry.id, 'success');
+                return;
+            }
+
             const existing = await Building.findByExternalId(externalId);
 
             if (event === 'building.deleted') {
