@@ -191,6 +191,7 @@ class UKRequestProcessor {
                             `${safeLogValue(ukRequest.request_number)} into uk_requests`
                         );
                     } else {
+                        await UkRequest.updateStatus(ukRequest.request_number, ukStatus);
                         logger.debug(`handleRequestWebhook: no mapping for request ${safeLogValue(ukRequest.request_number)} (manual UK request or stale ARM)`);
                     }
                 } else if (event === 'request.reconcile'

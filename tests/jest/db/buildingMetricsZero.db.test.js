@@ -24,6 +24,7 @@ const path = require('path');
 const { types } = require('pg');
 const db = require('../../../src/config/database');
 const { getBuildingsWithMetrics } = require('../../../src/services/buildingMetricsService');
+const MapLayerCounts = require('../../../src/models/MapLayerCounts');
 
 const DB_NAME = process.env.DB_NAME || '';
 if (!/test/i.test(DB_NAME)) {
@@ -57,6 +58,7 @@ const DDL = [
     extractCreateTable(INIT_SQL, 'metrics'),
     // Запрос DTO читает `b.external_id` — колонку добавляет миграция 011.
     extractLine(UK_MIGRATION, /^ALTER TABLE buildings ADD COLUMN IF NOT EXISTS external_id .*$/m, 'buildings.external_id'),
+    extractLine(UK_MIGRATION, /^ALTER TABLE buildings ADD COLUMN IF NOT EXISTS uk_deleted_at .*$/m, 'buildings.uk_deleted_at'),
 ].join('\n');
 
 const dropAll = async () => {
@@ -147,5 +149,21 @@ describe('[N-09] DTO buildings-metrics: ноль из numeric-колонки н�
 
         expect(row.amperage_ph1).toBeNull();
         expect(row.humidity).toBeNull();
+    });
+
+    test('[U-19] здание, удалённое в УК, не попадает на карту и в её счётчик', async () => {
+        // Счётчики слоёв читают и эти таблицы; содержимое здесь не важно.
+        const others = ['transformers', 'lines', 'cold_water_sources', 'water_lines', 'heat_sources', 'infrastructure_alerts'];
+        await db.query(others.map((t) => `DROP TABLE IF EXISTS ${t} CASCADE; CREATE TABLE ${t} (status TEXT);`).join('\n'));
+        try {
+            expect((await MapLayerCounts.getCounts()).buildings).toBe(1);
+            await db.query('UPDATE buildings SET uk_deleted_at = NOW()');
+
+            expect((await getBuildingsWithMetrics(true)).data).toEqual([]);
+            expect((await getBuildingsWithMetrics(false)).data).toEqual([]);
+            expect((await MapLayerCounts.getCounts()).buildings).toBe(0);
+        } finally {
+            await db.query(`DROP TABLE IF EXISTS ${others.join(', ')} CASCADE`);
+        }
     });
 });

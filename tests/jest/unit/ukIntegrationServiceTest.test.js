@@ -60,7 +60,8 @@ jest.mock('../../../src/models/UkOutbox', () => ({
     enqueue: jest.fn()
 }));
 jest.mock('../../../src/models/UkRequest', () => ({
-    reconcile: jest.fn()
+    reconcile: jest.fn(),
+    updateStatus: jest.fn()
 }));
 jest.mock('../../../src/services/alertService', () => ({
     resolveAlert: jest.fn()
@@ -1054,6 +1055,8 @@ describe('UKIntegrationService — Phase 3-5', () => {
             expect(logger.debug).toHaveBeenCalledWith(
                 expect.stringContaining('no mapping for request REQ-100')
             );
+            // [U-20] Статус известной ручной заявки обновляется.
+            expect(UkRequest.updateStatus).toHaveBeenCalledWith('REQ-100', basePayload.request.status);
             // Sprint 9.2.1: log is now marked success even on no-mapping path
             expect(IntegrationLog.updateStatus).toHaveBeenCalledWith(10, 'success');
         });

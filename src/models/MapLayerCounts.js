@@ -26,7 +26,7 @@ const logger = require('../utils/logger');
 // connection hiccup fails the whole call rather than yielding partial counts.
 const COUNTS_QUERY = `
     SELECT
-        (SELECT count(*) FROM buildings)          AS buildings,
+        (SELECT count(*) FROM buildings WHERE uk_deleted_at IS NULL) AS buildings,
         (SELECT count(*) FROM controllers)        AS controllers,
         (SELECT count(*) FROM transformers)       AS transformers,
         (SELECT count(*) FROM lines)              AS power_lines,
