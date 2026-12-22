@@ -30,7 +30,7 @@
             hint: 'При reopen поднять urgency на одну ступень (cap critical)' },
         enabled:                     { type: 'boolean',
             label: 'Включено',
-            hint: 'Если выключено — заявка в УК НЕ создаётся' },
+            hint: 'Если выключено — заявка в УК НЕ создаётся; алерт и его фильтры работают' },
         uk_category:                 { type: 'string', maxLen: 50,
             label: 'Категория УК' },
         uk_urgency:                  { type: 'string', maxLen: 50,

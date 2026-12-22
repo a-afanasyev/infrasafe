@@ -35,7 +35,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 }));
 jest.mock('../../../src/services/uk/alertForwarder', () => ({ resolveBuildingIds: jest.fn() }));
 jest.mock('../../../src/models/AlertRule', () => ({
-    findByTypeAndSeverity: jest.fn(),
+    findPolicyByTypeAndSeverity: jest.fn(),
     findPolicy: jest.fn()
 }));
 
@@ -62,7 +62,7 @@ describe('[A-05] высший уровень, прошедший свой gate',
         alertService.activeAlerts.clear();
         alertService.lastChecks.clear();
         alertService.initialized = true;
-        AlertRule.findByTypeAndSeverity.mockImplementation(
+        AlertRule.findPolicyByTypeAndSeverity.mockImplementation(
             async (_type, severity) => RULE(severity)
         );
         createSpy = jest.spyOn(alertService, 'createAlert').mockResolvedValue({ alert_id: 1 });
@@ -165,7 +165,7 @@ describe('[A-05] высший уровень, прошедший свой gate',
         // В createAlert отсутствие правила означает «гейты не применяются».
         // Селектор обязан вести себя так же, иначе он стал бы строже
         // createAlert и молча душил бы типы без политики.
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(null);
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(null);
         candidatesSpy = jest.spyOn(alertService, '_voltageSeverityCandidates')
             .mockResolvedValue(['CRITICAL', 'WARNING']);
         gateSpy = jest.spyOn(alertService, '_checkPersistenceGate');

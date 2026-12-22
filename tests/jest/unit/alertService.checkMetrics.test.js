@@ -50,7 +50,7 @@ jest.mock('../../../src/services/ukIntegrationService', () => ({
 }));
 
 jest.mock('../../../src/models/AlertRule', () => ({
-    findByTypeAndSeverity: jest.fn()
+    findPolicyByTypeAndSeverity: jest.fn()
 }));
 
 jest.mock('../../../src/services/uk/alertForwarder', () => ({
@@ -115,7 +115,7 @@ describe('[AR-2] исходы проверок алертов попадают �
     };
 
     test('успешное создание считается как created', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
         const faultStart = new Date(Date.now() - 60000).toISOString();
         db.query
             .mockResolvedValueOnce({ rows: [{ owned: false }] })   // [Q-03] подавление/верификация
@@ -129,7 +129,7 @@ describe('[AR-2] исходы проверок алертов попадают �
     });
 
     test('отказ гейта считается отдельно от создания', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(rule);
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(rule);
         // Одного сэмпла мало → гейт persistence отказывает.
         db.query
             .mockResolvedValueOnce({ rows: [{ owned: false }] })   // [Q-03] подавление/верификация

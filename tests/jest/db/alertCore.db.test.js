@@ -676,6 +676,33 @@ describe('[R-22/R-23] неполная сумма загрузки не выда
     });
 });
 
+describe('[U-04] выключенное правило не снимает фильтры', () => {
+    const setEnabled = (on) => db.query("UPDATE alert_rules SET enabled = $1 WHERE alert_type = 'LEAK_DETECTED'", [on]);
+    afterEach(() => setEnabled(true));
+
+    test('одиночный выброс датчика — ни одного алерта', async () => {
+        await setEnabled(false);
+        const c = await newController('U04-spike');
+        await sample(c, 0, { leak_sensor: true });
+
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).toBeNull();
+        expect(await alertRows('LEAK_DETECTED', 'controller', c)).toHaveLength(0);
+    });
+
+    test('подавление действует, устойчивая авария без подавления — алерт есть', async () => {
+        await setEnabled(false);
+        const c = await newController('U04-held');
+        for (const ago of [120, 60, 0]) await sample(c, ago, { leak_sensor: true });
+        const mute = await db.query(
+            `INSERT INTO alert_suppressions (infrastructure_type, infrastructure_id, alert_type, suppress_until, reason)
+             VALUES ('controller', $1, 'LEAK_DETECTED', NOW() + INTERVAL '1 hour', 'faulty_sensor') RETURNING *`, [c]);
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).toBeNull();
+
+        await db.query('DELETE FROM alert_suppressions WHERE infrastructure_id = $1', [mute.rows[0].infrastructure_id]);
+        expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).not.toBeNull();
+    });
+});
+
 describe('[R-04] течь терпит одиночный здоровый сэмпл; напряжение и отопление — нет', () => {
     const gate = (type, severity, c, since) => alertGates.checkPersistenceGate(
         { type, severity, infrastructure_type: 'controller', infrastructure_id: c },

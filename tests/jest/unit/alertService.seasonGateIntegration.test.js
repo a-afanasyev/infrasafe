@@ -25,7 +25,7 @@ jest.mock('../../../src/utils/circuitBreaker', () => ({
 jest.mock('../../../src/services/analyticsService', () => ({ getTransformerLoad: jest.fn() }));
 jest.mock('../../../src/services/ukIntegrationService', () => ({ isEnabled: jest.fn().mockResolvedValue(false) }));
 jest.mock('../../../src/services/uk/alertForwarder', () => ({ resolveBuildingIds: jest.fn() }));
-jest.mock('../../../src/models/AlertRule', () => ({ findByTypeAndSeverity: jest.fn() }));
+jest.mock('../../../src/models/AlertRule', () => ({ findPolicyByTypeAndSeverity: jest.fn() }));
 
 const db = require('../../../src/config/database');
 const logger = require('../../../src/utils/logger');
@@ -60,7 +60,7 @@ describe('[B-009] createAlert — сезонный гейт', () => {
     });
 
     test('вне сезона алерт не создаётся и НИ ОДНОГО запроса в БД не уходит', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
 
         const result = await alertService.createAlert(HEATING_ALERT, { now: at(7, 25) });
 
@@ -74,7 +74,7 @@ describe('[B-009] createAlert — сезонный гейт', () => {
     // реализован только для LEAK_DETECTED + controller), поэтому внутри сезона
     // алерт должен дойти до INSERT и создаться.
     test('внутри сезона алерт создаётся', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
         db.query.mockResolvedValue({ rows: [{ alert_id: 91, created_at: new Date().toISOString() }] });
 
         const result = await alertService.createAlert(HEATING_ALERT, { now: at(12, 1) });
@@ -85,7 +85,7 @@ describe('[B-009] createAlert — сезонный гейт', () => {
     });
 
     test('правило без окна ведёт себя как до B-009 (регрессия на существующих правилах)', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(heatingRule(null, null));
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(heatingRule(null, null));
         db.query.mockResolvedValue({ rows: [{ alert_id: 92, created_at: new Date().toISOString() }] });
 
         const result = await alertService.createAlert(HEATING_ALERT, { now: at(7, 25) });
@@ -95,7 +95,7 @@ describe('[B-009] createAlert — сезонный гейт', () => {
     });
 
     test('bypassGates (ручная эскалация оператором) обходит и сезонный гейт', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(heatingRule('10-15', '04-15'));
         db.query.mockResolvedValue({ rows: [{ alert_id: 77, created_at: new Date().toISOString() }] });
 
         const result = await alertService.createAlert(
@@ -108,7 +108,7 @@ describe('[B-009] createAlert — сезонный гейт', () => {
     });
 
     test('нет подходящего правила → гейты не применяются (поведение сохранено)', async () => {
-        AlertRule.findByTypeAndSeverity.mockResolvedValue(null);
+        AlertRule.findPolicyByTypeAndSeverity.mockResolvedValue(null);
         db.query.mockResolvedValue({ rows: [{ alert_id: 78, created_at: new Date().toISOString() }] });
 
         const result = await alertService.createAlert(HEATING_ALERT, { now: at(7, 25) });

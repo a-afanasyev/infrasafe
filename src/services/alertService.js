@@ -700,7 +700,7 @@ class InfrastructureAlertService {
         const candidates = await this._voltageSeverityCandidates(controllerId);
 
         for (const severity of candidates) {
-            const rule = await AlertRule.findByTypeAndSeverity('VOLTAGE_ANOMALY', severity);
+            const rule = await AlertRule.findPolicyByTypeAndSeverity('VOLTAGE_ANOMALY', severity);
             if (!rule) {
                 return { severity, rule: null };
             }
@@ -1017,9 +1017,11 @@ class InfrastructureAlertService {
             // rule (TOCTOU-safe) and passes it as options.ruleSnapshot — use it
             // instead of re-reading (a re-read could see a just-disabled rule →
             // null → fail-open INSERT between check and insert).
+            // [U-04] Гейты действуют и при enabled=false: выключатель отменяет
+            // только заявку в УК (alertForwarder), а не защиту от ложных алертов.
             const AlertRule = require('../models/AlertRule');
             const rule = options.ruleSnapshot
-                || await AlertRule.findByTypeAndSeverity(alertData.type, alertData.severity);
+                || await AlertRule.findPolicyByTypeAndSeverity(alertData.type, alertData.severity);
             if (rule) {
                 // [B-009] Сезонный гейт идёт ПЕРВЫМ: он синхронный и не ходит в
                 // БД, а persistence-гейт агрегирует `metrics`. Вне сезона нет
