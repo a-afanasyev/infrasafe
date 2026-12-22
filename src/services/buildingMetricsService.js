@@ -78,7 +78,8 @@ const BUILDINGS_METRICS_QUERY = `
         ORDER BY m2.timestamp DESC
         LIMIT 1
     ) m ON true
-    WHERE ($1::float8 IS NULL OR b.latitude  BETWEEN $1 AND $2)
+    WHERE b.uk_deleted_at IS NULL
+      AND ($1::float8 IS NULL OR b.latitude  BETWEEN $1 AND $2)
       AND ($3::float8 IS NULL OR b.longitude BETWEEN $3 AND $4)
     ORDER BY b.building_id
     LIMIT $5
