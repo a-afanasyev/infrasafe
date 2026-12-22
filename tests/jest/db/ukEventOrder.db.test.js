@@ -24,8 +24,9 @@ if (!/test/i.test(DB_NAME)) {
 }
 
 const UK_SQL = fs.readFileSync(path.join(__dirname, '../../../database/init/03_uk_integration.sql'), 'utf8');
+const UK_REQUESTS_SQL = fs.readFileSync(path.join(__dirname, '../../../database/migrations/038_uk_requests.sql'), 'utf8');
 const ddl = (table) => new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n\\);`).exec(UK_SQL)[0];
-const TABLES = ['integration_log', 'alert_request_map', 'uk_outbox', 'infrastructure_alerts', 'buildings'];
+const TABLES = ['integration_log', 'alert_request_map', 'uk_outbox', 'infrastructure_alerts', 'buildings', 'uk_requests'];
 const drop = () => db.query(`DROP TABLE IF EXISTS ${TABLES.join(', ')} CASCADE`);
 
 const NUMBER = '261222-001';
@@ -58,6 +59,7 @@ beforeAll(async () => {
     await db.query('CREATE TABLE infrastructure_alerts (alert_id INTEGER, status VARCHAR(30))');
     await db.query(ddl('integration_log'));
     await db.query(ddl('alert_request_map'));
+    await db.query(UK_REQUESTS_SQL);
     alertEvents.on(alertEvents.EVENTS.UK_REQUEST_RESOLVED, onResolved);
 }, 20000);
 
@@ -251,5 +253,34 @@ describe('[U-18] время с миллисекундами и без', () => {
         await building('building.created', 'Новое', `${second}.900Z`);
         await building('building.updated', 'Старое', `${second}.123Z`);
         expect((await theBuilding()).name).toBe('Новое');
+    });
+});
+
+describe('[U-20] заявка, созданная в УК вручную', () => {
+    const HOUSE = randomUUID();
+    const reconcile = (state, timestamp) => requestProcessor.handleRequestWebhook({
+        event_id: randomUUID(), event: 'request.reconcile', timestamp,
+        request: { request_number: NUMBER, status: state, building_external_id: HOUSE }
+    });
+    const saved = async () => (await db.query('SELECT status, building_external_id FROM uk_requests')).rows;
+
+    test('смена статуса обновляет сохранённую строку и не стирает здание', async () => {
+        await reconcile('В работе', at(30));
+        await status('Отменена', at(5));
+
+        expect(await saved()).toEqual([{ status: 'Отменена', building_external_id: HOUSE }]);
+    });
+
+    test('запоздавшая смена статуса не открывает закрытую заявку', async () => {
+        await reconcile('Отменена', at(5));
+        await status('В работе', at(30));
+
+        expect((await saved())[0].status).toBe('Отменена');
+    });
+
+    test('до сверки строка не создаётся: без здания сверка её больше не прислала бы', async () => {
+        await status('В работе', at(30));
+
+        expect(await saved()).toEqual([]);
     });
 });

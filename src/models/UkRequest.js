@@ -17,6 +17,14 @@
 const db = require('../config/database');
 const logger = require('../utils/logger');
 
+// [review fix, defense-in-depth] status round-trips to a public JSON endpoint
+// (inventory union) — collapse control characters at write time so no future
+// consumer can be log/DOM-injected by a stored value. Mirrors safeLogValue.
+const cleanStatus = (status) => (typeof status === 'string'
+    // eslint-disable-next-line no-control-regex -- deliberate: stripping control chars IS the point
+    ? status.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
+    : status);
+
 class UkRequest {
     /**
      * Atomically upsert a reconciled UK request. Race-safe: concurrent
@@ -31,14 +39,6 @@ class UkRequest {
      */
     static async reconcile({ requestNumber, status, buildingExternalId }) {
         try {
-            // [review fix, defense-in-depth] status round-trips to a public
-            // JSON endpoint (inventory union) — collapse control characters
-            // at write time so no future consumer can be log/DOM-injected by
-            // a stored value. Mirrors the safeLogValue convention.
-            const safeStatus = typeof status === 'string'
-                // eslint-disable-next-line no-control-regex -- deliberate: stripping control chars IS the point
-                ? status.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
-                : status;
             const { rows } = await db.query(
                 `INSERT INTO uk_requests (uk_request_number, status, building_external_id)
                  VALUES ($1, $2, $3)
@@ -47,11 +47,29 @@ class UkRequest {
                      building_external_id = COALESCE(EXCLUDED.building_external_id, uk_requests.building_external_id),
                      last_reconciled_at = NOW()
                  RETURNING *`,
-                [requestNumber, safeStatus, buildingExternalId ?? null]
+                [requestNumber, cleanStatus(status), buildingExternalId ?? null]
             );
             return rows[0];
         } catch (error) {
             logger.error(`UkRequest.reconcile error: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * [U-20] Новый статус уже известной заявки. Строка НЕ создаётся: в
+     * `request.status_changed` нет здания, а сверка УК досылает только
+     * отсутствующие номера — созданная здесь заявка осталась бы без здания.
+     */
+    static async updateStatus(requestNumber, status) {
+        try {
+            await db.query(
+                `UPDATE uk_requests SET status = $2, last_reconciled_at = NOW()
+                 WHERE uk_request_number = $1`,
+                [requestNumber, cleanStatus(status)]
+            );
+        } catch (error) {
+            logger.error(`UkRequest.updateStatus error: ${error.message}`);
             throw error;
         }
     }

@@ -20,7 +20,7 @@ jest.mock('../../../src/models/AlertRequestMap', () => ({
     updateStatus: jest.fn(),
     areAllTerminal: jest.fn(),
 }));
-jest.mock('../../../src/models/UkRequest', () => ({ reconcile: jest.fn() }));
+jest.mock('../../../src/models/UkRequest', () => ({ reconcile: jest.fn(), updateStatus: jest.fn() }));
 jest.mock('../../../src/utils/logger', () => ({ info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() }));
 jest.mock('../../../src/services/uk/configProxy', () => ({ invalidateRequestCache: jest.fn() }));
 
