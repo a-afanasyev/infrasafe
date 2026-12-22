@@ -311,17 +311,27 @@ class AnalyticsService {
             }
 
             // Запрос исторических данных для прогноза
+            // [U-06] Ток трансформатора — СУММА по контроллерам домов, для
+            // которых он основной; среднее берётся внутри часа и контроллера.
+            // Сумма почасовых максимумов — верхняя оценка пика.
             const query = `
-                SELECT
-                    DATE_TRUNC('hour', m.timestamp) as hour,
-                    AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as avg_amperage,
-                    MAX(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as max_amperage
-                FROM metrics m
-                JOIN controllers c ON m.controller_id = c.controller_id
-                JOIN buildings b ON c.building_id = b.building_id
-                WHERE (b.primary_transformer_id = $1 OR b.backup_transformer_id = $1)
-                  AND m.timestamp > NOW() - INTERVAL '7 days'
-                GROUP BY DATE_TRUNC('hour', m.timestamp)
+                WITH per_controller AS (
+                    SELECT
+                        DATE_TRUNC('hour', m.timestamp) as hour,
+                        m.controller_id,
+                        AVG(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as avg_amperage,
+                        MAX(COALESCE(m.amperage_ph1, 0) + COALESCE(m.amperage_ph2, 0) + COALESCE(m.amperage_ph3, 0)) as max_amperage
+                    FROM metrics m
+                    JOIN controllers c ON m.controller_id = c.controller_id
+                    JOIN buildings b ON c.building_id = b.building_id
+                    WHERE b.primary_transformer_id = $1
+                      AND m.timestamp > NOW() - INTERVAL '7 days'
+                      AND (m.amperage_ph1 IS NOT NULL OR m.amperage_ph2 IS NOT NULL OR m.amperage_ph3 IS NOT NULL)
+                    GROUP BY 1, 2
+                )
+                SELECT hour, SUM(avg_amperage) as avg_amperage, SUM(max_amperage) as max_amperage
+                FROM per_controller
+                GROUP BY hour
                 ORDER BY hour DESC
                 LIMIT 168
             `;

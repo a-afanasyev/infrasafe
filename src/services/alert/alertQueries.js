@@ -15,8 +15,10 @@ const { alertTypeFamily, ALERT_RECENT_WINDOW_SECONDS } = require('./alertConstan
 // [AUD-001 PR-B] Current transformer load, bypassing the 24h-averaged MV and
 // the cache, so a recovered transformer doesn't reopen on stale samples.
 // [R-01] Load = SUM over controllers of each controller's current (each one
-// measures its own building's feeder) — the MV formula since migration 047,
-// LEAST(100, Σ total_amperage × 0.4 / power_kva × 100). Only buildings for
+// measures its own building's feeder) — the MV formula since migration 053,
+// LEAST(100, Σ total_amperage × 0.23 / power_kva × 100). [U-01] 0.23 kV is the
+// PHASE voltage: total_amperage adds up three phase currents, so the line
+// voltage (0.4) would overstate the load by √3. Only buildings for
 // which this transformer is PRIMARY count (a backup-fed building draws from its
 // primary). A controller with no sample since `observationSince` is left out of
 // the sum (SUM ignores it) instead of diluting it.
@@ -32,8 +34,8 @@ const { alertTypeFamily, ALERT_RECENT_WINDOW_SECONDS } = require('./alertConstan
 // Returns null when no controller contributes.
 //
 // [R-22] Because a silent controller drops out of the sum, the sum alone can't
-// tell "healthy" from "partial": 3 × 400 A on 500 kVA is 96 %, and with one
-// controller silent it reads 64 %. So the result also carries
+// tell "healthy" from "partial": 3 × 400 A on 287.5 kVA is 96 %, and with
+// one controller silent it reads 64 %. So the result also carries
 //   expected_controllers     — primary-fed controllers not put into
 //                              'maintenance' by an operator (or contributing
 //                              now). [R-25] Not "had current in the last 24 h":
@@ -53,7 +55,7 @@ async function getTransformerLoadSince(transformerId, observationSince, holdSeco
              COUNT(m.ts) AS sample_count,
              MAX(m.ts) AS last_metric_time,
              CASE WHEN t.power_kva > 0 THEN
-                 LEAST(100, SUM(m.total) FILTER (WHERE m.ts IS NOT NULL) * 0.4 / t.power_kva * 100)
+                 LEAST(100, SUM(m.total) FILTER (WHERE m.ts IS NOT NULL) * 0.23 / t.power_kva * 100)
              ELSE 0 END AS load_percent,
              COUNT(DISTINCT c.controller_id) FILTER (WHERE m.ts IS NOT NULL) AS contributing_controllers,
              COUNT(DISTINCT c.controller_id) FILTER (
