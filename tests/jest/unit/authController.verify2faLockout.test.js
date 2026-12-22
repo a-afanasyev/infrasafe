@@ -10,6 +10,8 @@ jest.mock('../../../src/utils/logger', () => ({
 jest.mock('../../../src/services/authService', () => ({
     generateTokens: jest.fn(),
     blacklistToken: jest.fn(),
+    release2FAAttempt: jest.fn().mockResolvedValue(undefined),
+    reserve2FAAttempt: jest.fn(),
     recordFailed2FA: jest.fn(),
     clearFailed2FA: jest.fn(),
 }));
@@ -36,8 +38,11 @@ const makeReq = (code) => ({
     tempUser: { user_id: 9, username: 'admin', role: 'admin' },
 });
 
+const RESERVED = { failed_attempts: 1, locked_until: null };
+
 beforeEach(() => {
     jest.clearAllMocks();
+    authService.reserve2FAAttempt.mockResolvedValue(RESERVED);
     authService.generateTokens.mockReturnValue({ accessToken: 'A', refreshToken: 'R' });
     authService.recordFailed2FA.mockResolvedValue(undefined);
     authService.clearFailed2FA.mockResolvedValue(undefined);
@@ -52,7 +57,7 @@ describe('[N-03] verify2FA и счётчик промахов', () => {
         await authController.verify2FA(makeReq('000000'), res, jest.fn());
 
         expect(res.status).toHaveBeenCalledWith(401);
-        expect(authService.recordFailed2FA).toHaveBeenCalledWith(9);
+        expect(authService.recordFailed2FA).toHaveBeenCalledWith(9, RESERVED);
         expect(authService.clearFailed2FA).not.toHaveBeenCalled();
     });
 
@@ -61,7 +66,7 @@ describe('[N-03] verify2FA и счётчик промахов', () => {
 
         await authController.verify2FA(makeReq('123456'), makeRes(), jest.fn());
 
-        expect(authService.recordFailed2FA).toHaveBeenCalledWith(9);
+        expect(authService.recordFailed2FA).toHaveBeenCalledWith(9, RESERVED);
     });
 
     test('верный код — счётчик снят, промах не записан', async () => {
@@ -71,6 +76,16 @@ describe('[N-03] verify2FA и счётчик промахов', () => {
 
         expect(authService.clearFailed2FA).toHaveBeenCalledWith(9);
         expect(authService.recordFailed2FA).not.toHaveBeenCalled();
+    });
+
+    test('[U-14] попыток не осталось — 401, код даже не сверяется', async () => {
+        authService.reserve2FAAttempt.mockRejectedValue(Object.assign(new Error('locked'), { code: 'ACCOUNT_LOCKED' }));
+        const res = makeRes();
+
+        await authController.verify2FA(makeReq('123456'), res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(totpService.verifyCode).not.toHaveBeenCalled();
     });
 
     test('сбой записи промаха не превращает отказ в успех и не молчит', async () => {

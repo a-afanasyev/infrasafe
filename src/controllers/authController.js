@@ -410,7 +410,27 @@ const verify2FA = async (req, res, next) => {
             return res.status(400).json({ error: '2FA code is required' });
         }
 
-        const result = await totpService.verifyCode(user.user_id, code);
+        // [U-14] Попытка резервируется ДО сверки: иначе параллельный залп
+        // сверялся весь, прежде чем пятый промах ставил блокировку.
+        let reservation;
+        try {
+            reservation = await authService.reserve2FAAttempt(user.user_id);
+        } catch (lockError) {
+            if (lockError.code !== 'ACCOUNT_LOCKED') throw lockError;
+            authEvent(req, 'twofa_failed', { user_id: user.user_id });
+            return res.status(401).json({ error: 'Invalid 2FA code' });
+        }
+
+        let result;
+        try {
+            result = await totpService.verifyCode(user.user_id, code);
+        } catch (verifyError) {
+            // Сверка не состоялась — это не промах. Исходная ошибка важнее сбоя возврата.
+            await authService.release2FAAttempt(user.user_id).catch((e) => {
+                logger.error(`verify2FA: попытка 2FA для user_id=${user.user_id} не возвращена: ${e.message}`);
+            });
+            throw verifyError;
+        }
 
         if (!result.valid) {
             // [N-03] Промах считается на АККАУНТ: без этого ограничителем был
@@ -418,7 +438,7 @@ const verify2FA = async (req, res, next) => {
             // temp-токен. Сбой записи не отменяет отказ — код всё равно неверен,
             // — но и не молчит: счётчик, который перестал считать, надо видеть.
             try {
-                await authService.recordFailed2FA(user.user_id);
+                await authService.recordFailed2FA(user.user_id, reservation);
             } catch (lockoutError) {
                 logger.error(`verify2FA: промах 2FA для user_id=${user.user_id} не записан: ${lockoutError.message}`);
             }

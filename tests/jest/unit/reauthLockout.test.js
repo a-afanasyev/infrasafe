@@ -38,14 +38,15 @@ jest.mock('bcrypt', () => ({
 }));
 jest.mock('../../../src/models/AccountLockout', () => ({
     get: jest.fn().mockResolvedValue(null),
-    recordFailedAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
+    reserveAttempt: jest.fn().mockResolvedValue({ failed_attempts: 1, locked_until: null }),
     clearAttempts: jest.fn().mockResolvedValue(undefined),
     cleanup: jest.fn().mockResolvedValue(0)
 }));
 jest.mock('../../../src/models/User', () => ({
     findAuthProjection: jest.fn(),
     getActivePasswordHash: jest.fn(),
-    updatePassword: jest.fn().mockResolvedValue(undefined)
+    updatePassword: jest.fn().mockResolvedValue(undefined),
+    lockUntil: jest.fn().mockResolvedValue(undefined)
 }));
 
 const bcrypt = require('bcrypt');
@@ -71,24 +72,23 @@ beforeEach(() => {
     User.findAuthProjection.mockResolvedValue({ ...ACTIVE_USER });
     User.getActivePasswordHash.mockResolvedValue('$2b$12$storedhash');
     AccountLockout.get.mockResolvedValue(null);
-    AccountLockout.recordFailedAttempt.mockResolvedValue({ failed_attempts: 1, locked_until: null });
+    AccountLockout.reserveAttempt.mockResolvedValue({ failed_attempts: 1, locked_until: null });
 });
 
 describe('[M-5] verifyReauthPassword считается в блокировке', () => {
     // [Q-15] Ключ — `reauth:uid:<id>`, а не голое имя: имя вида `acct:uid:1`
     // писало бы в чужую строку той же таблицы.
-    test('промах записывается в счётчик reauth:uid:<id> И по user_id', async () => {
+    test('пятый промах запирает учётную запись целиком', async () => {
+        const until = new Date(Date.now() + 60000);
+        AccountLockout.reserveAttempt.mockResolvedValue({ failed_attempts: 5, locked_until: until });
         bcrypt.compare.mockResolvedValueOnce(false);
 
         const result = await authService.verifyReauthPassword(7, 'guess');
 
         expect(result.ok).toBe(false);
         expect(result.reason).toBe('bad_password');
-        // user_id обязателен: именно он переносит блокировку на
-        // users.account_locked_until, а её и проверяет auth-middleware.
-        expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledWith(
-            'reauth:uid:7', expect.any(Number), expect.any(Number), 7
-        );
+        expect(AccountLockout.reserveAttempt).toHaveBeenCalledWith('reauth:uid:7', 5, expect.any(Number));
+        expect(User.lockUntil).toHaveBeenCalledWith(7, until);
     });
 
     test('успешная проверка сбрасывает счётчик', async () => {
@@ -98,7 +98,7 @@ describe('[M-5] verifyReauthPassword считается в блокировке'
 
         expect(result.ok).toBe(true);
         expect(AccountLockout.clearAttempts).toHaveBeenCalledWith('reauth:uid:7');
-        expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
+        expect(User.lockUntil).not.toHaveBeenCalled();
     });
 
     test('заблокированный аккаунт отвергается ДО сравнения пароля', async () => {
@@ -145,7 +145,7 @@ describe('[M-5] verifyReauthPassword считается в блокировке'
         expect(result).toMatchObject({ ok: false, reason: 'no_user' });
         // Ключа блокировки нет — писать попытку некуда, а придумывать ключ
         // из user_id значило бы завести второе ведро счётчиков.
-        expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
+        expect(AccountLockout.reserveAttempt).not.toHaveBeenCalled();
     });
 
     test('пользователь без пароля — no_user, без сравнения', async () => {
@@ -165,9 +165,7 @@ describe('[M-5] changePassword — тот же оракул, та же защи�
         await expect(authService.changePassword(7, 'guess', 'NewPass123!'))
             .rejects.toMatchObject({ code: 'INVALID_CURRENT_PASSWORD' });
 
-        expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledWith(
-            'reauth:uid:7', expect.any(Number), expect.any(Number), 7
-        );
+        expect(AccountLockout.reserveAttempt).toHaveBeenCalledWith('reauth:uid:7', 5, expect.any(Number));
     });
 
     test('заблокированный аккаунт не может сменить пароль', async () => {

@@ -14,10 +14,11 @@
  */
 jest.mock('../../../src/models/AccountLockout', () => ({
     get: jest.fn(),
-    recordFailedAttempt: jest.fn(),
+    reserveAttempt: jest.fn(),
     clearAttempts: jest.fn(),
     cleanup: jest.fn().mockResolvedValue(0),
 }));
+jest.mock('../../../src/models/User', () => ({ lockUntil: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../../src/config/database', () => ({ query: jest.fn() }));
 jest.mock('../../../src/utils/logger', () => ({
     info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn(),
@@ -29,38 +30,37 @@ jest.mock('../../../src/services/cacheService', () => ({
 }));
 
 const AccountLockout = require('../../../src/models/AccountLockout');
+const User = require('../../../src/models/User');
 const authService = require('../../../src/services/authService');
 
 beforeEach(() => {
     jest.clearAllMocks();
     AccountLockout.get.mockResolvedValue(null);
-    AccountLockout.recordFailedAttempt.mockResolvedValue({ failed_attempts: 1, locked_until: null });
+    AccountLockout.reserveAttempt.mockResolvedValue({ failed_attempts: 1, locked_until: null });
     AccountLockout.clearAttempts.mockResolvedValue(undefined);
 });
 
-describe('[N-03] recordFailed2FA', () => {
-    test('промах пишется под ключом пользователя с зеркалом в users', async () => {
-        await authService.recordFailed2FA(7);
+describe('[N-03/U-14] попытка второго фактора', () => {
+    test('резервируется под ключом пользователя', async () => {
+        await authService.reserve2FAAttempt(7);
 
-        expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledWith(
-            '2fa:user:7', authService.maxLoginAttempts, expect.any(Number), 7
-        );
+        expect(AccountLockout.reserveAttempt).toHaveBeenCalledWith('2fa:user:7', authService.maxLoginAttempts, expect.any(Number));
     });
 
-    // Истёкшая блокировка сбрасывается внутри атомарного UPSERT модели
-    // (accountLockout.db.test.js). Сервис не должен делать это сам отдельным
-    // «прочитать → очистить»: между шагами параллельный промах успевал выставить
-    // свежую блокировку, и устаревшая очистка её стирала (ревью N-03).
-    test('ровно одна атомарная запись — без отдельного чтения и очистки', async () => {
-        AccountLockout.get.mockResolvedValue({
-            failed_attempts: 5, locked_until: new Date(Date.now() - 1000),
-        });
+    test('номер сверх порога — отказ до сверки кода', async () => {
+        AccountLockout.reserveAttempt.mockResolvedValue({ failed_attempts: 6, locked_until: new Date() });
 
-        await authService.recordFailed2FA(7);
+        await expect(authService.reserve2FAAttempt(7)).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    });
 
-        expect(AccountLockout.recordFailedAttempt).toHaveBeenCalledTimes(1);
-        expect(AccountLockout.get).not.toHaveBeenCalled();
-        expect(AccountLockout.clearAttempts).not.toHaveBeenCalled();
+    test('учётную запись запирает промах на пороге, не раньше', async () => {
+        const until = new Date(Date.now() + 60000);
+
+        await authService.recordFailed2FA(7, { failed_attempts: 4, locked_until: null });
+        expect(User.lockUntil).not.toHaveBeenCalled();
+
+        await authService.recordFailed2FA(7, { failed_attempts: 5, locked_until: until });
+        expect(User.lockUntil).toHaveBeenCalledWith(7, until);
     });
 });
 
@@ -81,7 +81,7 @@ describe('[N-03] ключ 2FA нельзя подделать через фор�
             .rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
 
         expect(AccountLockout.get).not.toHaveBeenCalled();
-        expect(AccountLockout.recordFailedAttempt).not.toHaveBeenCalled();
+        expect(AccountLockout.reserveAttempt).not.toHaveBeenCalled();
     });
 });
 

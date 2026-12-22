@@ -10,6 +10,8 @@ jest.mock('../../../src/services/authService', () => ({
     verifyReauthPassword: jest.fn(),
     // [P1-V1] logout now best-effort blacklists the refresh token too
     blacklistToken: jest.fn(),
+    release2FAAttempt: jest.fn().mockResolvedValue(undefined),
+    reserve2FAAttempt: jest.fn(),
     recordFailed2FA: jest.fn(),
     clearFailed2FA: jest.fn(),
     reserveEnrollmentAttempt: jest.fn(),
