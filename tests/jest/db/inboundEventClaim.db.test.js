@@ -41,6 +41,9 @@ afterAll(async () => {
     await db.close();
 });
 
+// Незавершённая строка прошлого теста держала бы ту же сущность [U-18].
+beforeEach(() => db.query('TRUNCATE integration_log'));
+
 describe('[U-03] захват входящего события', () => {
     test('свежий pending — «ещё обрабатывается», а не «уже обработано»', async () => {
         const id = randomUUID();

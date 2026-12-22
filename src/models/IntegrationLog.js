@@ -60,15 +60,31 @@ class IntegrationLog {
     }
 
     /**
-     * [U-18] Последние принятые от УК события той же сущности, кроме самого
-     * excludeId. `pending` тоже считается: оно прямо сейчас применяется.
+     * [U-18] Применяется ли прямо сейчас другое событие УК той же сущности.
+     * Старше PENDING_STALE_MINUTES — брошенное упавшим процессом, не считается.
+     * @returns {Promise<boolean>}
+     */
+    static async hasOtherPendingFromUK(entityType, entityId, excludeId) {
+        const { rows } = await db.query(
+            `SELECT 1 FROM integration_log
+             WHERE direction = 'from_uk' AND entity_type = $1 AND entity_id = $2
+               AND id <> $3 AND status = 'pending'
+               AND created_at >= NOW() - make_interval(mins => $4::int)
+             LIMIT 1`,
+            [entityType, entityId, excludeId, PENDING_STALE_MINUTES]
+        );
+        return rows.length > 0;
+    }
+
+    /**
+     * [U-18] Последние применённые события УК той же сущности, кроме excludeId.
      * @returns {Promise<Array<{action:string, payload:Object}>>}
      */
     static async findRecentFromUK(entityType, entityId, excludeId) {
         const { rows } = await db.query(
             `SELECT action, payload FROM integration_log
              WHERE direction = 'from_uk' AND entity_type = $1 AND entity_id = $2
-               AND id <> $3 AND status IN ('pending', 'success')
+               AND id <> $3 AND status = 'success'
              ORDER BY id DESC LIMIT 50`,
             [entityType, entityId, excludeId]
         );

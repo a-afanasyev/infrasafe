@@ -12,6 +12,7 @@
  *     ответ «успех» заставил бы УК забыть событие, хотя оно может не
  *     обработаться;
  *   иначе — обработано раньше, возвращается null.
+ * Тот же отказ — если прямо сейчас применяется другое событие той же сущности [U-18].
  */
 
 const IntegrationLog = require('../../models/IntegrationLog');
@@ -24,6 +25,16 @@ const EVENT_IN_PROGRESS = 'EVENT_IN_PROGRESS';
  * @throws {Error} code EVENT_IN_PROGRESS — событие сейчас обрабатывается.
  */
 async function claimInboundEvent(data) {
+    const logEntry = await claimRow(data);
+    if (logEntry) await ensureEntityFree(logEntry);
+    return logEntry;
+}
+
+function inProgressError(message) {
+    return Object.assign(new Error(message), { code: EVENT_IN_PROGRESS });
+}
+
+async function claimRow(data) {
     try {
         return await IntegrationLog.create({ ...data, status: 'pending' });
     } catch (error) {
@@ -36,48 +47,74 @@ async function claimInboundEvent(data) {
     const current = await IntegrationLog.findByEventId(data.event_id);
     if (current && current.status === 'success') return null;
 
-    const busy = new Error('Event is being processed');
-    busy.code = EVENT_IN_PROGRESS;
-    throw busy;
+    throw inProgressError('Event is being processed');
+}
+
+/**
+ * [U-18] Одно событие на сущность за раз: УК может слать их параллельно.
+ * Замок — сама строка `pending`: она записана ДО этой проверки, поэтому из двух
+ * одновременных событий хотя бы одно увидит другое, в том числе из соседней
+ * реплики. Уступившее помечается `error` — повтор УК возьмёт его сразу. Ждать на
+ * блокировке БД нельзя: ожидающие заняли бы пул, нужный тому, кто её держит.
+ */
+async function ensureEntityFree(logEntry) {
+    let reason = null;
+    try {
+        const busy = await IntegrationLog.hasOtherPendingFromUK(logEntry.entity_type, logEntry.entity_id, logEntry.id);
+        if (!busy) return;
+        reason = inProgressError('Another event of the same entity is being processed');
+    } catch (error) {
+        reason = error;
+    }
+    await IntegrationLog.updateStatus(logEntry.id, 'error', reason.message);
+    throw reason;
 }
 
 // Метка дальше этого запаса в будущем — сбой часов, а не порядок событий:
 // иначе одно такое событие запирало бы сущность для всех следующих.
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 
-/** Время создания события на стороне УК, мс; NaN — нет или не разобрать. */
+/**
+ * Время создания события на стороне УК; null — нет или не разобрать.
+ * @returns {{ms:number, exact:boolean}|null} exact — указаны доли секунды.
+ */
 function eventTime(payload) {
-    const time = typeof payload?.timestamp === 'string' ? Date.parse(payload.timestamp) : NaN;
-    return time > Date.now() + MAX_FUTURE_MS ? NaN : time;
+    const raw = payload?.timestamp;
+    const ms = typeof raw === 'string' ? Date.parse(raw) : NaN;
+    if (Number.isNaN(ms) || ms > Date.now() + MAX_FUTURE_MS) return null;
+    return { ms, exact: /\.\d/.test(raw) };
+}
+
+// УК переходит с секунд на миллисекунды, и приходят оба формата. Внутри одной
+// секунды они несравнимы: «…30Z» может быть и позже, чем «…30.123Z».
+function isNewer(a, b) {
+    if (a.exact && b.exact) return a.ms > b.ms;
+    return Math.floor(a.ms / 1000) > Math.floor(b.ms / 1000);
 }
 
 /**
- * [U-18] Самое свежее по времени события из уже принятых для той же сущности.
+ * [U-18] Самое свежее по времени события из уже применённых для той же сущности.
  * УК повторяет доставку до 30 минут, поэтому порядок прихода — не порядок событий.
- *
- * ponytail: проверка и запись — не одна транзакция. Два события одной сущности,
- * пришедшие в одну миллисекунду, могут разойтись; если УК начнёт слать их
- * параллельно — advisory-лок на сущность.
  *
  * @param {Object} logEntry - Строка захваченного события.
  * @param {string[]} [actions] - Какие события учитывать (по умолчанию все).
- * @returns {Promise<{time:number, payload:Object}|null>}
+ * @returns {Promise<{time:Object, payload:Object}|null>}
  */
 async function latestOtherEvent(logEntry, actions = null) {
     const rows = await IntegrationLog.findRecentFromUK(logEntry.entity_type, logEntry.entity_id, logEntry.id);
     return rows
         .filter((row) => !actions || actions.includes(row.action))
         .map((row) => ({ time: eventTime(row.payload), payload: row.payload }))
-        .filter(({ time }) => !Number.isNaN(time))
-        .reduce((latest, item) => (latest && latest.time >= item.time ? latest : item), null);
+        .filter(({ time }) => time !== null)
+        .reduce((latest, item) => (latest && !isNewer(item.time, latest.time) ? latest : item), null);
 }
 
 /** [U-18] Запоздало ли событие. Без разборчивого времени — применяем как раньше. */
 async function isStaleEvent(logEntry, payload, actions = null) {
     const time = eventTime(payload);
-    if (Number.isNaN(time)) return false;
+    if (!time) return false;
     const latest = await latestOtherEvent(logEntry, actions);
-    return latest !== null && latest.time > time;
+    return latest !== null && isNewer(latest.time, time);
 }
 
 module.exports = { claimInboundEvent, latestOtherEvent, isStaleEvent, EVENT_IN_PROGRESS };

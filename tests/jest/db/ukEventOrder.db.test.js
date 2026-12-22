@@ -15,6 +15,8 @@ const db = require('../../../src/config/database');
 const alertEvents = require('../../../src/events/alertEvents');
 const buildingSync = require('../../../src/services/uk/buildingSync');
 const requestProcessor = require('../../../src/services/uk/requestProcessor');
+const Building = require('../../../src/models/Building');
+const { EVENT_IN_PROGRESS } = require('../../../src/services/uk/inboundEvent');
 
 const DB_NAME = process.env.DB_NAME || '';
 if (!/test/i.test(DB_NAME)) {
@@ -155,5 +157,99 @@ describe('[U-18] заявки', () => {
 
         expect(await mapping()).toMatchObject({ status: 'resolved' });
         expect(resolved).toEqual([42]);
+    });
+});
+
+// УК отправляет события одной сущности параллельно (два процесса, повторы).
+describe('[U-18] одновременные события одной сущности', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('пока одно применяется, другое получает «повторите позже», затем проходит', async () => {
+        await building('building.created', 'Первое', at(60));
+
+        // Старое событие остановлено уже после проверки порядка — перед записью.
+        const original = Building.updateFromUK.bind(Building);
+        let reached;
+        let release;
+        const atWrite = new Promise((r) => { reached = r; });
+        const gate = new Promise((r) => { release = r; });
+        jest.spyOn(Building, 'updateFromUK').mockImplementationOnce(async (...args) => {
+            reached();
+            await gate;
+            return original(...args);
+        });
+        const old = building('building.updated', 'Старое', at(30));
+        await atWrite;
+
+        const event = { event_id: randomUUID(), event: 'building.updated', timestamp: at(5), building: { id: 7, name: 'Новое', address: 'Новое', town: 'Двор' } };
+        await expect(buildingSync.handleBuildingWebhook(event)).rejects.toMatchObject({ code: EVENT_IN_PROGRESS });
+        await building('building.created', 'Сосед', at(5), 8); // другое здание не ждёт
+
+        release();
+        await old;
+        await buildingSync.handleBuildingWebhook(event); // повтор УК — сразу, без 10 минут
+
+        expect((await db.query("SELECT name FROM buildings WHERE name <> 'Сосед'")).rows).toEqual([{ name: 'Новое' }]);
+    });
+
+    test('залп: одновременно пишет не больше одного, после повторов остаётся самое новое', async () => {
+        await building('building.created', 'Исходное', at(60));
+        const original = Building.updateFromUK.bind(Building);
+        let running = 0;
+        let peak = 0;
+        jest.spyOn(Building, 'updateFromUK').mockImplementation(async (...args) => {
+            running += 1;
+            peak = Math.max(peak, running);
+            await db.query('SELECT pg_sleep(0.02)');
+            const row = await original(...args);
+            running -= 1;
+            return row;
+        });
+
+        let queue = Array.from({ length: 8 }, (_, i) => ({
+            event_id: randomUUID(), event: 'building.updated', timestamp: at(8 - i),
+            building: { id: 7, name: `v${i}`, address: 'x', town: 'Двор' }
+        }));
+        for (let round = 0; queue.length && round < 20; round += 1) {
+            const results = await Promise.allSettled(queue.map((e) => buildingSync.handleBuildingWebhook(e)));
+            for (const r of results) if (r.status === 'rejected') expect(r.reason.code).toBe(EVENT_IN_PROGRESS);
+            queue = queue.filter((_, i) => results[i].status === 'rejected');
+            // УК разводит повторы по времени; без этого ничья может повторяться.
+            if (queue.length) await buildingSync.handleBuildingWebhook(queue.pop());
+        }
+
+        expect(queue).toHaveLength(0);
+        expect(peak).toBe(1);
+        expect((await theBuilding()).name).toBe('v7');
+    });
+
+    test('брошенное (упал процесс) событие запирает сущность не дольше 10 минут', async () => {
+        const insert = (minutes) => db.query(
+            `INSERT INTO integration_log (event_id, direction, entity_type, entity_id, action, payload, status, created_at)
+             VALUES ($1, 'from_uk', 'building', '7', 'building.updated', $2, 'pending', NOW() - make_interval(mins => $3::int))`,
+            [randomUUID(), { timestamp: at(1) }, minutes]
+        );
+        await insert(11);
+        await building('building.created', 'Дом', at(5));
+        expect((await theBuilding()).name).toBe('Дом');
+
+        await insert(1);
+        await expect(building('building.updated', 'Дом 2', at(0))).rejects.toMatchObject({ code: EVENT_IN_PROGRESS });
+    });
+});
+
+describe('[U-18] время с миллисекундами и без', () => {
+    const second = '2026-12-01T10:15:30';
+
+    test('в пределах одной секунды формат без долей не считается более старым', async () => {
+        await building('building.created', 'А', `${second}.123Z`);
+        await building('building.updated', 'Б', `${second}Z`);
+        expect((await theBuilding()).name).toBe('Б');
+    });
+
+    test('оба с миллисекундами — различаются внутри секунды', async () => {
+        await building('building.created', 'Новое', `${second}.900Z`);
+        await building('building.updated', 'Старое', `${second}.123Z`);
+        expect((await theBuilding()).name).toBe('Новое');
     });
 });
