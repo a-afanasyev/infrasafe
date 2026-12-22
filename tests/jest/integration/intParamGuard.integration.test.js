@@ -90,7 +90,6 @@ describe('[R2-16] admin-роутер: нечисловой :id → 400, не 500
 describe('[R2-16] power-analytics: именованные параметры', () => {
     test.each([
         ['/api/power-analytics/buildings/abc'],
-        ['/api/power-analytics/lines/abc'],
         ['/api/power-analytics/transformers/abc'],
     ])('GET %s → 400', async (url) => {
         const res = await request(app).get(url).set('Authorization', auth);

@@ -1,9 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const powerAnalyticsController = require('../controllers/powerAnalyticsController');
-const { applyCrudRateLimit } = require('../middleware/rateLimiter');
-const { isAdmin } = require('../middleware/auth');
-// [R2-16] non-numeric :buildingId/:lineId/:transformerId → 400, а не pg-500.
+// [R2-16] non-numeric :buildingId/:transformerId → 400, а не pg-500.
 const { validateIntParam } = require('../middleware/validators');
 
 /**
@@ -32,33 +30,6 @@ router.get('/buildings', powerAnalyticsController.getBuildingsPower);
  *           type: integer
  */
 router.get('/buildings/:buildingId', validateIntParam('buildingId'), powerAnalyticsController.getBuildingPower);
-
-/**
- * @swagger
- * /api/power-analytics/lines:
- *   get:
- *     summary: Получить суммарную мощность всех линий
- *     tags: [Power Analytics]
- *     responses:
- *       200:
- *         description: Список линий с детализацией мощности по фазам
- */
-router.get('/lines', powerAnalyticsController.getLinesPower);
-
-/**
- * @swagger
- * /api/power-analytics/lines/{lineId}:
- *   get:
- *     summary: Получить мощность конкретной линии
- *     tags: [Power Analytics]
- *     parameters:
- *       - in: path
- *         name: lineId
- *         required: true
- *         schema:
- *           type: integer
- */
-router.get('/lines/:lineId', validateIntParam('lineId'), powerAnalyticsController.getLinePower);
 
 /**
  * @swagger
@@ -93,19 +64,5 @@ router.get('/transformers/:transformerId', validateIntParam('transformerId'), po
 // Потребителей не было (ни фронт, ни тесты, ни bash-смоки). Если анализ
 // дисбаланса фаз понадобится — заводить вместе с реализацией в
 // powerAnalyticsService, а не заглушкой.
-
-/**
- * @swagger
- * /api/power-analytics/refresh:
- *   post:
- *     summary: Обновить данные о мощности
- *     tags: [Power Analytics]
- *     security:
- *       - bearerAuth: []
- *     responses:
- *       200:
- *         description: Данные успешно обновлены
- */
-router.post('/refresh', applyCrudRateLimit, isAdmin, powerAnalyticsController.refreshPowerViews);
 
 module.exports = router;

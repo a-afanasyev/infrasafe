@@ -1623,55 +1623,8 @@ class MapLayersControl {
                 ${technicalParams}
                 ${lineMaterial ? `<p style="margin: 5px 0;"><strong>Материал:</strong> ${lineMaterial}</p>` : ''}
                 ${lineBranchesCount > 0 ? `<p style="margin: 5px 0;"><strong>Ответвлений:</strong> ${lineBranchesCount}</p>` : ''}
-                
-                <!-- Power data for electricity lines - placeholder -->
-                ${lineData.line_type === 'electricity' ? `<div id="line-power-${lineData.line_id}" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,0.1);"><p style="color: ${MLC_T('--muted-foreground', '#718096')}; font-size: 12px;">Загрузка данных мощности...</p></div>` : ''}
             </div>
         `;
-        
-        // Для линий электричества загружаем данные мощности асинхронно
-        if (lineData.line_type === 'electricity' && lineData.line_id) {
-            setTimeout(async () => {
-                try {
-                    const powerResponse = await fetch(`${this.apiBaseUrl}/power-analytics/lines/${lineData.line_id}`);
-                    if (powerResponse.ok) {
-                        const powerData = await powerResponse.json();
-                        const powerContainer = document.getElementById(`line-power-${lineData.line_id}`);
-                        
-                        if (powerContainer && powerData.data) {
-                            const lineP = powerData.data;
-                            const totalPower = parseFloat(lineP.total_power_kw) || 0;
-                            const buildingsCount = lineP.buildings_count || 0;
-                            
-                            powerContainer.textContent = '';
-
-                            const p1 = document.createElement('p');
-                            p1.style.cssText = `margin: 5px 0; color: ${MLC_T('--popup-body', '#2d3748')};`;
-                            const icon1 = document.createElement('strong');
-                            icon1.textContent = '⚡ Суммарная нагрузка:';
-                            p1.appendChild(icon1);
-                            p1.appendChild(document.createTextNode(` ${(parseFloat(totalPower) || 0).toFixed(2)} кВт`));
-
-                            const p2 = document.createElement('p');
-                            p2.style.cssText = `margin: 5px 0; font-size: 12px; color: ${MLC_T('--power-label', '#4a5568')};`;
-                            const ph1 = (parseFloat(lineP.total_power_ph1_kw) || 0).toFixed(1);
-                            const ph2 = (parseFloat(lineP.total_power_ph2_kw) || 0).toFixed(1);
-                            const ph3 = (parseFloat(lineP.total_power_ph3_kw) || 0).toFixed(1);
-                            p2.textContent = `Зданий на линии: ${parseInt(buildingsCount, 10) || 0} | По фазам: ${ph1} / ${ph2} / ${ph3} кВт`;
-
-                            powerContainer.appendChild(p1);
-                            powerContainer.appendChild(p2);
-                        }
-                    }
-                } catch (error) {
-                    console.warn('Не удалось загрузить данные мощности для линии:', error);
-                    const powerContainer = document.getElementById(`line-power-${lineData.line_id}`);
-                    if (powerContainer) {
-                        powerContainer.textContent = '';
-                    }
-                }
-            }, 100);
-        }
         
         // Санитизируем popup перед использованием
         return this.sanitizePopup(popupHTML);

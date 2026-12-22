@@ -54,7 +54,6 @@ class SimpleRateLimiter {
     constructor(options = {}) {
         this.windowMs = options.windowMs || 60000; // 1 минута
         this.max = options.max || 100; // максимум запросов
-        this.skipSuccessfulRequests = options.skipSuccessfulRequests || false;
         this.message = options.message || 'Слишком много запросов. Попробуйте позже.';
         this.standardHeaders = options.standardHeaders !== false;
         this.legacyHeaders = options.legacyHeaders !== false;
@@ -559,7 +558,6 @@ const crudLimiter = new SimpleRateLimiter({
     windowMs: 60 * 1000,
     max: 60,
     message: 'Слишком много операций создания/изменения данных. Попробуйте позже.',
-    skipSuccessfulRequests: false,
     namespace: 'crud'
 });
 

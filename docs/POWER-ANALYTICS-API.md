@@ -62,45 +62,6 @@ GET /api/power-analytics/buildings/36
 
 ---
 
-### 🔌 Линии электропередач
-
-#### Получить суммарную мощность всех линий
-```http
-GET /api/power-analytics/lines
-```
-
-**Ответ:**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "line_id": 21,
-      "line_name": "Линия Себзор",
-      "transformer_id": "TR-001",
-      "voltage_kv": 10.0,
-      "buildings_count": 3,
-      "total_power_ph1_kw": 20.45,
-      "total_power_ph2_kw": 18.32,
-      "total_power_ph3_kw": 19.87,
-      "total_power_kw": 58.64,
-      "avg_voltage_ph1": 215.3,
-      "avg_voltage_ph2": 217.1,
-      "avg_voltage_ph3": 214.8,
-      "last_measurement_time": "2025-11-01T20:45:00Z"
-    }
-  ],
-  "count": 2
-}
-```
-
-#### Получить мощность конкретной линии
-```http
-GET /api/power-analytics/lines/21
-```
-
----
-
 ### ⚡ Трансформаторы
 
 #### Получить загрузку всех трансформаторов
@@ -186,26 +147,6 @@ GET /api/power-analytics/phase-imbalance
 
 ---
 
-### 🔄 Обновление данных
-
-#### Обновить материализованные представления
-```http
-POST /api/power-analytics/refresh
-Authorization: Bearer <JWT_TOKEN>
-```
-
-**Ответ:**
-```json
-{
-  "success": true,
-  "message": "Power materialized views refreshed successfully"
-}
-```
-
-**Примечание:** Требуется JWT авторизация.
-
----
-
 ## Использование во фронтенде
 
 ### Пример: Получить мощность зданий
@@ -244,7 +185,6 @@ console.log(`Критический дисбаланс: ${critical.length} тр�
 ## Частота обновления данных
 
 - **Метрики зданий**: обновляются в реальном времени (используется последнее измерение за 1 час)
-- **Материализованные представления**: обновляются вручную через `/refresh` или автоматически (если настроен pg_cron)
 - **Рекомендуемая частота**: обновление каждые 5 минут
 
 ---
