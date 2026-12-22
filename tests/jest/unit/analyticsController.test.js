@@ -134,11 +134,12 @@ describe('AnalyticsController', () => {
             expect(response.data[0].load_percent).toBe(50);
         });
 
-        test('filters overloaded_only (load_percent >= 80 threshold)', async () => {
+        test('filters overloaded_only (порог из config/thresholds)', async () => {
             req.query.overloaded_only = 'true';
             const transformers = [
                 { id: 1, load_percent: 50 },
-                { id: 2, load_percent: 85 }
+                { id: 2, load_percent: 90 },
+                { id: 3, load_percent: 82 }
             ];
             analyticsService.getAllTransformersWithAnalytics.mockResolvedValue(transformers);
 
@@ -146,7 +147,7 @@ describe('AnalyticsController', () => {
 
             const response = res.json.mock.calls[0][0];
             expect(response.data).toHaveLength(1);
-            expect(response.data[0].load_percent).toBe(85);
+            expect(response.data[0].load_percent).toBe(90);
         });
 
         test('delegates to next(error) on service error', async () => {
@@ -171,7 +172,7 @@ describe('AnalyticsController', () => {
                 success: true,
                 data,
                 count: 1,
-                threshold: 80
+                threshold: 85
             });
         });
 

@@ -87,6 +87,11 @@ describe('AlertRule Model', () => {
     });
 
     describe('toggleEnabled', () => {
+        // [U-15] Правка и журнал — в одной транзакции; клиент ходит в тот же мок.
+        beforeEach(() => {
+            db.withTransaction = jest.fn((fn) => fn({ query: db.query }));
+        });
+
         // [Sprint 10 PR-5] toggleEnabled now does findById first (audit-log
         // friendly: skip UPDATE + audit if value unchanged). Tests use
         // mockResolvedValueOnce for proper sequencing.

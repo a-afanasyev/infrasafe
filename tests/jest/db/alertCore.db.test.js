@@ -67,6 +67,7 @@ const DDL = [
     read('database/migrations/025_alert_verifications.sql'),
     read('database/migrations/026_alert_suppressions.sql'),
     read('database/migrations/027_alert_lifecycle_v2.sql'),
+    extract(read('database/migrations/029_alert_rule_changes.sql'), /CREATE TABLE IF NOT EXISTS alert_rule_changes \([\s\S]*?\n\);/, 'alert_rule_changes'),
     read('database/migrations/033_alert_verifications_last_checked.sql'),
     read('database/migrations/034_alert_verifications_dispatch.sql'),
     read('database/migrations/041_alert_rules_season_window.sql'),
@@ -75,7 +76,7 @@ const DDL = [
     extract(M020, /CREATE OR REPLACE FUNCTION public\.refresh_mv_transformer_load\(\)[\s\S]*?\$\$;/, 'refresh_mv_transformer_load'),
 ].join('\n');
 
-const TABLES = ['alert_verifications', 'alert_suppressions', 'infrastructure_alerts', 'alert_rules',
+const TABLES = ['alert_verifications', 'alert_suppressions', 'infrastructure_alerts', 'alert_rule_changes', 'alert_rules',
     'metrics', 'controllers', 'buildings', 'transformers', 'users'];
 
 async function dropAll() {
@@ -700,6 +701,29 @@ describe('[U-04] выключенное правило не снимает фи�
 
         await db.query('DELETE FROM alert_suppressions WHERE infrastructure_id = $1', [mute.rows[0].infrastructure_id]);
         expect(await alertService.createAlert(alertService._buildLeakAlertData(c))).not.toBeNull();
+    });
+});
+
+describe('[U-15] правка правила и журнал — одна транзакция', () => {
+    const rule = async () => (await db.query("SELECT * FROM alert_rules WHERE alert_type = 'LEAK_DETECTED' AND severity = 'CRITICAL'")).rows[0];
+
+    test('журнал не записался — правило не изменилось', async () => {
+        const before = await rule();
+        const ghost = 999999; // такого пользователя нет: вставка в журнал падает (FK)
+
+        await expect(AlertRule.update(before.id, { min_persistence_seconds: 77 }, ghost)).rejects.toThrow();
+        await expect(AlertRule.toggleEnabled(before.id, !before.enabled, ghost)).rejects.toThrow();
+
+        expect(await rule()).toEqual(before);
+    });
+
+    test('обычная правка — и правило, и строка журнала', async () => {
+        const before = await rule();
+        const { changes } = await AlertRule.update(before.id, { min_persistence_seconds: before.min_persistence_seconds + 1 });
+
+        expect(changes).toHaveLength(1);
+        expect((await rule()).min_persistence_seconds).toBe(before.min_persistence_seconds + 1);
+        await AlertRule.update(before.id, { min_persistence_seconds: before.min_persistence_seconds });
     });
 });
 

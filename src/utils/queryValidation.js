@@ -13,40 +13,39 @@ const logger = require('./logger');
 
 /**
  * Whitelist допустимых колонок для сортировки по типам сущностей
- * Только эти колонки могут быть использованы в ORDER BY запросах
+ * Только эти колонки могут быть использованы в ORDER BY запросах.
+ * [U-07] Каждая обязана существовать в таблице (`id` — псевдоним первичного
+ * ключа): сверяет tests/jest/unit/sortWhitelistSchema.test.js.
  */
 const allowedSortColumns = {
     // Здания
     buildings: [
         'building_id', 'name', 'address', 'town', 'region', 
-        'management_company', 'floors', 'entrances', 'apartments',
-        'construction_year', 'created_at', 'updated_at'
+        'management_company', 'created_at', 'updated_at'
     ],
     
     // IoT Контроллеры
     controllers: [
         'controller_id', 'building_id', 'serial_number', 'model',
-        'status', 'last_seen', 'firmware_version', 'location',
-        'created_at', 'updated_at'
+        'status', 'vendor', 'last_heartbeat'
     ],
     
     // Метрики телеметрии
     metrics: [
-        'metric_id', 'controller_id', 'timestamp', 'metric_type',
-        'value', 'unit', 'status', 'created_at'
+        'metric_id', 'controller_id', 'timestamp'
     ],
     
     // Трансформаторы
     transformers: [
         'transformer_id', 'name', 'power_kva', 'voltage_kv', 
-        'building_id', 'status', 'location', 'installation_date',
+        'status', 'location', 'installation_date',
         'created_at', 'updated_at', 'id'
     ],
     
     // Линии электропередач
     lines: [
-        'line_id', 'name', 'voltage_kv', 'length_km', 'status', 
-        'transformer_id', 'cable_type', 'installation_date',
+        'line_id', 'name', 'voltage_kv', 'length_km',
+        'transformer_id', 'cable_type',
         'created_at', 'updated_at', 'id'
     ],
     

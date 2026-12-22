@@ -1,3 +1,4 @@
+const thresholds = require('../config/thresholds');
 const analyticsService = require('../services/analyticsService');
 const { sendError } = require('../utils/apiResponse');
 
@@ -58,7 +59,7 @@ class AnalyticsController {
             }
 
             if (overloaded_only === 'true') {
-                transformers = transformers.filter(t => (t.load_percent || 0) > 80);
+                transformers = transformers.filter(t => (t.load_percent || 0) > thresholds.transformer.overload);
             }
 
             res.json({
@@ -84,7 +85,7 @@ class AnalyticsController {
                 success: true,
                 data: overloadedTransformers,
                 count: overloadedTransformers.length,
-                threshold: loadThreshold || 80
+                threshold: loadThreshold || thresholds.transformer.overload
             });
 
         } catch (error) {

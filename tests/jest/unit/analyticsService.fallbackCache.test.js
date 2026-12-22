@@ -85,3 +85,30 @@ describe('[AR-20] кэш не принимает fallback-данные', () => {
         emit.mockRestore();
     });
 });
+
+describe('[U-13] список трансформаторов', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        cacheService.get.mockResolvedValue(null);
+    });
+
+    test('MV недоступно → базовый список отдан, но НЕ закэширован', async () => {
+        // Запасной ответ идёт при разомкнутом предохранителе.
+        const breaker = analyticsService.materializedViewBreaker;
+        jest.replaceProperty(breaker, 'state', 'OPEN');
+        jest.replaceProperty(breaker, 'nextAttempt', Date.now() + 60000);
+        Transformer.findAll.mockResolvedValue({ data: [TRANSFORMER_ROW] });
+
+        await expect(analyticsService.getAllTransformersWithAnalytics()).resolves.toEqual([TRANSFORMER_ROW]);
+        expect(cacheService.set).not.toHaveBeenCalled();
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    test('живой список кэшируется', async () => {
+        Transformer.getAllWithLoadAnalytics.mockResolvedValue([TRANSFORMER_ROW]);
+
+        await analyticsService.getAllTransformersWithAnalytics();
+        expect(cacheService.set).toHaveBeenCalledTimes(1);
+    });
+});

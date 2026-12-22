@@ -106,22 +106,25 @@ class AlertRule {
             if (!before) return null;
             if (before.enabled === enabled) return before; // no-op, no audit
 
-            const result = await db.query(
-                `UPDATE alert_rules SET enabled = $1, updated_at = NOW()
-                 WHERE id = $2 RETURNING *`,
-                [enabled, id]
-            );
-            if (result.rows[0]) {
-                await AlertRuleChange.create({
+            // [U-15] Правка и журнал — одна транзакция: правило без следа в
+            // журнале измениться не может.
+            return await db.withTransaction(async (client) => {
+                const result = await client.query(
+                    `UPDATE alert_rules SET enabled = $1, updated_at = NOW()
+                     WHERE id = $2 RETURNING *`,
+                    [enabled, id]
+                );
+                if (!result.rows[0]) return null;
+                await AlertRuleChange.createBatch([{
                     rule_id: id,
                     changed_by: userId,
                     field_name: 'enabled',
                     old_value: before.enabled,
                     new_value: enabled,
                     reason
-                }).catch((e) => logger.warn(`AlertRule.toggleEnabled audit write failed: ${e.message}`));
-            }
-            return result.rows[0] || null;
+                }], client);
+                return result.rows[0];
+            }, { context: 'AlertRule.toggleEnabled' });
         } catch (error) {
             logger.error(`AlertRule.toggleEnabled error: ${error.message}`);
             throw error;
@@ -186,9 +189,6 @@ class AlertRule {
         const sql = `UPDATE alert_rules SET ${setClauses.join(', ')} WHERE id = $1 RETURNING *`;
         const params = [id, ...diffEntries.map((d) => d.newValue)];
 
-        const result = await db.query(sql, params);
-        const updated = result.rows[0];
-
         // Audit log — one row per changed field
         const auditBatch = diffEntries.map((d) => ({
             rule_id: id,
@@ -198,12 +198,13 @@ class AlertRule {
             new_value: d.newValue,
             reason
         }));
-        const changes = await AlertRuleChange.createBatch(auditBatch).catch((e) => {
-            logger.warn(`AlertRule.update audit batch failed: ${e.message}`);
-            return [];
-        });
-
-        return { rule: updated, changes };
+        // [U-15] Одна транзакция на правку и журнал.
+        return db.withTransaction(async (client) => {
+            const result = await client.query(sql, params);
+            if (!result.rows[0]) return { rule: null, changes: [] };
+            const changes = await AlertRuleChange.createBatch(auditBatch, client);
+            return { rule: result.rows[0], changes };
+        }, { context: 'AlertRule.update' });
     }
 
     static async findByTypeAndSeverity(alertType, severity) {

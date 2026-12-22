@@ -136,12 +136,14 @@ class AnalyticsService {
             }
 
             // Получаем из материализованного представления
+            let isFallback = false;
             const data = await this.materializedViewBreaker.execute(async () => {
                 return await Transformer.getAllWithLoadAnalytics();
             },
             // Fallback: получаем базовые данные
             async () => {
                 logger.warn('Используем fallback для списка всех трансформаторов');
+                isFallback = true;
                 // [AUD-039] Transformer.findAll returns { data, pagination } (paginated),
                 // unlike the old PowerTransformer.findAll array — unwrap to keep the
                 // array contract this fallback promises. Large limit ≈ "all".
@@ -149,8 +151,8 @@ class AnalyticsService {
                 return data;
             });
 
-            // Сохраняем в кэш
-            await cacheService.set(cacheKey, data, { ttl: 120 }); // 2 минуты
+            // [U-13] Список без нагрузки не кэшируем — как и в getTransformerLoad.
+            if (!isFallback) await cacheService.set(cacheKey, data, { ttl: 120 }); // 2 минуты
 
             return data;
         });
@@ -169,14 +171,11 @@ class AnalyticsService {
                 return cached;
             }
 
-            const data = await this.materializedViewBreaker.execute(async () => {
-                return await Transformer.getOverloadedTransformers(actualThreshold);
-            },
-            // Fallback: пустой массив для избежания ошибок
-            async () => {
-                logger.warn('Fallback: возвращаем пустой список перегруженных трансформаторов');
-                return [];
-            });
+            // [U-13] Без запасного ответа: пустой список при отказе БД читался бы
+            // как «перегрузок нет».
+            const data = await this.materializedViewBreaker.execute(
+                () => Transformer.getOverloadedTransformers(actualThreshold)
+            );
 
             await cacheService.set(cacheKey, data, { ttl: 30 }); // 30 секунд
 
